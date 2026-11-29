@@ -14,6 +14,9 @@
   `host.open(path, allow=...)` can keep it to a folder: linked files it refuses aren't read. This is for bridges such as [FreeShapeBridge](https://github.com/pardeike/FreeShapeBridge) (#62). See PLUGINS.md.
 - **Saving a script's project keeps its links**: the assemblies and drawings it writes now point at its Part
   Studio files by relative path, so they stay connected after the folder is moved (#63).
+- **3D view no longer turns dark grey on Linux** desktops that use subpixel font smoothing (KDE Plasma, e.g.
+  Bazzite, by default). Qt's text drawing left a blending setting on that tinted the background with the text
+  colour. Recent-file thumbnails made there had the same dark background.
 
 ## 2.6.0
 

@@ -591,6 +591,9 @@ class Viewport(QOpenGLWidget):
         W, H = int(self.width() * dpr), int(self.height() * dpr)
         self.cam.w, self.cam.h = self.width(), self.height()
         GL.glViewport(0, 0, W, H)
+        # Qt's text drawing (the overlay's QPainter) leaves blending on with a constant-colour blend func set to
+        # the text colour; on some drivers (Mesa) that tints the next frame's background quad dark grey
+        self._reset_gl()
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
         self._draw_background()
         self._setup_camera()
