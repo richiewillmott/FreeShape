@@ -4,9 +4,10 @@ This extends the existing sketch snapping system and the existing constraint sol
 
 ## Use
 - Draw a point, line, rectangle, arc, or circle; hover over existing geometry.
-- The gold symbol and label tell you which snap is active. Source edges are
-  highlighted. Hover a source point, then move horizontally or vertically
-  away from it to see a dotted guide. Two sources can form an X/Y intersection.
+- A small dot shows where the point will snap: an end, a midpoint, a crossing,
+  a quadrant of a circle or arc, or a rectangle's centre. There are no labels.
+  Hover a source point, then move horizontally or vertically away from it to
+  see a dotted guide. Two sources can form an X/Y intersection.
 - Hold Shift to temporarily bypass snapping.
 
 ## Test cases
@@ -25,8 +26,8 @@ Rectangle centres are inferred for four connected straight edges forming a
 rectangle. Some drawing stages that project onto a fixed radius or direction
 still have tool-specific behavior; not every relation is inferred in every
 tool.
-The arc midpoint constraint extends the solver; avoid opening experimental
-files containing this constraint in older FreeShape builds. Back up files.
-Headless tests do not validate visual appearance or GPU interaction.
+The arc midpoint constraint is new: FreeShape 2.6 and earlier skip it when
+opening a file, so a point snapped to an arc's middle stops following the arc
+there.
 
 Helper diagonals participate in finite intersection candidates, so a point placed at a circle/diagonal crossing receives both point-on constraints. Rectangle discovery continues to ignore helper edges.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **More sketch snap points**: where two lines or curves cross, the top, bottom and sides of a circle or arc, the
+  middle of an arc, and the centre of a rectangle. A point snapped there stays there when the sketch changes
+  (it's constrained, not just placed), and splitting an arc keeps a point snapped to its middle where it was.
+  Files using an arc-middle snap lose that one constraint if opened in 2.6 or earlier (#60).
 - **SVG icons when running from source with the Microsoft Store Python**: your own .svg icons and the checkbox
   tick now show. Qt's SVG support quietly failed to load there.
 - **Plugins can run alongside the app** (plugin API version 2). `api.on_ready` and `api.on_shutdown` let a plugin
