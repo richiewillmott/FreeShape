@@ -1,6 +1,9 @@
 # FreeShape revisions
 
-## Unreleased
+## 2.7.0
+
+More sketch snap points; plugins that run alongside the app; script projects that keep their links; fixes for
+the 3D view on KDE and SVG icons with the Microsoft Store Python.
 
 - **More sketch snap points**: where two lines or curves cross, the top, bottom and sides of a circle or arc, the
   middle of an arc, and the centre of a rectangle. A point snapped there stays there when the sketch changes

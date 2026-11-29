@@ -36,7 +36,16 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |---|---|---|---|
 | ![](docs/screenshot.png) | ![](docs/images/assembly.png) | ![](docs/images/drawing.png) | ![](docs/images/sheet_metal.png) |
 
-## New in 2.6
+## New in 2.7
+
+- **More sketch snap points** — where lines and curves cross, the top, bottom and sides of circles and arcs, an
+  arc's middle and a rectangle's centre; a point snapped there stays there when the sketch changes.
+- **Plugins that run alongside the app** — start and stop a server with FreeShape, and work with the open
+  documents (plugin API version 2, see [PLUGINS.md](PLUGINS.md)).
+- **Script projects keep their links** when the folder is moved, and the **3D view is white again on KDE** Linux
+  desktops.
+
+### New in 2.6
 
 - **Selecting like Onshape in the lists** — each click in the feature list or the parts list adds to the
   selection (click Part 1, then Part 2: both picked), and the parts list and the 3D view pick the same parts.
@@ -45,23 +54,7 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
   through points, or a part's vertices).
 - **Variables follow a rename** wherever you rename them, and value boxes offer `#variables` as you type a name.
 
-### New in 2.5
-
-- **Variables on the fly** — type an unknown `#name` in any value box and FreeShape offers to create it, just
-  before that feature, with the value the box had; type `#` for a list of the variables there are.
-- **Variables table** — every variable, its value and what uses it; change values and names in place.
-- **Copy and paste features** — `Ctrl+C` / `Ctrl+V` in the feature list, within or between Part Studios.
-- **The view faces a sketch when you edit it**, not only when you make one (Orient normal to sketch on edit).
-- **Transform with Onshape's types** — by line, distance, XYZ, mate connectors, rotate, copy in place and scale.
-- **Mate connectors in Part Studios** — on a face, edge or vertex; Shift steps through the face's points.
-- **Curve and Point patterns**, and a **Normal** sketch constraint (Perpendicular on a line and a curve).
-- **A second arrow for an Extrude's second end**, to drag its depth as you do the first.
-- **Sturdier models** — features stay on their own part when earlier ones are suppressed, a lost edge is
-  reported instead of swapped for another, a steadier sketch solver, right DXF dimensions on detail views, sheet
-  metal that follows Transform, and saves that can't leave an empty file. Files are saved in a new format; older
-  ones convert as they open ([upgrading](docs/releases/2.5.0.md#upgrading-from-24)).
-
-Release notes: [2.6.0](docs/releases/2.6.0.md), [2.5.0](docs/releases/2.5.0.md). Full history in [CHANGES.md](CHANGES.md).
+Release notes: [2.7.0](docs/releases/2.7.0.md), [2.6.0](docs/releases/2.6.0.md). Full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 
