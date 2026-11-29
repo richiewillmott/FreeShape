@@ -647,17 +647,30 @@ class Host:
             main.tabs.setCurrentIndex(i)
         return doc
 
-    def open(self, path):
+    def open(self, path, allow=None):
         """Open a .fshape / .fasm / .fdwg file in a tab (or switch to it if it's open already) and return it.
-        Raises an error instead of showing a message box."""
+        Raises an error instead of showing a message box.
+
+        allow: optional callable(path) -> bool, asked about the file itself and about every linked file (Part
+        Studios, assemblies) FreeShape would read from disk to open it. A refused file isn't read: the document
+        shows the copy of that part saved in it, with an error on it, and later rebuilds leave it refused too
+        (until the user opens it from the app). Documents already open in a tab aren't asked about."""
         main = self._main()
         path = os.path.abspath(path)
         if not os.path.exists(path):
             raise FileNotFoundError(path)
         if os.path.splitext(path)[1].lower() not in (".fshape", ".fcad", ".fasm", ".fdwg"):
             raise ValueError("FreeShape opens .fshape, .fasm and .fdwg documents")
+        if allow is not None and not allow(path):
+            raise PermissionError(f"Not allowed to open {path}")
         main._leave_modes()
-        doc = main.open_file(path, quiet=True)
+        main._link_check = allow
+        try:
+            doc = main.open_file(path, quiet=True)
+            if allow is not None and getattr(doc, "kind", None) == "assembly":
+                doc.refresh(solve=False, notify=False)       # its sub-assemblies, while the check applies
+        finally:
+            main._link_check = None
         main.show_workspace()
         return doc
 

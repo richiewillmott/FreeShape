@@ -268,3 +268,55 @@ def test_ready_and_shutdown_hooks_and_document_access(tmp_path, hostlog):
     w.close()
     assert hostlog.events == [("shutdown", True)]
     assert not host.ready and host.documents() == []
+
+
+def _studio_file(path, shape, name):
+    """A saved Part Studio holding one solid; returns (uid, part id)."""
+    class Main:
+        doc = Document()
+        viewport = None
+    P.CommandContext(Main).add_shape(shape, name)
+    Main.doc.save(str(path))
+    return Main.doc.uid, next(iter(Main.doc.state.parts))
+
+
+def test_open_with_allow_checks_linked_files(tmp_path, hostlog):
+    from freeshape.assembly import AssemblyDoc
+    inside, outside = tmp_path / "work", tmp_path / "elsewhere"
+    inside.mkdir()
+    outside.mkdir()
+    ua, pa = _studio_file(inside / "a.fshape", fs.box(10, 10, 10), "A")
+    ub, pb = _studio_file(outside / "b.fshape", fs.box(20, 20, 20), "B")
+    links = {ua: (str(inside / "a.fshape"), pa), ub: (str(outside / "b.fshape"), pb)}
+    asm = AssemblyDoc()
+    asm.resolver = lambda s: Document.load(s["path"]).state.parts[s["part"]]
+    for uid, (path, part) in links.items():
+        asm.insert({"kind": "studio", "uid": uid, "path": path, "part": part})
+    assert not asm.errors and len(asm.parts) == 2
+    asm_path = inside / "pair.fasm"
+    asm.save(str(asm_path))
+
+    app, w = _window()
+    app.processEvents()
+    host = P.Host()
+    asked = []
+
+    def in_work(p):
+        asked.append(os.path.normcase(p))
+        return os.path.normcase(p).startswith(os.path.normcase(str(inside)))
+
+    with pytest.raises(PermissionError):
+        host.open(str(outside / "b.fshape"), allow=in_work)
+    opened = host.open(str(asm_path), allow=in_work)
+    assert os.path.normcase(str(outside / "b.fshape")) in asked
+    bad = [i for i in opened.instances if i["source"]["uid"] == ub]
+    assert len(opened.parts) == 2                          # the refused one shows the copy saved in the assembly
+    assert list(opened.errors) == [bad[0]["id"]] and "saved in this assembly" in opened.errors[bad[0]["id"]]
+    opened.refresh()                                        # still refused on later rebuilds
+    assert list(opened.errors) == [bad[0]["id"]]
+    w.open_file(str(outside / "b.fshape"))                 # opened from the app: no longer refused
+    opened.refresh()
+    assert not opened.errors
+    for d in host.documents():
+        d.dirty = False
+    w.close()

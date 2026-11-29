@@ -147,13 +147,28 @@ its own thread has to hand its work back to the main thread, for example with a 
 | `host.documents(kind=None)` | The open documents, in tab order. `kind` can be `"studio"`, `"assembly"` or `"drawing"`. |
 | `host.active_document()` | The document in the current tab. |
 | `host.activate(doc)` | Switch to that document's tab. |
-| `host.open(path)` | Open a `.fshape`, `.fasm` or `.fdwg` file, or switch to it if it's already open. Returns the document. Problems raise an error rather than showing a message. |
+| `host.open(path, allow=None)` | Open a `.fshape`, `.fasm` or `.fdwg` file, or switch to it if it's already open. Returns the document. Problems raise an error rather than showing a message. `allow` is explained below. |
 | `host.new_document(kind="studio", name=None)` | A new empty Part Studio or assembly in its own tab. |
 | `host.context()` | A command context (above) for the current tab, with `add_feature`, `add_shape`, the selection and so on. |
 
 A document is the same object for as long as its tab is open, so you can keep hold of it and compare with `is`.
 Its `.uid` is saved in the file, so two copies of one file share it. Opening a file while the current tab is an
 untouched, empty Part Studio reuses that tab, just as **Open** does in the app.
+
+Assemblies and drawings read the Part Studios and assemblies they link to from disk. To keep a plugin inside a
+folder, pass `allow`, a function that takes a full path and returns True or False:
+
+```python
+def in_workspace(path):
+    return os.path.normcase(path).startswith(os.path.normcase(WORKSPACE + os.sep))
+
+doc = api.host.open(path, allow=in_workspace)
+```
+
+FreeShape asks about the file itself (refusing it raises `PermissionError`) and about every linked file it would
+read to open it. A refused link isn't read: that part shows the copy saved in the assembly or drawing, with an
+error on it, as if the file were missing. It stays refused when the document rebuilds later, until someone opens
+that file from the app. Documents already open in a tab are used as they are, without asking.
 
 ## Geometry (`freeshape.api`)
 

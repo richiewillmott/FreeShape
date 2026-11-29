@@ -3935,7 +3935,7 @@ class MainWindow(QMainWindow):
             ap = os.path.abspath(src["path"])
             asm = next((d for d in self.docs.values() if d.kind == "assembly" and d.path
                         and os.path.abspath(d.path) == ap), None)
-            if asm is None and os.path.exists(ap):
+            if asm is None and os.path.exists(ap) and self._may_load_link(ap):
                 asm = AssemblyDoc.load(ap, resolver=self._resolve_source)
         if asm is None:
             raise K.KernelError(f"Assembly “{src.get('name', '?')}” isn't open")
@@ -4039,7 +4039,7 @@ class MainWindow(QMainWindow):
         if doc is None and path:
             ap = os.path.abspath(path)
             doc = next((d for d in open_ if d.path and os.path.abspath(d.path) == ap), None)
-            if doc is None and os.path.exists(ap):
+            if doc is None and os.path.exists(ap) and self._may_load_link(ap):
                 cache = self.__dict__.setdefault("_asm_file_cache", {})
                 stamp = os.path.getmtime(ap)
                 hit = cache.get(ap)
@@ -4066,6 +4066,17 @@ class MainWindow(QMainWindow):
                 out.append(d)
         return out
 
+    def _may_load_link(self, path):
+        """Whether a linked file may be read from disk. A plugin's host.open(path, allow=...) checks every link it
+        loads; a file it refuses stays refused for the session (later rebuilds don't quietly load it) until it's
+        opened from the app."""
+        ap = os.path.normcase(os.path.abspath(path))
+        blocked = self.__dict__.setdefault("_blocked_links", set())
+        check = getattr(self, "_link_check", None)
+        if check is not None and ap not in blocked and not check(os.path.abspath(path)):
+            blocked.add(ap)
+        return ap not in blocked
+
     def studio_by_uid(self, uid, path=None, load=False, show=False):
         """The Part Studio an assembly instance links to: an open tab (by id, then by file), else the file."""
         studios = self.studio_docs()
@@ -4079,9 +4090,11 @@ class MainWindow(QMainWindow):
             return doc
         if not (load and path and os.path.exists(path)):
             return None
-        if show:
+        if show:                                       # the user asked to see it: open it in a tab
             self.open_file(path)
             return self.studio_by_uid(uid, path)
+        if not self._may_load_link(path):
+            return None
         cache = self.__dict__.setdefault("_linked_docs", {})
         ap = os.path.abspath(path)
         mtime = os.path.getmtime(ap)
@@ -4125,6 +4138,7 @@ class MainWindow(QMainWindow):
 
     def open_studio_for_link(self, path):
         """Open a Part Studio file in a background tab (keeping the current tab), for inserting from it."""
+        self.__dict__.get("_blocked_links", set()).discard(os.path.normcase(os.path.abspath(path)))
         for d in self.studio_docs():
             if d.path and os.path.abspath(d.path) == os.path.abspath(path):
                 return d
@@ -4150,6 +4164,8 @@ class MainWindow(QMainWindow):
     def open_file(self, path, quiet=False):
         """Open a document in a tab and return it (None if it couldn't be). quiet: raise errors instead of showing
         them (for plugins)."""
+        if not quiet:                                  # opened from the app: a plugin's refusal no longer applies
+            self.__dict__.get("_blocked_links", set()).discard(os.path.normcase(os.path.abspath(path)))
         # already open? just switch to it
         for key, d in self.docs.items():
             if d.path and os.path.abspath(d.path) == os.path.abspath(path):
