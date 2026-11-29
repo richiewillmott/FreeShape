@@ -125,7 +125,6 @@ def test_helper_diagonal_circle_intersection_line_start():
     s.mouse_move(VP,x,y,_Ev())
     assert s.snap_info[0]=="intersection"
     assert set(s.snap_info[1])=={diag,cid}
-    assert set(s._snap_sources)=={diag,cid}
     assert sk.to_dict()==before
     s.mouse_press(VP,x,y,_Ev())
     p=s.chain_anchor
@@ -323,3 +322,47 @@ def test_rectangle_snap_cache_invalidated_by_dimension(monkeypatch):
     s.mouse_move(VP, *_at(s, centre), _Ev())
     assert s.snap_info[0] == "rect_center"
     assert np.allclose(s.cursor_uv, centre)
+
+
+def test_snap_preview_keeps_native_marker_and_dashed_guides_without_labels(monkeypatch):
+    from unittest.mock import Mock
+    from freeshape.ui import sketcher, theme
+
+    sk = Sketch()
+    c = sk.add_point(20, 20)
+    sk.add_circle(c, 10)
+    s = _sketcher(sk)
+    s.set_tool("point")
+    s.mouse_move(VP, *_at(s, [30, 20], 1, 1), _Ev())
+    assert s.snap_info[0] == "quadrant"
+
+    # Record the existing GL drawing path without requiring an OpenGL context.
+    gl = Mock(wraps=sketcher.GL)
+    for name in ("glColor3f", "glLineWidth", "glEnable", "glDisable",
+                 "glLineStipple", "glBegin", "glVertex3f", "glEnd", "glPointSize"):
+        setattr(gl, name, Mock())
+    monkeypatch.setattr(sketcher, "GL", gl)
+    s._draw_preview_gl(VP)
+    gl.glPointSize.assert_called_once_with(8)
+    gl.glColor3f.assert_called_with(*theme.HOVER)
+    gl.glBegin.assert_called_once_with(gl.GL_POINTS)
+    gl.glVertex3f.assert_called_once_with(*s.plane.to_world(*s.cursor_uv))
+
+    # The snapped point can still be awakened for horizontal alignment.
+    s.mouse_move(VP, *_at(s, [50, 20], 1, 1), _Ev())
+    assert any(axis == "H" for _, axis in s.infer_hits)
+    s._draw_preview_gl(VP)
+    gl.glLineStipple.assert_any_call(2, 0x3333)
+    gl.glBegin.assert_any_call(gl.GL_LINES)
+
+    # Neither a direct snap nor an alignment guide draws a text bubble.
+    painter = Mock()
+    s.show_constraints = False
+    s.draw_overlay(VP, painter)
+    painter.drawText.assert_not_called()
+    painter.drawRoundedRect.assert_not_called()
+    s.mouse_move(VP, *_at(s, [30, 20], 1, 1), _Ev())
+    assert s.snap_info[0] == "quadrant"
+    s.draw_overlay(VP, painter)
+    painter.drawText.assert_not_called()
+    painter.drawRoundedRect.assert_not_called()

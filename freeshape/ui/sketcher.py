@@ -166,7 +166,6 @@ class Sketcher:
         self.infer_hits = []
         self._infer_cons = []
         self._snap_disabled = False
-        self._snap_sources = []
         self._rectangle_snap_cache = None
 
     def set_tool(self, tool):
@@ -315,7 +314,6 @@ class Sketcher:
         self.infer_tan = None       # circle / arc the line being drawn is tangent to
         self.model_hover = None     # (part id, edge index) of the part edge being snapped to
         self._snap_vp = vp
-        self._snap_sources = []
         if getattr(self, "_snap_disabled", False) or not self.snap_enabled:
             return uv, None
         if uv is None:
@@ -323,8 +321,6 @@ class Sketcher:
         h = self.hit(vp, x, y, kinds=("point",), exclude=exclude)
         if h:
             self._acquire_source(h[1], anchor_uv)
-            self._snap_sources = [eid for eid in self.sk.entities
-                                  if h[1] in self.sk.entity_points(eid)]
             return np.array(self.sk.points[h[1]]), h
         screen = lambda q: self.scr(vp, q)
         xy = np.array([x, y], float)
@@ -340,7 +336,6 @@ class Sketcher:
         if target:
             q, ref = target
             self._acquire_source(ref, anchor_uv)
-            self._snap_sources = self._ref_entities(ref)
             return q, ref
         mp = self._model_point_hit(vp, x, y)
         if mp:
@@ -390,12 +385,10 @@ class Sketcher:
             if qs:
                 q = min(qs, key=lambda q: np.linalg.norm(screen(q) - xy))
                 if np.linalg.norm(screen(q) - xy) <= 12:
-                    self._snap_sources = [h[1]]
                     return q, ("on", h[1])
         if h and self.sk.entities[h[1]]["type"] in ("line", "circle", "arc") and not pick:
             uv = self._project_on(h[1], uv)
             if SS.contains(self.sk, h[1], uv):
-                self._snap_sources = [h[1]]
                 return uv, ("on", h[1])
         me = self._model_edge_hit(vp, x, y) if not pick else (
             self._model_edge_on_guide(vp, x, y, uv, pick) if len(pick) == 1 else None)
@@ -576,13 +569,6 @@ class Sketcher:
             self._infer_src.remove(ref)
         self._infer_src.append(ref)
         del self._infer_src[:-8]
-
-    def _ref_entities(self, ref):
-        if ref[0] == "intersection":
-            return list(ref[1])
-        if ref[0] == "rect_center":
-            return list(ref[2])
-        return [ref[1]]
 
     def _src_uv(self, ref):
         return SS.ref_position(self.sk, ref)
@@ -2842,87 +2828,6 @@ class Sketcher:
             GL.glVertex3f(*pl.to_world(*cur))
             GL.glEnd()
 
-    def _draw_snap_overlay(self, vp, p):
-        if self._snap_disabled or not self.snap_enabled:
-            return
-        ref = self.snap_info
-        if not ref and not self.infer_hits:
-            return
-        xy = self.scr(vp, self.cursor_uv)
-        kind = ref[0] if ref else ""
-        labels = {"mid": ("△", "Midpoint"), "intersection": ("×", "Intersection"),
-                  "quadrant": ("◇", "Quadrant"), "rect_center": ("⊕", "Rectangle centre"),
-                  "on": ("○", "Point on curve"), "tan": ("T", "Tangent"),
-                  "medge": ("○", "Point on edge"), "mpt": ("□", "Model point"),
-                  "point": ("□", "Endpoint")}
-        if kind == "point":
-            pid = ref[1]
-            if pid == ORIGIN:
-                labels["point"] = ("⊕", "Origin")
-            elif any(e.get("c") == pid for e in self.sk.entities.values()):
-                labels["point"] = ("⊕", "Curve centre")
-            elif any(c["type"] == "midpoint" and c["refs"][0] == pid
-                     and self.sk.entities.get(c["refs"][1], {}).get("helper")
-                     for c in self.sk.constraints):
-                labels["point"] = ("⊕", "Rectangle centre")
-            elif any(c["type"] in ("midpoint", "arc_midpoint") and c["refs"][0] == pid for c in self.sk.constraints):
-                labels["point"] = ("△", "Midpoint")
-        if kind == "mpt":
-            typ = ref[2][2]
-            labels["mpt"] = {"mid": ("△", "Midpoint"), "centre": ("⊕", "Curve centre")}.get(typ, labels["mpt"])
-        glyph, name = labels.get(kind, ("", ""))
-        hints = {"H": "Horizontal", "V": "Vertical", "T": "Tangent"}
-        names = [name] if name else []
-        for _q, code in self.infer_hits:
-            h = hints.get(code, code)
-            if h not in names and code != "=":
-                names.append(h)
-        p.save()
-        gold = QColor(theme.SNAP_MARKER)
-        p.setPen(QPen(gold, 2))
-        p.setBrush(Qt.NoBrush)
-        for eid in self._snap_sources:
-            if eid not in self.sk.entities:
-                continue
-            for poly in self.sk.polylines(eid, 40):
-                if len(poly) > 1:
-                    pts = self.scr_many(vp, poly)
-                    p.drawPolyline(QPolygonF([QPointF(float(q[0]), float(q[1])) for q in pts]))
-        for q, code in self.infer_hits:
-            if code in ("H", "V"):
-                ss = self.scr(vp, q)
-                p.drawEllipse(QRectF(float(ss[0])-4,float(ss[1])-4,8,8))
-        x,y = float(xy[0]),float(xy[1])
-        r = QRectF(x-6,y-6,12,12)
-        if glyph == "△":
-            p.drawPolygon(QPolygonF([QPointF(x,y-7),QPointF(x-7,y+6),QPointF(x+7,y+6)]))
-        elif glyph == "◇" or glyph == "×":
-            p.drawPolygon(QPolygonF([QPointF(x,y-7),QPointF(x+7,y),QPointF(x,y+7),QPointF(x-7,y)]))
-            if glyph == "×":
-                p.drawLine(QPointF(x-4,y-4),QPointF(x+4,y+4))
-                p.drawLine(QPointF(x-4,y+4),QPointF(x+4,y-4))
-        elif glyph == "□":
-            p.drawRect(r)
-        else:
-            p.drawEllipse(r)
-            p.drawLine(QPointF(x-9,y),QPointF(x+9,y))
-            p.drawLine(QPointF(x,y-9),QPointF(x,y+9))
-        label = " · ".join(names)
-        if label:
-            width = QFontMetricsF(p.font()).horizontalAdvance(label) + 14
-            rect = QRectF(x+12, y+12, width, 22)
-            window = p.viewport()
-            if rect.right() > window.right():
-                rect.moveRight(x-12)
-            if rect.bottom() > window.bottom():
-                rect.moveBottom(y-12)
-            p.setBrush(QColor(theme.SNAP_LABEL_BG))
-            p.setPen(QPen(gold, 1))
-            p.drawRoundedRect(rect, 4, 4)
-            p.setPen(QColor(theme.SNAP_LABEL_TEXT))
-            p.drawText(rect, Qt.AlignCenter, label)
-        p.restore()
-
     def draw_overlay(self, vp, p):
         self._dim_rects = {}
         self._glyph_rects = []
@@ -2980,9 +2885,6 @@ class Sketcher:
                     p.setPen(QColor(theme.ERROR if bad else "#374151"))
                     p.drawText(r, Qt.AlignCenter, CONSTRAINT_GLYPHS.get(t, "?"))
                     self._glyph_rects.append((r, c["id"]))
-        # ---- smart snap overlay (independent of saved constraint visibility)
-        if self.cursor_uv is not None and self.tool in DRAW_TOOLS | {"slot"}:
-            self._draw_snap_overlay(vp, p)
         # ---- live length readout while drawing
         if self.cursor_uv is not None:
             txt = None
