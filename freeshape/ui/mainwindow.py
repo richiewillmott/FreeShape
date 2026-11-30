@@ -150,6 +150,7 @@ class MainWindow(QMainWindow):
         self._bind_shortcuts()
         self.set_theme(str(self.settings.value("theme", "light")), save=False)
         self.set_orbit_mode(str(self.settings.value("orbit", "cursor")), save=False)
+        self.set_turntable(str(self.settings.value("turntable", "false")).lower() == "true", save=False)
         self.set_nav_style(str(self.settings.value("nav_style", "onshape")), save=False)
         self.set_zoom_speed(str(self.settings.value("zoom_speed", "normal")), save=False)
         self.set_shiny(str(self.settings.value("shiny", "true")).lower() != "false", save=False)
@@ -407,6 +408,9 @@ class MainWindow(QMainWindow):
             rgrp.addAction(a)
             rm.addAction(a)
             self.orbit_actions[mode] = a
+        self.act_turntable = self._add_action(vm, "Keep Z up when rotating (turntable)",
+                                              lambda on: self.set_turntable(on))
+        self.act_turntable.setCheckable(True)
         from . import navstyles as NS
         mm = submenu(vm, "Mouse style")
         mgrp = _AG(self)
@@ -2131,6 +2135,14 @@ class MainWindow(QMainWindow):
             a.setChecked(k == key)
         if save:
             self.settings.setValue("zoom_speed", key)
+
+    def set_turntable(self, on, save=True):
+        self.viewport.turntable = bool(on)
+        self.act_turntable.blockSignals(True)
+        self.act_turntable.setChecked(bool(on))
+        self.act_turntable.blockSignals(False)
+        if save:
+            self.settings.setValue("turntable", "true" if on else "false")
 
     def set_orbit_mode(self, mode, save=True):
         mode = mode if mode in ("cursor", "centre", "origin") else "cursor"

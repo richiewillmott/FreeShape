@@ -165,6 +165,26 @@ class Camera:
         self.R = u @ vt
         self.target = pivot + Rw @ (self.target - pivot)
 
+    def orbit_turntable(self, dx, dy, pivot=None):
+        """Rotate by a mouse delta keeping world Z up: sideways turns about the Z axis through `pivot`, up/down tilts
+        the view, stopping at straight down/up. A rolled view is levelled."""
+        pivot = self.target if pivot is None else np.asarray(pivot, float)
+        Z = np.array([0.0, 0.0, 1.0])
+        R0 = self.R.copy()
+        R1 = R0 @ rot_axis(Z, -dx * 0.008).T            # turn the camera frame about world Z
+        right = R1[0] - Z * R1[0][2]                     # level the right axis
+        if np.linalg.norm(right) < 1e-6:                 # view rolled 90°: take it from where we look
+            right = np.cross(Z, R1[2])
+        right = _normalize(right)
+        horiz = np.cross(right, Z)                       # horizontal direction towards the eye
+        elev = math.asin(float(np.clip(R1[2] @ Z, -1.0, 1.0)))
+        elev = float(np.clip(elev + dy * 0.008, -math.pi / 2, math.pi / 2))
+        back = math.cos(elev) * horiz + math.sin(elev) * Z
+        up = np.cross(back, right)
+        self.R = np.array([right, up, back])
+        Rw = self.R.T @ R0                               # the world-space rotation that did this
+        self.target = pivot + Rw @ (self.target - pivot)
+
     def pan(self, dx, dy):
         self.target = self.target - self.R[0] * dx * self.scale + self.R[1] * dy * self.scale
 

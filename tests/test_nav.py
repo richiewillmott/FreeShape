@@ -149,3 +149,46 @@ def test_n_squares_the_view_to_the_face_edges():
     vp.set_standard_view("Isometric", animate=False)
     vp.look_along(np.array([0, 0, 1.0]), animate=False)             # no edges given: lines up with X / Y
     assert min(abs(vp.cam.R[0] @ [1, 0, 0]), abs(vp.cam.R[1] @ [1, 0, 0])) < 1e-9
+
+
+def test_turntable_orbit_keeps_z_up():
+    from freeshape.ui.camera import Camera, basis, STANDARD_VIEWS
+    cam = Camera()
+    cam.R = basis(*STANDARD_VIEWS["Front"])
+    for dx, dy in ((40, 0), (0, 30), (-120, 55), (300, -10)):
+        cam.orbit_turntable(dx, dy, pivot=np.zeros(3))
+        assert abs(cam.right[2]) < 1e-9                   # no roll: the screen's x axis stays horizontal
+        assert cam.up[2] >= -1e-9                          # never upside down
+        assert np.allclose(cam.R @ cam.R.T, np.eye(3), atol=1e-9)
+    # sideways drag turns about world Z: the eye's height above the target doesn't change
+    h = cam.back[2]
+    cam.orbit_turntable(80, 0)
+    assert abs(cam.back[2] - h) < 1e-9
+    # tilting stops at straight down / up rather than rolling over the top
+    cam.orbit_turntable(0, 10000)
+    assert np.allclose(cam.back, (0, 0, 1)) and abs(cam.right[2]) < 1e-9
+    cam.orbit_turntable(0, -20000)
+    assert np.allclose(cam.back, (0, 0, -1))
+    # a rolled view is levelled on the first drag
+    cam.R = basis((1, -1, 1), (1, 0, 0.3))
+    cam.orbit_turntable(1, 0)
+    assert abs(cam.right[2]) < 1e-9 and cam.up[2] > 0
+    # the pivot stays put on screen
+    cam = Camera()
+    p = np.array([10.0, 5.0, 3.0])
+    before = cam.to_screen(p)
+    cam.orbit_turntable(50, 20, pivot=p)
+    assert np.allclose(cam.to_screen(p)[:2], before[:2])
+
+
+def test_turntable_menu_setting():
+    app, w, vp = _window()
+    w.set_turntable(True, save=False)
+    assert vp.turntable and w.act_turntable.isChecked()
+    h = vp.cam.back[2]
+    vp.rotate_step(-1, 0)                                      # arrow keys turn about Z too
+    R_end = vp._anim[1][1]
+    vp._anim = None
+    assert abs(R_end[2][2] - h) < 1e-9 and abs(R_end[0][2]) < 1e-9
+    w.set_turntable(False, save=False)
+    assert not vp.turntable and not w.act_turntable.isChecked()

@@ -13,7 +13,8 @@ The **⌂ Home** button at the top goes back to it (and back to your work again)
 
 **Navigation** — right-drag to rotate (around the point under the cursor, or the centre of the model when you
 start over empty space — a small blue marker shows the centre of rotation; View → *Rotate around* can make it
-always the model centre or always the origin), middle-drag or Ctrl+right-drag to pan, wheel to zoom at the cursor.
+always the model centre or always the origin, and View → *Keep Z up when rotating (turntable)* turns about the
+vertical Z axis so the model never tips over or rolls), middle-drag or Ctrl+right-drag to pan, wheel to zoom at the cursor.
 The arrow keys turn the view 15° at a time (`Shift+arrow` 90°, `Ctrl+arrow` 5°, `Ctrl+Shift+arrow` pans). The view
 cube works like Onshape's: click a face, edge or corner for that view, the arrows turn the view 90°, the curved
 arrows roll it, and ▾ opens the view options (see *View options* below). `F` (or double-clicking the middle
