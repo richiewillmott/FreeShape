@@ -192,3 +192,31 @@ def test_turntable_menu_setting():
     assert abs(R_end[2][2] - h) < 1e-9 and abs(R_end[0][2]) < 1e-9
     w.set_turntable(False, save=False)
     assert not vp.turntable and not w.act_turntable.isChecked()
+
+
+def test_turntable_arrow_keys_stop_at_top_and_bottom():
+    """Up/Down arrows with Keep Z up tilt no further than straight down/up (Down raises the eye, Up lowers it), and
+    level a rolled view, like dragging does."""
+    app, w, vp = _window()
+    w.set_turntable(True, save=False)
+
+    def press(sign_v, deg):
+        vp.rotate_step(0, sign_v, deg=deg)
+        R = vp._anim[1][1]
+        vp._anim = None
+        vp.cam.R = R
+        return R
+
+    for sign_v, pole in ((-1, (0, 0, 1)), (1, (0, 0, -1))):
+        vp.set_standard_view("Isometric", animate=False)
+        press(sign_v, 90)
+        R = press(sign_v, 90)                                      # Shift+arrow twice
+        assert np.allclose(R[2], pole, atol=1e-9)                  # Top / Bottom view, not past it
+        assert R[1][2] >= -1e-9 and abs(R[0][2]) < 1e-9            # not upside down, not rolled
+        R = press(sign_v, 15)                                      # more presses stay there
+        assert np.allclose(R[2], pole, atol=1e-9)
+    from freeshape.ui.camera import basis
+    vp.cam.R = basis((1, -1, 1), (1, 0, 0.3))                      # a rolled view
+    R = press(1, 15)
+    assert abs(R[0][2]) < 1e-9 and R[1][2] > 0
+    w.set_turntable(False, save=False)

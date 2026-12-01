@@ -68,6 +68,22 @@ def slerp(q0, q1, t):
     return (np.sin((1 - t) * th) * q0 + np.sin(t * th) * q1) / np.sin(th)
 
 
+def turntable_frame(R, turn, tilt):
+    """View frame R (rows right, up, back) turned by `turn` radians about world Z and tilted by `tilt` radians (raising
+    the eye), keeping Z up: the result isn't rolled, and the tilt stops at straight down/up."""
+    Z = np.array([0.0, 0.0, 1.0])
+    R1 = np.asarray(R, float) @ rot_axis(Z, turn).T     # turn the camera frame about world Z
+    right = R1[0] - Z * R1[0][2]                         # level the right axis
+    if np.linalg.norm(right) < 1e-6:                     # view rolled 90°: take it from where we look
+        right = np.cross(Z, R1[2])
+    right = _normalize(right)
+    horiz = np.cross(right, Z)                           # horizontal direction towards the eye
+    elev = math.asin(float(np.clip(R1[2] @ Z, -1.0, 1.0)))
+    elev = float(np.clip(elev + tilt, -math.pi / 2, math.pi / 2))
+    back = math.cos(elev) * horiz + math.sin(elev) * Z
+    return np.array([right, np.cross(back, right), back])
+
+
 STANDARD_VIEWS = {
     # name: (back = direction from target towards the eye, up)
     "Front": ((0, -1, 0), (0, 0, 1)),
@@ -169,19 +185,8 @@ class Camera:
         """Rotate by a mouse delta keeping world Z up: sideways turns about the Z axis through `pivot`, up/down tilts
         the view, stopping at straight down/up. A rolled view is levelled."""
         pivot = self.target if pivot is None else np.asarray(pivot, float)
-        Z = np.array([0.0, 0.0, 1.0])
         R0 = self.R.copy()
-        R1 = R0 @ rot_axis(Z, -dx * 0.008).T            # turn the camera frame about world Z
-        right = R1[0] - Z * R1[0][2]                     # level the right axis
-        if np.linalg.norm(right) < 1e-6:                 # view rolled 90°: take it from where we look
-            right = np.cross(Z, R1[2])
-        right = _normalize(right)
-        horiz = np.cross(right, Z)                       # horizontal direction towards the eye
-        elev = math.asin(float(np.clip(R1[2] @ Z, -1.0, 1.0)))
-        elev = float(np.clip(elev + dy * 0.008, -math.pi / 2, math.pi / 2))
-        back = math.cos(elev) * horiz + math.sin(elev) * Z
-        up = np.cross(back, right)
-        self.R = np.array([right, up, back])
+        self.R = turntable_frame(R0, -dx * 0.008, dy * 0.008)
         Rw = self.R.T @ R0                               # the world-space rotation that did this
         self.target = pivot + Rw @ (self.target - pivot)
 

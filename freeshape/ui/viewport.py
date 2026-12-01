@@ -2682,11 +2682,16 @@ class Viewport(QOpenGLWidget):
         deg = self.ARROW_STEP_DEG if deg is None else deg
         R = self._anim[1][1] if self._anim else self.cam.R
         Rr, Ru, Rb = R[0], R[1], R[2]
+        pivot = np.zeros(3) if self.orbit_mode == "origin" else self.orbit_pivot(-1e6, -1e6)
+        if self.turntable:              # View > Keep Z up: turn about Z, level the view, stop at straight down/up
+            from .camera import turntable_frame
+            Rn = turntable_frame(R, math.radians(deg) * sign_h, -math.radians(deg) * sign_v)
+            self.rotate_view_about(Rn[2], Rn[1], pivot, duration=0.15)
+            return
         if sign_h:
-            M = rot_axis((0, 0, 1) if self.turntable else Ru, math.radians(deg) * sign_h)
+            M = rot_axis(Ru, math.radians(deg) * sign_h)
         else:
             M = rot_axis(Rr, math.radians(deg) * sign_v)
-        pivot = np.zeros(3) if self.orbit_mode == "origin" else self.orbit_pivot(-1e6, -1e6)
         self.rotate_view_about(M @ Rb, M @ Ru, pivot, duration=0.15)
 
     def keyPressEvent(self, e):
