@@ -763,16 +763,23 @@ def mirror(sk: Sketch, ids, axis_line: str):
     return list(emap.values())
 
 
-def linear_pattern(sk: Sketch, ids, direction, count: int, spacing: float):
+def linear_pattern(sk: Sketch, ids, direction, count: int, spacing: float, direction2=None, count2: int = 1,
+                   spacing2: float = 0.0):
+    """Copies along a direction; with a second direction, a grid (every step one way with every step the other)."""
     ents = _geometry(sk, ids)
     count = int(count)
     if count < 2:
         raise ValueError("Count must be at least 2")
     d = np.asarray(direction, float)
     d = d / max(np.linalg.norm(d), 1e-12)
+    d2, count2 = np.zeros(2), int(count2)
+    if direction2 is not None:
+        d2 = np.asarray(direction2, float)
+        d2 = d2 / max(np.linalg.norm(d2), 1e-12)
+    if count2 < 1:
+        raise ValueError("Second count must be at least 1")
     new = []
-    for k in range(1, count):
-        off = d * spacing * k
+    for off in [d * spacing * i + d2 * spacing2 * j for j in range(count2) for i in range(count) if i or j]:
         _, emap = _copy(sk, ents, lambda p, off=off: p + off, copy_cons=SHAPE_CONS_LIN)
         new += list(emap.values())
     sk.solve()

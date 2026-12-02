@@ -82,10 +82,18 @@ TOOL_HINTS = {
     "offset": "Click a line, arc or circle to offset its whole chain; type the distance (negative = other side).",
     "slot": "Click the two end centres of the slot, then type its width.",
     "sk_mirror": "Select geometry, then click the line to mirror it about.",
-    "sk_lpattern": "Select geometry, then click a line for the direction; type the count and spacing.",
-    "sk_cpattern": "Select geometry, then click the centre point; type the count and angle.",
+    "sk_lpattern": "Click or box-select what to repeat, then click empty space (or press Enter).",
+    "sk_cpattern": "Click or box-select what to repeat, then click empty space (or press Enter).",
+}
+PATTERN_TOOLS = ("sk_lpattern", "sk_cpattern")
+PATTERN_HINTS = {              # (tool, step) -> hint, once what to repeat is picked
+    ("sk_lpattern", "place"): "Click a line for the direction, or click the point to start from.",
+    ("sk_lpattern", "end"): "Click where the next copy goes (the direction and spacing).",
+    ("sk_lpattern", "second"): "Second direction: click a line, or the point to start from. Enter or Esc: none.",
+    ("sk_cpattern", "place"): "Click the centre to turn about.",
 }
 PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy"}   # keep the selection when chosen
+BOX_TOOLS = {"select"} | PICK_FIRST_TOOLS         # dragging a box on empty space selects
 
 
 def _hexagon_angle(d, snap_deg=4.0):
@@ -167,6 +175,8 @@ class Sketcher:
         self._infer_cons = []
         self._snap_disabled = False
         self._rectangle_snap_cache = None
+        # sketch patterns: "select" what to repeat, "place" the direction / centre, "second" direction
+        self._pat = {"step": "select", "start": None}
 
     def set_tool(self, tool):
         self._end_editor()
@@ -182,6 +192,8 @@ class Sketcher:
         self.cursor_uv = None
         self.cons_picks = keep if tool in CONSTRAINT_TOOLS else []
         self.selection = keep
+        if tool in PATTERN_TOOLS and any(i in self.sk.entities for i in keep):
+            self._pat["step"] = "place"                # picked beforehand
         if self.on_tool_changed:
             self.on_tool_changed(self.tool)
 
@@ -194,7 +206,15 @@ class Sketcher:
             if self.dim_second is not None:
                 return "Click where the dimension should go."
             return "Click a second item (or a part edge) to measure to — or click empty space to place the dimension."
+        if self._placing():
+            step = "end" if self._pat["start"] is not None else self._pat["step"]
+            return PATTERN_HINTS.get((self.tool, step)) or PATTERN_HINTS[(self.tool, "place")]
         return TOOL_HINTS.get(self.tool, "")
+
+    def _placing(self):
+        """Is a sketch pattern past selecting, waiting for its direction or centre?"""
+        return self.tool in PATTERN_TOOLS and self._pat["step"] != "select" and \
+            any(i in self.sk.entities for i in self.selection)
 
     def push_undo(self):
         self.undo_stack.append(self.sk.to_dict())
@@ -662,7 +682,7 @@ class Sketcher:
             self._prompt_label = None
         t = self.tool
         mods = e.modifiers()
-        self._snap_disabled = bool(mods & Qt.ShiftModifier) and t in DRAW_TOOLS | {"slot"}
+        self._snap_disabled = bool(mods & Qt.ShiftModifier) and (t in DRAW_TOOLS | {"slot"} or self._placing())
         if t == "select":
             h = self.hit(vp, x, y)
             if h is None:
@@ -734,6 +754,9 @@ class Sketcher:
             return True
         if t in DRAW_TOOLS:
             return self._draw_click(vp, x, y)
+        if t in PICK_FIRST_TOOLS and not self._placing() and self.hit(vp, x, y, kinds=("point", "entity")) is None:
+            self._box_start, self._box = (x, y), None   # a box, or (let go without dragging) a click: mouse_release
+            return True
         if t in ("sk_fillet", "sk_chamfer", "offset", "slot", "sk_mirror", "sk_lpattern", "sk_cpattern",
                  "sk_transform", "sk_copy"):
             return self._ops_click(vp, x, y, e)
@@ -761,7 +784,7 @@ class Sketcher:
         if self.tool in DRAW_TOOLS:
             self.mouse_move(vp, x, y, e)
             return
-        if self._box_start is not None and self.tool == "select":
+        if self._box_start is not None and self.tool in BOX_TOOLS:
             if self._box is not None or abs(x - self._box_start[0]) + abs(y - self._box_start[1]) > 3:
                 self._box = (self._box_start[0], self._box_start[1], x, y)
             return
@@ -854,6 +877,12 @@ class Sketcher:
             box, self._box, self._box_start = self._box, None, None
             if box is not None and self.tool == "select":
                 self._box_pick(vp, box, bool(e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)))
+            elif box is not None and self.tool in PICK_FIRST_TOOLS:
+                self._pat.update(step="select", start=None)
+                self._box_pick(vp, box, True)              # (adds, as clicks do with these tools)
+                self.selection = [i for i in self.selection if i in self.sk.entities]
+            elif self.tool in PICK_FIRST_TOOLS:
+                self._ops_click(vp, x, y, e)
             return
         d = self._drag
         self._drag = None
@@ -876,19 +905,23 @@ class Sketcher:
         the same item with the select tool), so the view needn't be redrawn for every mouse move."""
         before = (self.hover, getattr(vp, "hover", None), getattr(self, "_dim_over_item", None))
         self._mouse_move(vp, x, y, e)
-        if self.tool in self.PASSIVE_TOOLS or self.tool in CONSTRAINT_TOOLS:
+        if (self.tool in self.PASSIVE_TOOLS and not self._placing()) or self.tool in CONSTRAINT_TOOLS:
             return before != (self.hover, getattr(vp, "hover", None), getattr(self, "_dim_over_item", None))
         return True
 
     def _mouse_move(self, vp, x, y, e):
-        self._snap_disabled = bool(e is not None and e.modifiers() & Qt.ShiftModifier) and self.tool in DRAW_TOOLS | {"slot"}
+        self._snap_disabled = bool(e is not None and e.modifiers() & Qt.ShiftModifier) and (
+            self.tool in DRAW_TOOLS | {"slot"} or self._placing())
         anchor = None
         if self.tool == "line" and self.chain_anchor is not None:
             anchor = self.sk.P(self.chain_anchor) if isinstance(self.chain_anchor, str) else self.chain_anchor
         if self.tool == "slot" and self.temp:
             anchor = self.temp[0][0]
+        if self._placing():
+            anchor = self._pat["start"]
         anchor = self._draw_anchor(anchor)
-        uv, snap = (self.snap(vp, x, y, anchor) if self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot")
+        uv, snap = (self.snap(vp, x, y, anchor)
+                    if self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot") or self._placing()
                     else (self.uv(vp, x, y), None))
         self.cursor_uv = uv
         self.snap_info = snap
@@ -954,6 +987,14 @@ class Sketcher:
         if self.tool in ("spline", "spline_cp") and len(self.temp) >= 2:
             self._finish_spline()             # Esc keeps the curve drawn so far, like the line chain
             return
+        if not had_editor and self._placing():          # one step back; a finished first direction is kept
+            if self._pat["start"] is not None:
+                self._pat["start"] = None
+            elif self._pat["step"] == "second":
+                self._finish_pick_tool()
+            else:
+                self._pat["step"] = "select"
+            return
         if self.temp or self.chain_anchor is not None or self.dim_first or self.cons_picks:
             self._reset_tool_state()
             self.selection = []
@@ -968,6 +1009,15 @@ class Sketcher:
         k = e.key()
         if k == Qt.Key_Escape:
             self.escape()
+            if self.tool in PATTERN_TOOLS:
+                vp.status_text = self.hint()
+            return True
+        if k in (Qt.Key_Return, Qt.Key_Enter) and self.tool in PATTERN_TOOLS:
+            if self._placing() and self._pat["step"] == "second":
+                self._finish_pick_tool()
+            elif any(i in self.sk.entities for i in self.selection):
+                self._pat["step"] = "place"
+            vp.status_text = self.hint()
             return True
         if k in (Qt.Key_Return, Qt.Key_Enter) and self.tool in ("spline", "spline_cp") and self.temp:
             self._finish_spline(vp)
@@ -1960,49 +2010,20 @@ class Sketcher:
         # mirror / patterns: click geometry to (de)select it, then the line / centre
         sel = [i for i in self.selection if i in sk.entities]
         h = self.hit(vp, x, y, kinds=("point", "entity"))
-        if t in ("sk_mirror", "sk_lpattern"):
+        if t in PATTERN_TOOLS:
+            return self._pattern_click(vp, x, y, uv, h, sel)
+        if t == "sk_mirror":
             if h and h[0] == "entity" and sk.entities[h[1]]["type"] == "line" and sel and h[1] not in sel:
-                axis = h[1]
-                if t == "sk_mirror":
-                    self.push_undo()
-                    try:
-                        OPS.mirror(self.sk, sel, axis)
-                    except ValueError as err:
-                        self.undo_stack.pop()
-                        self._flash(vp, str(err))
-                        return True
-                    self.selection = []
-                    self.changed(True)
-                    self.set_tool("select")
+                self.push_undo()
+                try:
+                    OPS.mirror(self.sk, sel, h[1])
+                except ValueError as err:
+                    self.undo_stack.pop()
+                    self._flash(vp, str(err))
                     return True
-                e_ = sk.entities[axis]
-                d = sk.P(e_["p2"]) - sk.P(e_["p1"])
-                # copies go towards the side you clicked on (away from the selection), not the
-                # way the line happened to be drawn
-                pts = np.vstack([sk.polyline(i, 16) for i in sel])
-                if d @ (uv - pts.mean(axis=0)) < 0:
-                    d = -d
-                vals = {"count": 3, "spacing": round(max(OPS.extent_along(sk, sel, d) * 1.25, self._nice(vp, 40)), 3)}
-                run = lambda: OPS.linear_pattern(self.sk, sel, d, vals["count"], vals["spacing"])
-                anchor = sk.P(e_["p2"])
-                self._prompt(vp, anchor, "Number of instances", 3, lambda v: (vals.update(count=int(round(v))), run()),
-                             minimum=2, integer=True,
-                             then=lambda base: self._prompt(vp, anchor, "Spacing", vals["spacing"],
-                                                            lambda v: (vals.update(spacing=v), run()),
-                                                            base=base, allow_negative=True,
-                                                            done=lambda: self._finish_pick_tool()))
-                return True
-        if t == "sk_cpattern" and sel:
-            if h and h[0] == "point" or (h is None) or (h and h[1] not in sel):
-                centre = sk.P(h[1]) if h and h[0] == "point" else uv
-                vals = {"count": 6, "angle": 360.0}
-                run = lambda: OPS.circular_pattern(self.sk, sel, centre, vals["count"], vals["angle"])
-                self._prompt(vp, centre, "Number of instances", 6, lambda v: (vals.update(count=int(round(v))), run()),
-                             minimum=2, integer=True,
-                             then=lambda base: self._prompt(vp, centre, "Total angle (degrees)", 360,
-                                                            lambda v: (vals.update(angle=v), run()), base=base,
-                                                            allow_negative=True,
-                                                            done=lambda: self._finish_pick_tool()))
+                self.selection = []
+                self.changed(True)
+                self.set_tool("select")
                 return True
         if t in ("sk_transform", "sk_copy") and sel and (h is None or h[0] == "point"):
             centre = sk.P(h[1]) if h else uv
@@ -2027,6 +2048,150 @@ class Sketcher:
             else:
                 self.selection.append(h[1])
         return True
+
+    # ---- sketch patterns: select (click, box), then place — a ghost of the copies follows the mouse — then numbers
+    def _pattern_click(self, vp, x, y, uv, h, sel):
+        pat = self._pat
+        if not self._placing():
+            pat.update(step="select", start=None)
+            if h and h[0] == "entity":
+                if h[1] in self.selection:
+                    self.selection.remove(h[1])
+                else:
+                    self.selection.append(h[1])
+            elif sel and h and self.tool == "sk_cpattern":       # a point: straight to it as the centre
+                self._circular_prompt(vp, sel, self.sk.P(h[1]))
+            elif sel and h is None:
+                pat["step"] = "place"
+                vp.status_text = self.hint()
+            return True
+        if pat["step"] == "second" and self.sk.to_dict() != pat["after"]:
+            self._finish_pick_tool()                             # the sketch was changed meanwhile: leave it be
+            return True
+        at, _snap = self.snap(vp, x, y, pat["start"])
+        at = uv if at is None else np.asarray(at, float)
+        if self.tool == "sk_cpattern":
+            self._circular_prompt(vp, sel, at)
+        elif pat["start"] is not None:
+            d = at - pat["start"]
+            n = float(np.linalg.norm(d))
+            if n > 1e-6:
+                self._linear_prompt(vp, sel, d / n, n, at)
+        else:
+            line = self._line_direction(h[1], uv, sel) if h and h[0] == "entity" else None
+            if line is not None:
+                d, anchor = line
+                self._linear_prompt(vp, sel, d, self._pattern_spacing(vp, sel, d), anchor)
+            else:
+                pat["start"] = at
+                vp.status_text = self.hint()
+        return True
+
+    def _line_direction(self, eid, uv, sel):
+        """(unit direction, the line's end) of a line clicked for a pattern, or None if it isn't one. Copies go
+        towards the side clicked on (away from the selection), not the way the line happened to be drawn."""
+        e = self.sk.entities.get(eid)
+        if e is None or e["type"] != "line":
+            return None
+        d = self.sk.P(e["p2"]) - self.sk.P(e["p1"])
+        n = float(np.linalg.norm(d))
+        if n < 1e-9:
+            return None
+        d = d / n
+        pts = np.vstack([self.sk.polyline(i, 16) for i in sel])
+        if d @ (uv - pts.mean(axis=0)) < 0:
+            d = -d
+        return d, self.sk.P(e["p2"])
+
+    def _pattern_spacing(self, vp, sel, d):
+        return round(max(OPS.extent_along(self.sk, sel, d) * 1.25, self._nice(vp, 40)), 3)
+
+    def _circular_prompt(self, vp, sel, centre):
+        centre = np.array(centre, float)
+        vals = {"count": 6, "angle": 360.0}
+        self._pat.update(step="select", start=None)
+        run = lambda: OPS.circular_pattern(self.sk, sel, centre, vals["count"], vals["angle"])
+        done = self._finish_pick_tool
+        self._prompt(vp, centre, "Number of instances", 6, lambda v: (vals.update(count=int(round(v))), run()),
+                     minimum=2, integer=True, done=done,
+                     then=lambda base: self._prompt(vp, centre, "Total angle (degrees)", 360,
+                                                    lambda v: (vals.update(angle=v), run()), base=base,
+                                                    allow_negative=True, done=done))
+
+    def _linear_prompt(self, vp, sel, d, spacing, anchor):
+        """Ask for the count and spacing along d, then offer a second direction (or finish, if this was it)."""
+        pat, second = self._pat, self._pat["step"] == "second"
+        first = pat.get("first")
+        vals = {"count": 2 if second else 3, "spacing": spacing}
+        pat.update(step="select", start=None)
+        done = self._finish_pick_tool
+
+        def run():
+            if second:
+                OPS.linear_pattern(self.sk, sel, first["d"], first["count"], first["spacing"],
+                                   d, vals["count"], vals["spacing"])
+            else:
+                OPS.linear_pattern(self.sk, sel, d, vals["count"], vals["spacing"])
+
+        def then_second(base):
+            self._pat.update(step="second", start=None, base=base, after=self.sk.to_dict(),
+                             first={"d": d, **vals})
+            vp.status_text = self.hint()
+        self._prompt(vp, anchor, "Number of instances" + (" in the second direction" if second else ""),
+                     vals["count"], lambda v: (vals.update(count=int(round(v))), run()),
+                     base=pat["base"] if second else None, minimum=2, integer=True, done=done,
+                     then=lambda base: self._prompt(vp, anchor, "Second spacing" if second else "Spacing",
+                                                    vals["spacing"], lambda v: (vals.update(spacing=v), run()),
+                                                    base=base, allow_negative=True, done=done,
+                                                    then=None if second else then_second))
+
+    def _pattern_ghost(self):
+        """What a click now would make, as polylines: the copies that follow the mouse while a pattern is placed."""
+        cur = self.cursor_uv
+        if cur is None or self._editor is not None or not self._placing():
+            return []
+        sk, pat = self.sk, self._pat
+        sel = [i for i in self.selection if i in sk.entities]
+        if len(sel) > 300:                               # (too much to redraw at every mouse move)
+            return []
+        cur = np.asarray(cur, float)
+        polys = [np.asarray(q, float) for i in sel for q in sk.polylines(i, 32) if len(q) >= 2]
+        if self.tool == "sk_cpattern":
+            out = []
+            for k in range(1, 6):
+                a = math.pi / 3 * k
+                R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+                out += [cur + (q - cur) @ R.T for q in polys]
+            return out
+        if pat["start"] is not None:
+            step = cur - pat["start"]
+        else:
+            line = self._line_direction(self.hover, cur, sel) if self.hover in sk.entities else None
+            if line is None or getattr(self, "_snap_vp", None) is None:
+                return []
+            step = line[0] * self._pattern_spacing(self._snap_vp, sel, line[0])
+        if pat["step"] == "second":
+            f = pat["first"]
+            return [q + f["d"] * f["spacing"] * k + step for k in range(f["count"]) for q in polys]
+        return [q + step * k for k in (1, 2) for q in polys]
+
+    def _draw_pattern_ghost(self, vp, p):
+        if not self._placing() or self._editor is not None or self.cursor_uv is None:
+            return
+        col = QColor.fromRgbF(*theme.SKETCH_FREE)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(col, 1.4, Qt.DashLine))
+        for q in self._pattern_ghost():
+            p.drawPolyline([QPointF(float(a), float(b)) for a, b in self.scr_many(vp, q)])
+        c = self.scr(vp, self.cursor_uv)
+        if self._pat["start"] is not None:
+            a = self.scr(vp, self._pat["start"])
+            p.setPen(QPen(col, 1.0))
+            p.drawLine(QPointF(*map(float, a)), QPointF(*map(float, c)))
+            p.drawEllipse(QPointF(*map(float, a)), 4.0, 4.0)
+        # where the click would land (bolder when snapped to something)
+        p.setPen(QPen(QColor.fromRgbF(*theme.HOVER) if self.snap_info else col, 2.0))
+        p.drawEllipse(QPointF(*map(float, c)), 4.5, 4.5)
 
     def _finish_pick_tool(self):
         self.selection = []
@@ -2834,6 +2999,7 @@ class Sketcher:
         sk = self.sk
         if self._box is not None:
             boxsel.draw_box(p, self._box)
+        self._draw_pattern_ghost(vp, p)
         f = QFont()
         f.setPixelSize(12)
         f.setBold(True)

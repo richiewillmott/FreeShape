@@ -142,7 +142,8 @@ def test_transform_tool_prompts_for_x_y_and_angle():
     s.set_tool("sk_transform")
     assert s.selection == [l]                                 # picked first: kept
     s.mouse_move(VP, 400, 300, None)
-    s.mouse_press(VP, 300, 100, _Ev())                        # empty space: start, turning about (-10, 20)
+    s.mouse_press(VP, 300, 100, _Ev())        # empty space: start, turning about (-10, 20)
+    s.mouse_release(VP, 300, 100, _Ev(), False)
     _type(s, "0")
     _type(s, "0")
     _type(s, "180")
@@ -157,6 +158,7 @@ def test_copy_tool_makes_a_moved_copy():
     s.selection = [l]
     s.set_tool("sk_copy")
     s.mouse_press(VP, 300, 100, _Ev())
+    s.mouse_release(VP, 300, 100, _Ev(), False)
     _type(s, "5")
     _type(s, "2")
     _type(s, "0")

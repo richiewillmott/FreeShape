@@ -14,6 +14,12 @@
 - **Circular pattern asks for its axis**: a new one with nothing picked says so, instead of quietly turning about
   world Z. Existing ones are unchanged (#67).
 - **Transform ▸ Translate by line takes two points** instead of a line (#67).
+- **Box selection in more sketch tools**: drag a box on empty space in Mirror, the patterns, Transform and Copy to
+  add what it takes to the selection ([#66](https://github.com/richiewillmott/FreeShape/issues/66)).
+- **Sketch patterns**: pick as many curves as you like, lines included, then click empty space or press Enter; a dashed
+  preview of the copies follows the mouse as you place the centre or direction, which snaps to the sketch. Linear
+  patterns take their direction from a line or two points, and can have a second direction
+  ([#65](https://github.com/richiewillmott/FreeShape/issues/65)).
 
 ## 2.7.0
 
