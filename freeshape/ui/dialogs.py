@@ -96,6 +96,11 @@ def pick_to_item(vp, pick: Pick, want: set):
             if pl is not None:
                 return ("plane", {"kind": "face", "face": F.make_ref(pid, face, "face", shape),
                                   "origin": pl.origin.tolist(), "xdir": pl.xdir.tolist()})
+        if "axis" in want:          # a round face stands for the axis it turns about
+            if K.face_axis(face) is not None:
+                return ("axis", {"kind": "face", "face": F.make_ref(pid, face, "face", shape)})
+            if want == {"axis"}:
+                return None
         if "edge" in want:          # selecting a face selects all of its edges (fillet/chamfer)
             return ("edges", [F.make_ref(pid, e, "edge", shape) for e in K.edges(face)])
         if "part" in want:
@@ -200,6 +205,8 @@ def item_label(doc, item):
             return f"{ref['name']} axis"
         if ref["kind"] == "sketch_line":
             return "Sketch line"
+        if ref["kind"] == "face":
+            return "Axis of round face"
         return "Edge"
     return kind
 
@@ -608,6 +615,20 @@ def _connector_options(dlg):
     return out
 
 
+def _axis_options(dlg):
+    """The world axes, then the Z axes of the Part Studio's mate connectors (made before this feature)."""
+    return [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")] + \
+        [(fid, f"{name} (Z axis)") for fid, name in _connector_options(dlg)[1:]]
+
+
+def _axis_choice_ref(value, default=None):
+    """The axis a choice from _axis_options stands for ({} for none)."""
+    value = value or default
+    if not value:
+        return {}
+    return {"kind": "std", "name": value} if value in ("X", "Y", "Z") else {"kind": "mate_connector", "fid": value}
+
+
 def _mc_info(p, dlg):
     if not p.get("on"):
         return "Pick where it goes. With nothing picked it sits at the origin."
@@ -746,8 +767,8 @@ SCHEMAS = {
     ],
     "revolve": [
         *_creation_fields("revolve"),
-        _sel("axis_sel", "Revolve axis (sketch line or edge)", {"axis"}, multi=False),
-        _choice("axis_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")]),
+        _sel("axis_sel", "Revolve axis (sketch line, edge or round face)", {"axis"}, multi=False),
+        _choice("axis_std", "…or world axis / mate connector", _axis_options),
         _choice("end", "Revolve type", [("full", "Full"), ("one", "One direction"), ("symmetric", "Symmetric"),
                                         ("two", "Two directions")] + F.UP_TO_LABELS),
         _num("angle", "Revolve angle", unit="deg", visible=lambda p: p.get("end") in ("one", "symmetric", "two")),
@@ -820,13 +841,13 @@ SCHEMAS = {
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
-        _sel("dir_sel", "Direction (edge or sketch line)", {"axis"}, multi=False),
+        _sel("dir_sel", "Direction (edge, sketch line or round face)", {"axis"}, multi=False),
         _choice("dir_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")]),
         _num("spacing", "Distance"),
         _num("count", "Instance count", unit=""),
         _flip("flip", "Opposite direction", inline="spacing"),
         _check("second", "Second direction"),
-        _sel("dir2_sel", "Second direction (edge or sketch line)", {"axis"}, multi=False,
+        _sel("dir2_sel", "Second direction (edge, sketch line or round face)", {"axis"}, multi=False,
              visible=lambda p: p.get("second")),
         _choice("dir2_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")],
                 visible=lambda p: p.get("second")),
@@ -839,8 +860,8 @@ SCHEMAS = {
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
-        _sel("axis_sel", "Axis of pattern (edge or sketch line)", {"axis"}, multi=False),
-        _choice("axis_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")]),
+        _sel("axis_sel", "Axis of pattern (edge, sketch line or round face)", {"axis"}, multi=False),
+        _choice("axis_std", "…or world axis / mate connector", _axis_options),
         _num("angle", "Angle", unit="deg"),
         _num("count", "Instance count", unit=""),
     ],
@@ -913,16 +934,18 @@ SCHEMAS = {
         _num("dx", "Move X", visible=lambda p: _mt(p) == "xyz"),
         _num("dy", "Move Y", visible=lambda p: _mt(p) == "xyz"),
         _num("dz", "Move Z", visible=lambda p: _mt(p) == "xyz"),
-        _sel("axis_sel", "Line, direction or axis (edge or sketch line) — a line moves it by its own length",
+        _sel("axis_sel", "Line, direction or axis (edge, sketch line or round face)",
              {"axis"}, multi=False, visible=lambda p: _mt(p) in ("line", "distance", "rotate")
              or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
+        {"t": "info", "key": "_info", "text": lambda p: "Pick a line (moves by its length), or two points" if _mt(p) == "line"
+         else ""},
         _num("distance", "Distance", visible=lambda p: _mt(p) == "distance"),
         _sel("from_sel", "Point to move from (vertex or sketch point)", {"vertex"}, multi=False,
-             visible=lambda p: _mt(p) == "points"),
-        _sel("to_sel", "Point to move to", {"vertex"}, multi=False, visible=lambda p: _mt(p) == "points"),
+             visible=lambda p: _mt(p) in ("points", "line")),
+        _sel("to_sel", "Point to move to", {"vertex"}, multi=False, visible=lambda p: _mt(p) in ("points", "line")),
         _num("rotate", "Rotate", unit="deg",
              visible=lambda p: _mt(p) == "rotate" or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
-        _choice("axis_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")],
+        _choice("axis_std", "…or world axis / mate connector", _axis_options,
                 visible=lambda p: _mt(p) in ("rotate", "distance")
                 or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
         _choice("from_mc", "Mate connector to move from", _connector_options, visible=lambda p: _mt(p) == "mates"),
@@ -1167,7 +1190,7 @@ def params_to_fields(ftype, p):
         f["tools"] = [(t["kind"], t["ref"]) for t in F.split_tools(p)]
     if ftype == "move":
         a = p.get("axis") or {}
-        f["axis_sel"] = [("axis", a)] if a and a.get("kind") != "std" else []
+        f["axis_sel"] = [("axis", a)] if a and a.get("kind") not in ("std", "mate_connector") else []
         for key, fk in (("from_point", "from_sel"), ("to_point", "to_sel"), ("about", "about_sel")):
             f[fk] = [("vertex", p[key])] if p.get(key) else []
     if ftype == "mate_connector":
@@ -1175,7 +1198,7 @@ def params_to_fields(ftype, p):
         f["on_sel"] = [(on["kind"], on["ref"])] if on.get("kind") else []
     if ftype == "revolve":
         ax = p.get("axis") or {}
-        f["axis_sel"] = [("axis", ax)] if ax and ax.get("kind") != "std" else []
+        f["axis_sel"] = [("axis", ax)] if ax and ax.get("kind") not in ("std", "mate_connector") else []
     if ftype in ("fillet", "chamfer"):
         f["edges"] = [("edge", r) for r in p.get("edges", [])]
     if ftype in ("shell", "thread", "delete_face", "move_face", "offset_surface"):
@@ -1199,7 +1222,7 @@ def params_to_fields(ftype, p):
     if ftype == "circular_pattern":
         f["parts"] = [("part", i) for i in p.get("parts", [])]
         a = p.get("axis") or {}
-        f["axis_sel"] = [("axis", a)] if a and a.get("kind") != "std" else []
+        f["axis_sel"] = [("axis", a)] if a and a.get("kind") not in ("std", "mate_connector") else []
     if ftype == "boolean":
         f["tools"] = [("part", i) for i in p.get("tools", [])]
         f["targets"] = [("part", i) for i in p.get("targets", [])]
@@ -1276,7 +1299,7 @@ def fields_to_params(ftype, fields, p):
             p["axis"] = sel[0][1]
             p["axis_std"] = ""
         else:
-            p["axis"] = {"kind": "std", "name": p.get("axis_std") or ("X" if p.get("type") == "distance" else "Z")}
+            p["axis"] = _axis_choice_ref(p.get("axis_std"), "X" if p.get("type") == "distance" else "Z")
         for key, fk in (("from_point", "from_sel"), ("to_point", "to_sel"), ("about", "about_sel")):
             if fk in fields:
                 s_ = fields.get(fk) or []
@@ -1292,10 +1315,8 @@ def fields_to_params(ftype, fields, p):
         if sel:
             p["axis"] = sel[0][1]
             p["axis_std"] = ""
-        elif p.get("axis_std"):
-            p["axis"] = {"kind": "std", "name": p["axis_std"]}
         else:
-            p["axis"] = {}
+            p["axis"] = _axis_choice_ref(p.get("axis_std"))
     if ftype in ("fillet", "chamfer"):
         p["edges"] = [r for k, r in fields.get("edges", [])]
     if ftype in ("shell", "thread", "delete_face", "move_face", "offset_surface"):
@@ -1327,7 +1348,7 @@ def fields_to_params(ftype, fields, p):
             p["axis"] = sel[0][1]
             p["axis_std"] = ""
         else:
-            p["axis"] = {"kind": "std", "name": p.get("axis_std") or "Z"}
+            p["axis"] = _axis_choice_ref(p.get("axis_std"))
     if ftype == "curve_pattern":
         p["path"] = [r for k, r in fields.get("path", [])]
     if ftype == "point_pattern":
@@ -1445,6 +1466,13 @@ class FeatureDialog(_ResizableFrame):
                 self.feature["params"].setdefault(k_, v_)
         except Exception:
             pass
+        if self.ftype in ("circular_pattern", "revolve", "move"):
+            p_ = self.feature["params"]
+            ax = p_.get("axis") or {}
+            if is_new and self.ftype == "circular_pattern":
+                p_["axis"], p_["axis_std"] = {}, ""      # ask for an axis rather than quietly turn about world Z
+            elif not is_new and ax.get("kind") in ("std", "mate_connector"):
+                p_["axis_std"] = ax.get("name") or ax.get("fid")      # show the one it was saved with
         self.schema = SCHEMAS.get(self.ftype, [])
         if self.ftype.startswith("plugin:"):
             from .. import plugins
@@ -1898,6 +1926,8 @@ class FeatureDialog(_ResizableFrame):
             kinds |= {"edge", "face"}
         if "axis" in want or "path" in want:
             kinds |= {"edge", "sketch_line"}
+        if "axis" in want:
+            kinds.add("face")                            # (a round face: its axis)
         if "plane" in want:
             kinds.add("plane")
         if "part" in want:
@@ -1981,6 +2011,9 @@ class FeatureDialog(_ResizableFrame):
                         "(the inside turns blue) and pick it again.", 8000)
                 except Exception:
                     pass
+            if pick.kind == "face" and fld.want == {"axis"}:
+                self.main.status.showMessage("That face has no axis: pick a round face, an edge or a sketch line.",
+                                             8000)
             return
         fld.toggle(item)
 
@@ -2102,8 +2135,14 @@ class FeatureDialog(_ResizableFrame):
             return
         if self.sender() is self.fields.get("scope_sel"):
             self._op_chosen = True                       # you set the merge scope yourself: leave it alone
+        self._line_or_points(self.sender())
         fields = {k: f.items for k, f in self.fields.items()}
         fields_to_params(self.ftype, fields, self.feature["params"])
+        cb = self.widgets.get("axis_std")
+        if cb is not None and not self.feature["params"].get("axis_std") and cb.currentIndex() != 0:
+            cb.blockSignals(True)                        # an axis was picked: the world axis box lets go
+            cb.setCurrentIndex(0)
+            cb.blockSignals(False)
         self._auto_op()
         snd = self.sender()
         for which, keys in ((1, ("upto_face", "upto_vertex", "upto_part")),
@@ -2112,6 +2151,18 @@ class FeatureDialog(_ResizableFrame):
                 self._auto_direction(which)                # a face / vertex / part to go up to: turn towards it
         self._sync_visibility()
         self.schedule_preview()
+
+    def _line_or_points(self, snd):
+        """Transform, Translate by line: a line or two points — picking one lets go of the other."""
+        if self.ftype != "move" or _mt(self.feature["params"]) != "line":
+            return
+        line, a, b = (self.fields[k] for k in ("axis_sel", "from_sel", "to_sel"))
+        if snd is line and line.items:
+            a.items, b.items = [], []
+        elif snd in (a, b) and snd.items:
+            line.items = []
+            if snd is a and not b.items:
+                QTimer.singleShot(0, lambda: self.activate(b))
 
     def _auto_direction(self, which=1):
         """Like Onshape: for an "Up to …" end, point the arrow the way that reaches what it goes up to (for the

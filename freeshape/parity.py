@@ -38,7 +38,8 @@ SHARED = {
                    "draft", "freeshape.features:run_extrude"),
     "flip": ("Opposite direction", "Reverse the direction", "freeshape.features:run_extrude"),
     "draft": ("Draft / taper", "Lean faces by an angle about a neutral plane", "freeshape.body_options:taper"),
-    "axis": ("Axis / direction picking", "Sketch line, edge or world axis as an axis or direction",
+    "axis": ("Axis / direction picking", "Sketch line, edge, round face, mate connector "
+             "or world axis as an axis or direction",
              "freeshape.features:resolve_axis"),
     "edge_chains": ("Tangent chains", "Pick one edge or face, get the smooth chain it belongs to (OpenCascade "
                     "carries fillets, chamfers and drafts along it)", "freeshape.kernel:fillet"),
@@ -209,7 +210,7 @@ FEATURES = {
         ("Merge scope", "merge_scope", DONE, ""),
     ]),
     "move": ("Transform", [
-        ("Translate by line", "axis", DONE, "by the line's own length"),
+        ("Translate by line", "axis", DONE, "by the line's own length, or between two points"),
         ("Translate by distance", "axis", DONE, ""),
         ("Translate by XYZ", None, DONE, ""),
         ("Transform by mate connectors", None, DONE, ""),

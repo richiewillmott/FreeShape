@@ -225,7 +225,7 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
 - **Draft** — tilt faces by an angle from a neutral plane, for moulded or 3D-printed parts.
 - **Split** — cut parts with planes, flat or curved faces, or sketch curves — several tools at once — keeping
   both sides or just the side each arrow points to.
-- **Transform** — Onshape's types: *Translate by line* (by the line's own length), *by distance*, *by XYZ*,
+- **Transform** — Onshape's types: *Translate by line* (by the line's own length, or between two points), *by distance*, *by XYZ*,
   *Transform by mate connectors* (one onto the other; the arrow button lands it the other way up), *Rotate*, *Copy
   in place*, *Scale* (about a point or the origin), and *Translate from point to point*. Tick *Keep the original*
   to make copies. A sheet metal part moved, turned or copied stays sheet metal (flanges and the flat pattern
@@ -243,7 +243,8 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
 - **Mirror**, **Linear / Circular / Curve / Point pattern** — of whole parts, of features (repeat a hole, pocket
   or boss; the copies follow when you edit the original), or of **faces** (pick all the faces of a boss, rib or
   pocket — handy on imported parts with no feature history). Linear patterns can have a **second direction**
-  for a grid. **Curve pattern** runs along a path (sketch curves or edges) — spread along it or a set distance
+  for a grid. A circular pattern's axis is an edge, sketch line, round face, mate connector or world axis (Revolve
+  and Transform take the same). **Curve pattern** runs along a path (sketch curves or edges) — spread along it or a set distance
   apart, turning with it or keeping their orientation; *Start from the other end* reverses it. **Point pattern**
   puts a copy at each vertex or sketch point you pick, measured from a reference point (none: the middle of what's
   copied). Copies of parts can be added, or Remove / Intersect other parts.

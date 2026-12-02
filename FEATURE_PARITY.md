@@ -220,7 +220,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 100% · shared tools used: Axis / direction picking
 
-- ✅ Translate by line *(shared: Axis / direction picking)* — by the line's own length
+- ✅ Translate by line *(shared: Axis / direction picking)* — by the line's own length, or between two points
 - ✅ Translate by distance *(shared: Axis / direction picking)*
 - ✅ Translate by XYZ
 - ✅ Transform by mate connectors
@@ -421,7 +421,7 @@ Each is built once and used by every feature listed under it. A tool marked *to 
   - ✅ Draft: Neutral plane
   - ✅ Draft: Pull direction / flip
   - ⬜ Rib: Draft
-- **Axis / direction picking** — Sketch line, edge or world axis as an axis or direction. `freeshape.features:resolve_axis`
+- **Axis / direction picking** — Sketch line, edge, round face, mate connector or world axis as an axis or direction. `freeshape.features:resolve_axis`
   - ✅ Revolve: Revolve axis
   - ✅ Linear pattern: Direction
   - ✅ Circular pattern: Axis

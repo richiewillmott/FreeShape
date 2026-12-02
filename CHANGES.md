@@ -7,6 +7,13 @@
   that made it already was ([#55](https://github.com/richiewillmott/FreeShape/issues/55)).
 - **Drawing tabs keep their own icon** after the theme is changed or icons are reloaded; they turned into the
   Part Studio icon ([#68](https://github.com/richiewillmott/FreeShape/issues/68)).
+- **More to pick as an axis**: a round face (cylinder, cone, torus or other turned face) gives its axis, wherever an
+  edge or sketch line did — Circular pattern, Revolve, Transform, Linear pattern's directions, plugins. Circular
+  pattern, Revolve and Transform also take a **mate connector's** Z axis, from the list with the world axes. Files
+  that use these need this version or later ([#67](https://github.com/richiewillmott/FreeShape/issues/67)).
+- **Circular pattern asks for its axis**: a new one with nothing picked says so, instead of quietly turning about
+  world Z. Existing ones are unchanged (#67).
+- **Transform ▸ Translate by line takes two points** instead of a line (#67).
 
 ## 2.7.0
 

@@ -280,6 +280,25 @@ def _face_info(face) -> dict:
     return info
 
 
+def face_axis(face):
+    """(point, unit direction) of the axis a round face turns about — a cylinder, cone, torus or any other surface
+    of revolution — or None for a face without one (a sphere has no one axis)."""
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Torus, GeomAbs_SurfaceOfRevolution
+    ad = BRepAdaptor_Surface(face)
+    st = ad.GetType()
+    if st == GeomAbs_Cylinder:
+        ax = ad.Cylinder().Axis()
+    elif st == GeomAbs_Cone:
+        ax = ad.Cone().Axis()
+    elif st == GeomAbs_Torus:
+        ax = ad.Torus().Axis()
+    elif st == GeomAbs_SurfaceOfRevolution:
+        ax = ad.AxeOfRevolution()
+    else:
+        return None
+    return _np(ax.Location()), _np(ax.Direction())
+
+
 def face_loops(face) -> int:
     from OCP.TopAbs import TopAbs_WIRE
     n = 0

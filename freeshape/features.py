@@ -636,6 +636,17 @@ def resolve_axis(state: ModelState, ref):
                 return np.array(info["center"]), np.array(info["axis"])
             raise K.KernelError("Axis edge must be straight or circular")
         return ln
+    if kind == "face":                         # a round face: the axis it turns about
+        _, f = resolve(state, ref["face"], "face")
+        ax = K.face_axis(f)
+        if ax is None:
+            raise K.KernelError("Axis face must be round (a cylinder, cone or other turned face)")
+        return ax
+    if kind == "mate_connector":               # its Z axis
+        fr = state.connectors.get(ref.get("fid"))
+        if fr is None:
+            raise K.KernelError("Missing axis: the mate connector is gone")
+        return np.asarray(fr["o"], float), np.asarray(fr["z"], float)
     raise K.KernelError("Select an axis")
 
 
@@ -2160,8 +2171,11 @@ def move_function(state, p):
     flip = -1.0 if p.get("flip") else 1.0
     if t == "line":
         seg = _axis_segment(state, p.get("axis"))
+        if seg is None and p.get("from_point") and p.get("to_point"):      # or two points standing for the line
+            seg = (resolve_point(state, p["from_point"]), resolve_point(state, p["to_point"]))
         if seg is None:
-            raise K.KernelError("Pick a straight edge or sketch line to move along (it moves by its length)")
+            raise K.KernelError("Pick a straight edge or sketch line to move along (it moves by its length), or "
+                                "two points")
         v = (seg[1] - seg[0]) * flip
         return lambda s_: K.translate(s_, v)
     if t == "distance":
