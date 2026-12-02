@@ -153,6 +153,9 @@ def main():
     w.show()
     opener.attach(w)
     snap = os.environ.get("FREESHAPE_SNAPSHOT")
+    if not snap:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(2000, w.updates.check_at_startup)      # (in the background: see ui/update_ui.py)
     if snap:
         # for automatic tests (e.g. the Mac build on GitHub): save a picture of the window after a while, then quit
         from PySide6.QtCore import QTimer

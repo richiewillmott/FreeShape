@@ -1,4 +1,4 @@
-"""The keyboard shortcuts window (Document → Keyboard shortcuts, or ?): every key in a two-column table, grouped,
+"""The keyboard shortcuts window (Help → Keyboard shortcuts, or ?): every key in a two-column table, grouped,
 with a box to search it."""
 from __future__ import annotations
 

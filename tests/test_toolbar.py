@@ -26,6 +26,7 @@ def test_sketch_comes_first_with_its_name_and_tools_are_grouped():
     assert groups["thicken"] == ["thicken", "enclose"] and "sm_flange" in groups["sm_base"]
     assert groups["offset_surface"] == ["offset_surface", "fill", "constrained_surface"]    # as Onshape groups them
     assert "offset_surface" not in groups["delete_face"]
+    assert "plane" not in groups and names[names.index("plane") + 1] == "helix"             # a curve: its own button
     assert "circular_pattern" not in names and "enclose" not in names       # only in the ▾ menus
     acts = {a.property("icon_name"): a for b in _buttons(w, 0) if b.menu() for a in b.menu().actions()}
     started = []
@@ -35,6 +36,23 @@ def test_sketch_comes_first_with_its_name_and_tools_are_grouped():
     assert {"circular_pattern", "enclose", "sm_hem"} <= set(w.icon_names())
     for page in range(w.tool_stack.count()):
         assert w.tool_stack.widget(page).inner.sizeHint().width() < 1900       # fits a 1920 screen
+
+
+def test_help_menu_holds_shortcuts_updates_and_about(tmp_path):
+    from PySide6.QtCore import QSettings
+    from test_nav import _window
+    app, w, vp = _window()
+    w.settings = QSettings(str(tmp_path / "s.ini"), QSettings.IniFormat)    # don't touch the real settings
+    menu = w.help_btn.menu()
+    assert [a.text() for a in menu.actions() if not a.isSeparator()] == [
+        "Keyboard shortcuts", "Check for updates…", "Check for updates at startup", "About FreeShape"]
+    tick = menu.actions()[3]
+    menu.aboutToShow.emit()
+    assert tick.isChecked()
+    tick.trigger()
+    assert not w.updates.enabled()
+    menu.aboutToShow.emit()
+    assert not tick.isChecked()
 
 
 def test_sketch_variants_share_a_button_that_remembers_the_last_one():

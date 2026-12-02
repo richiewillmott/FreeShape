@@ -40,7 +40,7 @@ the selection. Right-click a face for **tangent-connected faces**, **adjacent fa
 `Y` hide the selected part (or the one under the mouse), `Shift+Y` show hidden parts, `Shift+I` isolate, `Shift+X`
 section view, `Shift+V` named views, `Shift+R` high quality, `Shift+N` rename, `Shift+Enter` accept and start another
 of the same. In a sketch the letters pick sketch tools (as in Onshape: `M` trim, `X` extend, `B` parallel, `Shift+L`
-perpendicular … — see the table below; `Shift+X` is the polygon, a hexagon to start). **Document → Keyboard shortcuts** (or `?`)
+perpendicular … — see the table below; `Shift+X` is the polygon, a hexagon to start). **Help → Keyboard shortcuts** (or `?`)
 lists every key in a table you can search.
 
 **Planes** come last when you click, as in Onshape: you get a plane only where nothing else is under the mouse, so a
@@ -441,6 +441,14 @@ Python program, so only run ones you trust. A script keeps working as long as a 
 the same loader. Parts an assembly uses from a Part Studio that wasn't exported with it, imported STEP files and
 pictures are kept inside the script (in its `DATA` section at the end).
 
+
+## Updates
+
+When FreeShape starts it asks GitHub for the latest release's version number, in the background. If yours is older, a
+notice shows both numbers: **View release** opens the releases page in your browser, **Skip this version** stays quiet
+until the next one, and **Later** asks again next time. FreeShape never downloads or installs anything itself, and sends
+nothing about you or your designs (GitHub sees your IP address, as with any web page). **Help** checks at any
+time, or turns the check at startup off; setting the environment variable `FREESHAPE_NO_UPDATE_CHECK=1` does too.
 
 ## Honest limits
 

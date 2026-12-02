@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Update notice**: when FreeShape starts it asks GitHub, in the background, whether there's a newer release, and if so
+  shows its version number beside yours with **View release** (opens the releases page), **Skip this version** and
+  **Later**. Nothing is downloaded or installed, and nothing happens offline. *Help* checks any time or turns it off.
+- **Help menu**: Keyboard shortcuts, updates and About FreeShape, which were under Document.
+- **Helix has its own toolbar button**, beside Plane instead of hidden under it.
 - **Space clears the selection from the feature and parts lists too**: after a click in either list, Space did
   nothing. Picking a face, edge or vertex also marks its part in the parts list with a light band, as the feature
   that made it already was ([#55](https://github.com/richiewillmott/FreeShape/issues/55)).

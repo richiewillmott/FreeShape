@@ -7,3 +7,4 @@ _AUTOSAVE = tempfile.mkdtemp(prefix="freeshape-test-autosave-")
 os.environ["FREESHAPE_AUTOSAVE_DIR"] = _AUTOSAVE
 os.environ["FREESHAPE_NO_RECOVERY"] = "1"
 os.environ.setdefault("FREESHAPE_NO_PLUGINS", "1")
+os.environ["FREESHAPE_NO_UPDATE_CHECK"] = "1"

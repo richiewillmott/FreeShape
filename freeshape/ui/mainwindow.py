@@ -138,6 +138,8 @@ class MainWindow(QMainWindow):
         self.history_panel = None
         from PySide6.QtCore import QSettings
         self.settings = QSettings("FreeShape", "FreeShape")
+        from .update_ui import UpdateChecker
+        self.updates = UpdateChecker(self)
         F.LINKER = self._derived_link              # derived parts find their source studios through the window
         F.LINK_SOURCE_STAMP = self._derived_source_stamp
         from .. import plugins as _plugins
@@ -359,8 +361,6 @@ class MainWindow(QMainWindow):
         from . import plugin_ui as _pui
         plm.aboutToShow.connect(lambda mm=plm: _pui.fill_menu(mm, self))
         m.addSeparator()
-        self._add_action(m, "Keyboard shortcuts", self.show_shortcuts)
-        self._add_action(m, "About FreeShape", self.show_about)
         self._add_action(m, "Quit", self.close, "Ctrl+Q")
         menu_btn.setMenu(m)
         h.addWidget(menu_btn)
@@ -468,6 +468,21 @@ class MainWindow(QMainWindow):
         selm.addAction(ra)
         self.sel_btn.setMenu(selm)
         h.addWidget(self.sel_btn)
+        self.help_btn = QToolButton()
+        self.help_btn.setObjectName("menuButton")
+        self.help_btn.setText("Help")
+        self.help_btn.setPopupMode(QToolButton.InstantPopup)
+        hm = QMenu(self.help_btn)
+        self._add_action(hm, "Keyboard shortcuts", self.show_shortcuts)
+        hm.addSeparator()
+        self._add_action(hm, "Check for updates…", self.updates.check_now)
+        ua = self._add_action(hm, "Check for updates at startup", lambda on=False: self.updates.set_enabled(on))
+        ua.setCheckable(True)
+        hm.aboutToShow.connect(lambda: ua.setChecked(self.updates.enabled()))
+        hm.addSeparator()
+        self._add_action(hm, "About FreeShape", self.show_about)
+        self.help_btn.setMenu(hm)
+        h.addWidget(self.help_btn)
         search_btn = QToolButton()
         search_btn.setObjectName("menuButton")
         search_btn.setText("Search tools…")
@@ -769,8 +784,8 @@ class MainWindow(QMainWindow):
                             F_("constrained_surface"))])
         h.addWidget(_sep())
         # construction
-        self._tb_group(h, [("plane", "Plane", F_("plane")),
-                           ("helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))])
+        self._tb(h, "plane", "Plane", F_("plane"))
+        self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))
         h.addWidget(_sep())
         # sheet metal
         self._tb_group(h, [
@@ -4688,7 +4703,7 @@ class MainWindow(QMainWindow):
                 d.source["uid"] = remap[d.source["uid"]]
 
     def show_shortcuts(self):
-        """Document → Keyboard shortcuts (or ?): every key, in a table you can search."""
+        """Help → Keyboard shortcuts (or ?): every key, in a table you can search."""
         from .shortcuts_help import ShortcutsDialog
         ShortcutsDialog(self).exec()
 
