@@ -1,5 +1,13 @@
 # FreeShape revisions
 
+## Unreleased
+
+- **Space clears the selection from the feature and parts lists too**: after a click in either list, Space did
+  nothing. Picking a face, edge or vertex also marks its part in the parts list with a light band, as the feature
+  that made it already was ([#55](https://github.com/richiewillmott/FreeShape/issues/55)).
+- **Drawing tabs keep their own icon** after the theme is changed or icons are reloaded; they turned into the
+  Part Studio icon ([#68](https://github.com/richiewillmott/FreeShape/issues/68)).
+
 ## 2.7.0
 
 More sketch snap points; plugins that run alongside the app; script projects that keep their links; fixes for

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from PySide6.QtCore import Qt, QPoint  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from freeshape.ui.panels import ROLE_ID, ROLE_KIND  # noqa: E402
+from freeshape.ui.panels import ROLE_ID, ROLE_KIND, ROLE_RELATED  # noqa: E402
 from freeshape.ui.viewport import Pick  # noqa: E402
 
 
@@ -90,6 +90,53 @@ def test_shift_click_still_picks_a_run_and_empty_space_clears():
     QTest.mouseClick(lst.viewport(), Qt.LeftButton, Qt.NoModifier, below)
     app.processEvents()
     assert not lst.selectedItems()
+
+
+def test_space_in_either_list_clears_everything():
+    app, w, vp = _two_parts()
+    parts, feats = w.left.parts, w.left.features
+    _click_row(app, parts, 0)
+    assert _picked_parts(vp)
+    QTest.keyClick(parts, Qt.Key_Space)
+    assert not parts.selectedItems() and not vp.selection
+    row = next(i for i in range(feats.count()) if feats.item(i).data(ROLE_KIND) == "feature")
+    _click_row(app, feats, row)
+    assert feats.selectedItems()
+    QTest.keyClick(feats, Qt.Key_Space)
+    assert not feats.selectedItems()
+
+
+def test_a_picked_face_edge_or_vertex_marks_its_part():
+    app, w, vp = _two_parts()
+    parts = w.left.parts
+    pids = [parts.item(i).data(ROLE_ID) for i in range(2)]
+
+    def marked():
+        return [parts.item(i).data(ROLE_ID) for i in range(2) if parts.item(i).data(ROLE_RELATED)]
+    for kind in ("face", "edge", "vertex"):
+        vp.set_selection([Pick(kind, (pids[1], 0))])
+        app.processEvents()
+        assert marked() == [pids[1]] and parts.selected_part_ids() == []     # marked, not selected
+        parts.populate(w.doc)                                                # (and kept when the list is refilled)
+        assert marked() == [pids[1]]
+    vp.set_selection([])
+    app.processEvents()
+    assert marked() == []
+
+
+def test_tabs_keep_their_own_icon_when_icons_are_refreshed():
+    from freeshape.drawing import DrawingDoc
+    from freeshape.ui import theme
+    from freeshape.ui.icons import icon
+    app, w, vp = _two_parts()
+    w._add_tab(DrawingDoc(), switch=False)
+    i = w.tabs.count() - 1
+    w.set_theme(theme.MODE, save=False)
+
+    def pixels(ic):
+        return ic.pixmap(16, 16).toImage()
+    assert pixels(w.tabs.tabIcon(i)) == pixels(icon("drawing", 16))
+    assert pixels(w.tabs.tabIcon(0)) == pixels(icon("part", 16))
 
 
 def _win_features():

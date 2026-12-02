@@ -193,7 +193,21 @@ class RollbackBar(QFrame):
         self.setCursor(Qt.SizeVerCursor)
 
 
-class FeatureList(_EyeMixin, QListWidget):
+class _SpaceMixin:
+    """Space in a list is handed on (as `spacePressed`) to clear the selection everywhere, as it does in the view.
+    Qt's own use of it would only select the current row again."""
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Space and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
+            if not e.isAutoRepeat():
+                self.spacePressed.emit()
+            e.accept()
+            return
+        super().keyPressEvent(e)
+
+
+class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
+    spacePressed = Signal()
     eyeClicked = Signal(str)                 # "std_plane:Top" / "feature:F3"
     editRequested = Signal(str)
     contextRequested = Signal(str, object)   # kind+id, global pos
@@ -531,7 +545,8 @@ class FeatureList(_EyeMixin, QListWidget):
         return [it.data(ROLE_ID) for it in self.selectedItems() if it.data(ROLE_KIND) == "folder"]
 
 
-class PartsList(_EyeMixin, QListWidget):
+class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
+    spacePressed = Signal()
     eyeClicked = Signal(str)                 # part id
     partClicked = Signal(str, bool)
     contextRequested = Signal(str, object)
@@ -543,6 +558,7 @@ class PartsList(_EyeMixin, QListWidget):
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._ctx)
         self.itemClicked.connect(lambda it: self.partClicked.emit(it.data(ROLE_ID), False))
+        self._related = set()                # parts whose faces, edges … are picked in the view (marked, not selected)
         self._eye_setup()
 
     def mousePressEvent(self, e):
@@ -573,6 +589,16 @@ class PartsList(_EyeMixin, QListWidget):
         self.blockSignals(False)
         self.viewport().update()
 
+    def mark_related(self, pids):
+        """Mark the parts that the faces, edges and vertices picked in the view belong to — the feature list's light
+        band — without selecting them."""
+        self._related = set(pids)
+        for i in range(self.count()):
+            it = self.item(i)
+            on = it.data(ROLE_ID) in self._related
+            if bool(it.data(ROLE_RELATED)) != on:
+                it.setData(ROLE_RELATED, on)
+
     def populate(self, doc):
         self.blockSignals(True)
         self.clear()
@@ -584,6 +610,7 @@ class PartsList(_EyeMixin, QListWidget):
                 it.setForeground(QColor("#9aa3ae"))
                 it.setToolTip("Hidden")
             self.addItem(it)
+        self.mark_related(self._related & set(doc.state.parts))
         self.blockSignals(False)
 
     def _ctx(self, pos):

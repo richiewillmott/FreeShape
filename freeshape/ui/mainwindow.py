@@ -294,6 +294,8 @@ class MainWindow(QMainWindow):
         lp.new_folder_btn.clicked.connect(lambda: self._new_folder(self.left.features.selected_feature_ids()))
         lp.parts.eyeClicked.connect(lambda pid: self.doc.toggle_part_hidden(pid) if self.doc is not None else None)
         lp.parts.partClicked.connect(self._part_clicked)
+        for lst in (lp.features, lp.parts):
+            lst.spacePressed.connect(self._list_space)
         lp.parts.itemSelectionChanged.connect(self._parts_list_selection)
         lp.parts.contextRequested.connect(self._part_context)
         self.viewport.selectionChanged.connect(self._selection_changed)
@@ -2156,6 +2158,10 @@ class MainWindow(QMainWindow):
                                 "To change one, copy it up into the icons folder (or make an .svg with the same "
                                 "name there), edit it, then View ▸ Icons ▸ Reload icons.")
 
+    @staticmethod
+    def _tab_icon(doc):
+        return icon({"assembly": "assembly", "drawing": "drawing"}.get(getattr(doc, "kind", ""), "part"), 16)
+
     def reload_icons(self):
         from . import icons as ICONS
         ICONS.icon.cache_clear()
@@ -2179,7 +2185,7 @@ class MainWindow(QMainWindow):
             a.setIcon(icon(nm, 20))
         for i in range(self.tabs.count()):
             d = self.docs.get(self.tabs.tabData(i))
-            self.tabs.setTabIcon(i, icon("assembly" if getattr(d, "kind", "") == "assembly" else "part", 16))
+            self.tabs.setTabIcon(i, self._tab_icon(d))
         for mode_, a in getattr(self, "theme_actions", {}).items():
             a.setChecked(mode_ == theme.MODE)
         if self.doc is not None:
@@ -3011,6 +3017,15 @@ class MainWindow(QMainWindow):
         if self.mode == "dialog" and self.dialog:
             self.dialog.handle_pick(Pick("part", (pid,)))
 
+    def _list_space(self):
+        """Space in the feature or parts list does what it does in the view: deselects everything."""
+        if self.mode == "sketch" and self.viewport.sketcher:
+            self.viewport.sketcher.selection = []
+            self.viewport.sketcher.cons_picks = []
+            self.viewport.update()
+            return
+        self.viewport.clear_selection()
+
     def _parts_list_selection(self):
         """The parts list and the view pick the same parts, as in Onshape: a click in the list adds the part to (or
         takes it out of) the view's selection; other picks — faces, edges, planes — stay picked."""
@@ -3303,6 +3318,7 @@ class MainWindow(QMainWindow):
             # the parts list shows the parts picked in the view; nothing picked (Esc, a click on empty space)
             # clears the feature list's selection too, as in Onshape
             self.left.parts.select_parts(pk.key[0] for pk in sel if pk.kind == "part")
+            self.left.parts.mark_related(pk.key[0] for pk in sel if pk.kind in ("face", "edge", "vertex"))
             if not sel:
                 self.left.features.blockSignals(True)
                 self.left.features.clearSelection()
@@ -3534,7 +3550,7 @@ class MainWindow(QMainWindow):
             doc.bom_resolver = self._drawing_bom
             doc._update_bom()
             doc.changed(notify=False)
-        i = self.tabs.addTab(icon({"assembly": "assembly", "drawing": "drawing"}.get(doc.kind, "part"), 16), doc.name)
+        i = self.tabs.addTab(self._tab_icon(doc), doc.name)
         self.tabs.setTabData(i, key)
         if not switch:
             self._refresh_tab_title(doc)
