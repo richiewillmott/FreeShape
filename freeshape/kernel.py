@@ -148,6 +148,10 @@ def edges(shape):
     return [_as_edge(m.FindKey(i)) for i in range(1, m.Size() + 1)]
 
 
+def has_faces(shape) -> bool:
+    return TopExp_Explorer(shape, TopAbs_FACE).More()
+
+
 def solids(shape):
     out = []
     exp = TopExp_Explorer(shape, TopAbs_SOLID)

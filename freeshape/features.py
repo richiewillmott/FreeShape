@@ -658,6 +658,14 @@ def is_compound_part(part) -> bool:
     return part is not None and len(K.solids(part.shape)) > 1
 
 
+def part_kind(part) -> str:
+    """"solid", "compound" (several solids), "surface" or "curve" (only edges: a helix, a projected curve …)."""
+    n = len(K.solids(part.shape))
+    if n:
+        return "compound" if n > 1 else "solid"
+    return "surface" if K.has_faces(part.shape) else "curve"
+
+
 def set_part_shape(state: ModelState, part: Part, shape):
     """Store a new shape for a part; disjoint solids become separate parts (like Onshape) — except a compound,
     which stays one part and is glued again so its solids keep sharing their touching faces."""

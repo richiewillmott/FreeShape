@@ -492,6 +492,8 @@ class DrawingPanel(QWidget):
             nm = names.get(tuple(np.round(DW._unit(v["d"]), 6)))
             kind = {"base": "Base view", "projected": "Projected view", "iso": "Isometric view"}.get(v["type"], "View")
             label = f"{kind}" + (f" — {nm}" if nm and nm != "Isometric" else "")
+            if v.get("named"):
+                label = f"Named view — {v['named']}"
             if v.get("scale"):
                 label += f"  ({scale_label(v['scale'])})"
             it = QTreeWidgetItem([label])
@@ -527,7 +529,8 @@ class DrawingPanel(QWidget):
         st = []
         if doc.error:
             st.append("⚠ " + doc.error)
-        if not doc.exact_ready():
+        if not doc.exact_ready() and any(not K.hlr_is_quick(doc.view_shape(v)) for v in doc.views):
+            # (a simple part's views are exact as soon as they're drawn)
             st.append("Working out the exact views in the background — round edges look a little faceted "
                       "until then.")
         self.status.setText("\n".join(st) or "Drag views to move them · right-click for options · "
@@ -663,9 +666,19 @@ class SheetDialog(QDialog):
         lay.addWidget(bb)
 
 
+def _is_iso(name, d):
+    """Is this a pictorial view (Isometric, or a named view from an angle) rather than one square to the model?"""
+    return name == "Isometric" or (str(name).startswith("named:") and float(np.max(np.abs(DW._unit(d)))) < 1 - 1e-6)
+
+
 class ViewDialog(QDialog):
     def __init__(self, parent, doc, v, new=False):
         super().__init__(parent)
+        # what it can look from: the standard views, then the model's named views and the ones all files share
+        self.dirs = {n: (d, up, "") for n, (d, up) in DIRECTIONS.items()}
+        named = parent.drawing_views(doc.source) if hasattr(parent, "drawing_views") else {}
+        for n, (d, up) in named.items():
+            self.dirs["named:" + n] = (d, up, n)
         self.setWindowTitle("Insert a view" if new else "View properties")
         lay = QVBoxLayout(self)
         f = QFormLayout()
@@ -673,10 +686,15 @@ class ViewDialog(QDialog):
         for n, (d, _u) in DIRECTIONS.items():
             if v is not None and np.allclose(DW._unit(d), DW._unit(v["d"]), atol=1e-6):
                 cur = n
-        self.dir = _combo([(n, n) for n in DIRECTIONS], cur or "Front")
+        if v is not None and (v.get("named") or cur is None):
+            cur = next((key for key, (d, up, nm) in self.dirs.items() if nm and nm == v.get("named")
+                        and np.allclose(K.view_axes(d, up), K.view_axes(v["d"], v["up"]), atol=1e-5)), None)
+        self.dir = _combo([(nm or key, key) for key, (_d, _up, nm) in self.dirs.items()], cur or "Front")
+        if named:
+            self.dir.insertSeparator(len(DIRECTIONS))
         self.dir.setEnabled(new or (v is not None and v["type"] != "projected"))
         if v is not None and cur is None:
-            self.dir.insertItem(0, "(as projected)", None)
+            self.dir.insertItem(0, "(as it is)", None)
             self.dir.setCurrentIndex(0)
         self.scale = _combo(_scale_items(True), v.get("scale") if v else None)
         self.hidden = QCheckBox("Show hidden edges (dashed)")
@@ -938,8 +956,8 @@ class DrawingController:
         if dlg.exec() != QDialog.Accepted:
             return
         name = dlg.dir.currentData() or "Front"
-        d, up = DIRECTIONS[name]
-        self.set_tool("place", place={"kind": "base", "d": d, "up": up, "iso": name == "Isometric",
+        d, up, named = dlg.dirs[name]
+        self.set_tool("place", place={"kind": "base", "d": d, "up": up, "iso": _is_iso(name, d), "named": named,
                                       "scale": dlg.scale.currentData(), "hidden": dlg.hidden.isChecked(),
                                       "tangent": dlg.tangent.isChecked(), "marks": dlg.marks.isChecked(),
                                       "label": dlg.label.text().strip()})
@@ -1364,9 +1382,12 @@ class DrawingController:
             c = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
             name = dlg.dir.currentData()
             if name and dlg.dir.isEnabled():
-                d, up = DIRECTIONS[name]
+                d, up, named = dlg.dirs[name]
                 v["d"], v["up"] = [float(x) for x in DW._unit(d)], list(up)
-                v["type"] = "iso" if name == "Isometric" else ("base" if v["type"] == "iso" else v["type"])
+                v["type"] = "iso" if _is_iso(name, d) else ("base" if v["type"] == "iso" else v["type"])
+                v.pop("named", None)
+                if named:
+                    v["named"] = named
             v["scale"] = dlg.scale.currentData()
             v["hidden"] = dlg.hidden.isChecked()
             v["tangent"] = dlg.tangent.isChecked()
@@ -1464,6 +1485,8 @@ class DrawingController:
         if pl["kind"] == "base":
             doc.checkpoint()
             v = doc.add_view(pl["d"], pl["up"], P, kind="iso" if pl.get("iso") else "base", checkpoint=False)
+            if pl.get("named"):
+                v["named"] = pl["named"]
             v["scale"] = pl.get("scale")
             v["hidden"], v["tangent"], v["centre_marks"] = pl["hidden"], pl["tangent"], pl["marks"]
             v["label"] = pl.get("label", "")

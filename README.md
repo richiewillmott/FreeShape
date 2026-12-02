@@ -16,7 +16,8 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 ## What you can do
 
 - **Part Studios** — constrained sketches (polygons, conics, splines, DXF and image import …); extrude, revolve,
-  sweep and loft as solids, surfaces or thin walls; fillets, chamfers, shell, draft, holes and real ISO threads;
+  sweep and loft as solids, surfaces or thin walls; fillets, chamfers, shell, draft, ribs, holes and real ISO threads;
+  surface tools (fill, thicken, enclose, offset); move or delete faces of imported parts; springs along a helix;
   patterns, mirror, booleans, split; variables with units, and variables *measured from the model* that follow every
   change.
 - **Assemblies** — Onshape-style mates, sub-assemblies, gear / rack / screw relations, a standard parts library
@@ -27,7 +28,8 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
   sheets for laser cutting.
 - **Configurations, derived parts and version history** — many sizes from one table, and a readable *what
   changed* between any two versions, shown in 3D.
-- **Import and export** — STEP (with colours, fast even with hundreds of parts), STL for 3D printing, BREP.
+- **Import and export** — STEP (with colours, fast even with hundreds of parts), STL for 3D printing, BREP;
+  pictures (PNG) with a transparent background.
 - **Plugins and scripts** — ready-made Gridfinity bins, timing pulleys, gears, Lighten pockets, laser-cut boxes and
   batch export, or write your own in Python ([PLUGINS.md](PLUGINS.md)); export any project as a Python script that
   builds it again.
@@ -36,25 +38,24 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |---|---|---|---|
 | ![](docs/screenshot.png) | ![](docs/images/assembly.png) | ![](docs/images/drawing.png) | ![](docs/images/sheet_metal.png) |
 
-## New in 2.7
+## New in 2.8
+
+- **Save image** — the 3D view as a PNG with a transparent background, up to three times as sharp as the screen.
+- **Named views** can be used in drawings, and shared by every file on your computer.
+- **Parts list in sections** — solids, compounds, surfaces and curves, each with an eye to hide or show them all.
+- **Sketch patterns with a live preview** — any number of curves, lines included, in one or two directions; and box
+  selection in more sketch tools.
+- **More to pick as an axis** — round faces and mate connectors, as well as edges and sketch lines.
+- **Update notice** — FreeShape tells you when there's a newer release; whether to get it is up to you.
+
+### New in 2.7
 
 - **More sketch snap points** — where lines and curves cross, the top, bottom and sides of circles and arcs, an
   arc's middle and a rectangle's centre; a point snapped there stays there when the sketch changes.
 - **Plugins that run alongside the app** — start and stop a server with FreeShape, and work with the open
   documents (plugin API version 2, see [PLUGINS.md](PLUGINS.md)).
-- **Script projects keep their links** when the folder is moved, and the **3D view is white again on KDE** Linux
-  desktops.
 
-### New in 2.6
-
-- **Selecting like Onshape in the lists** — each click in the feature list or the parts list adds to the
-  selection (click Part 1, then Part 2: both picked), and the parts list and the 3D view pick the same parts.
-- **Check interference** for parts in a Part Studio — right-click several parts, see their overlaps in red.
-- **Fill** (a surface patch over a closed loop, tangent if you like) and **Constrained surface** (a surface fitted
-  through points, or a part's vertices).
-- **Variables follow a rename** wherever you rename them, and value boxes offer `#variables` as you type a name.
-
-Release notes: [2.7.0](docs/releases/2.7.0.md), [2.6.0](docs/releases/2.6.0.md). Full history in [CHANGES.md](CHANGES.md).
+Release notes: [2.8.0](docs/releases/2.8.0.md), [2.7.0](docs/releases/2.7.0.md), [2.6.0](docs/releases/2.6.0.md). Full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 
@@ -70,6 +71,9 @@ Grab the file for your system from the [latest release](https://github.com/richi
 The installers aren't code-signed yet, hence the warnings. If the AppImage says FUSE is missing, run it with
 `--appimage-extract-and-run` or install `libfuse2`. To run from source or build it yourself, see
 [BUILDING.md](BUILDING.md).
+
+When it starts, FreeShape asks GitHub whether there's a newer release and shows a notice if so; nothing is downloaded
+or installed, and *Help* turns it off.
 
 ## Know Onshape? You already know FreeShape
 

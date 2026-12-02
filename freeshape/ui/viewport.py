@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from OpenGL import GL
 from PySide6.QtCore import Qt, Signal, QTimer, QPointF, QRectF, QPoint
-from PySide6.QtGui import QPainter, QColor, QFont, QPen, QPolygonF, QSurfaceFormat, QCursor
+from PySide6.QtGui import QImage, QPainter, QColor, QFont, QPen, QPolygonF, QSurfaceFormat, QCursor
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QLabel
 
@@ -136,6 +136,26 @@ def _seg_dist(px, py, A, B):
 
 BOUNDARY_COLOR = (0.93, 0.42, 0.08)      # Highlight boundary edges: the open edges of surfaces
 HIDDEN_EDGE_COLOR = (0.55, 0.58, 0.63)   # Hidden edges visible: dashed, lighter
+
+
+def _opaque_image(rgb):
+    h, w = rgb.shape[:2]
+    buf = np.ascontiguousarray(rgb)
+    return QImage(buf.tobytes(), w, h, 3 * w, QImage.Format_RGB888).copy()
+
+
+def transparent_image(on_black, on_white):
+    """The picture with a see-through background, from the same picture drawn on black and on white."""
+    h, w = on_black.shape[:2]
+    out = np.empty((h, w, 4), np.uint8)
+    for y in range(0, h, 256):                           # (a strip at a time: big pictures take a lot of memory)
+        b = on_black[y:y + 256].astype(np.float32)
+        a = 255.0 - (on_white[y:y + 256].astype(np.float32) - b).mean(axis=2)
+        a = np.clip(a, 0.0, 255.0)
+        out[y:y + 256, :, :3] = np.clip(b * (255.0 / np.maximum(a, 1.0))[..., None] + 0.5, 0, 255)
+        out[y:y + 256, :, 3] = a + 0.5
+    out[out[..., 3] == 0] = 0
+    return QImage(out.tobytes(), w, h, 4 * w, QImage.Format_RGBA8888).copy()
 
 
 class Viewport(QOpenGLWidget):
@@ -2426,6 +2446,86 @@ class Viewport(QOpenGLWidget):
         cw_px, ch_px = (int(ih * aspect), ih) if iw / ih > aspect else (iw, int(iw / aspect))
         img = img.copy((iw - cw_px) // 2, (ih - ch_px) // 2, cw_px, ch_px)
         return img.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+    # ------------------------------------------------------------------ saving a picture
+    def image_size(self, k=1):
+        """Pixels (w, h) of a picture k times as sharp as the screen."""
+        dpr = self.devicePixelRatioF()
+        return max(int(self.width() * dpr), 1) * int(k), max(int(self.height() * dpr), 1) * int(k)
+
+    def render_image(self, k=1, transparent=False, clean=True):
+        """The view as a QImage, framed as on screen but k times as sharp, without highlights, labels or the cube.
+        `clean`: just the parts. Raises RuntimeError if the graphics driver can't."""
+        saved = (self.show_planes, self.selection, self.hover, self.feature_hl, self.measure_line, self.triads,
+                 self.ghosts, self.overlays, self.manipulators, self.sketches, self.feature_sel, self.outlines)
+        self.makeCurrent()
+        try:
+            self._thumb = bool(clean)                    # (leaves out the origin's axes)
+            self.selection, self.hover, self.feature_hl, self.measure_line = [], None, None, None
+            self.feature_sel = None
+            self.ghosts, self.overlays, self.manipulators, self.outlines = [], [], [], []
+            if clean:
+                self.show_planes, self.triads = False, []
+                if self.parts:
+                    self.sketches = []
+            if not transparent:
+                return _opaque_image(self._render_rgb(k))
+            # drawn on black and on white: how much the two differ is how much the background shows through, so
+            # translucent parts and soft edges come out right
+            return transparent_image(self._render_rgb(k, (0, 0, 0)), self._render_rgb(k, (1, 1, 1)))
+        finally:
+            self._thumb = False
+            (self.show_planes, self.selection, self.hover, self.feature_hl, self.measure_line, self.triads,
+             self.ghosts, self.overlays, self.manipulators, self.sketches, self.feature_sel, self.outlines) = saved
+            self.doneCurrent()
+            self.update()
+
+    def _render_rgb(self, k, background=None):
+        """Draw the scene off-screen: an (h, w, 3) array, top row first. background None: the view's own."""
+        from PySide6.QtCore import QRect
+        from PySide6.QtOpenGL import QOpenGLFramebufferObject as FBO, QOpenGLFramebufferObjectFormat as Format
+        W, H = self.image_size(k)
+        most = int(GL.glGetIntegerv(GL.GL_MAX_RENDERBUFFER_SIZE))
+        if max(W, H) > most:
+            raise RuntimeError(f"This graphics card's largest picture is {most} pixels: choose a smaller size.")
+        fbo = None
+        for samples in (4, 2, 0):
+            fmt = Format()
+            fmt.setAttachment(FBO.CombinedDepthStencil)
+            fmt.setSamples(samples)
+            fbo = FBO(W, H, fmt)
+            if fbo.isValid():
+                break
+        flat = FBO(W, H)
+        if not fbo.isValid() or not flat.isValid():
+            raise RuntimeError("The graphics card couldn't make a picture this big: choose a smaller size.")
+        # lines and points as thick in the picture as they look on screen
+        line, point = GL.glLineWidth, GL.glPointSize
+        try:
+            GL.glLineWidth, GL.glPointSize = (lambda v: line(v * k)), (lambda v: point(v * k))
+            fbo.bind()
+            GL.glViewport(0, 0, W, H)
+            self._reset_gl()
+            GL.glClearColor(*(background or (1, 1, 1)), 1)
+            GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+            if background is None:
+                self._draw_background()
+            self._setup_camera()
+            self._draw_scene()
+            self._reset_gl()
+        finally:
+            GL.glLineWidth, GL.glPointSize = line, point
+            GL.glLineWidth(1.0)
+            GL.glClearColor(1, 1, 1, 1)
+            fbo.release()
+        rect = QRect(0, 0, W, H)
+        FBO.blitFramebuffer(flat, rect, fbo, rect, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST)
+        flat.bind()
+        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
+        data = GL.glReadPixels(0, 0, W, H, GL.GL_RGB, GL.GL_UNSIGNED_BYTE)
+        GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 4)
+        flat.release()
+        return np.frombuffer(data, np.uint8).reshape(H, W, 3)[::-1]
 
     def orbit_pivot(self, x, y):
         """The point the view rotates about, by the 'Rotate around' setting:

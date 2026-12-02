@@ -144,6 +144,7 @@ QStatusBar {{ background: {g['PANEL']}; border-top: 1px solid {g['BORDER']}; }}
 QMessageBox, QInputDialog, QDialog {{ background: {g['PANEL']}; }}
 QPushButton {{ border: 1px solid {g['BORDER']}; border-radius: 4px; padding: 4px 14px; background: {g['INPUT']}; }}
 QPushButton:hover {{ border-color: {g['ACCENT']}; }}
+QPushButton:disabled {{ color: {g['TEXT_MUTED']}; }}
 QPushButton:default {{ border-color: {g['ACCENT']}; }}
 QToolTip {{ background: #2b2f36; color: white; border: none; padding: 4px 6px; }}
 """

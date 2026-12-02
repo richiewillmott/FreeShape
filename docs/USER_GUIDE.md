@@ -273,7 +273,9 @@ feature that made it is marked in the list (a fillet's round face or its edges m
 Top, Front, Right or its Plane feature). A click on empty
 space, or `Esc`, deselects the features as well.
 
-**Parts list** — right-click for rename, colour, hide/isolate, mass properties and per-part export. Select several
+**Parts list** — solids, compounds, surfaces and curves are listed under headings when there is more than one kind:
+click a heading to fold it, and its eye hides or shows all of them (the eye beside *Parts* does every part).
+Right-click a part for rename, colour, hide/isolate, mass properties and per-part export. Select several
 parts (here or in the 3D view) and right-click to hide, isolate, export or **Auto colour** them all at once.
 As in Onshape, each click in the parts list or the feature list **adds** to the selection (click again to drop
 one; Shift+click picks a run). The parts list and the 3D view pick the same parts, planes clicked in the list
@@ -291,10 +293,17 @@ measurement and those picks: a `#variable` that is re-measured whenever the mode
 so dimensions and features using it follow along.
 
 **View options** — the menu under the view cube has Onshape's options: isometric, dimetric and trimetric
-views, previous view (Alt+Left), zoom to window (W or Shift+Z), named views saved in the file, perspective view,
+views, previous view (Alt+Left), zoom to window (W or Shift+Z), named views (below), perspective view,
 orient normal to sketch on edit, and how parts are drawn — shaded with or without edges, unshaded or translucent;
 hidden edges removed or dashed; tangent edges shown, hidden or as phantom lines; high quality; highlighted
 boundary edges of surfaces. *Graphics preferences…* gathers them in one window.
+
+**Named views** are saved in the file. *Use in all files* also keeps a view's direction for every file on this
+computer; going to one of those fits the model. Drawings list both in *Insert view* and *View properties*, under
+*Looking from*; a drawing keeps the direction it was given if the named view changes later.
+
+**Save image (PNG)…** in the Document menu saves the 3D view of a part studio or assembly as a picture: 1, 2 or 3
+times the screen's size, with a transparent background and with just the parts, if you like.
 
 **Section view** — the section button (or `Shift+X` / `Ctrl+Shift+X`) slices the model so you can see inside. Pick the Top / Front /
 Right plane, or select a face first to cut exactly there; drag the slider or type an offset, and tick *Flip* for the

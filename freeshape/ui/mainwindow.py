@@ -296,6 +296,10 @@ class MainWindow(QMainWindow):
         lp.new_folder_btn.clicked.connect(lambda: self._new_folder(self.left.features.selected_feature_ids()))
         lp.parts.eyeClicked.connect(lambda pid: self.doc.toggle_part_hidden(pid) if self.doc is not None else None)
         lp.parts.partClicked.connect(self._part_clicked)
+        lp.parts.groupEyeClicked.connect(self._toggle_parts)
+        lp.parts.groupContextRequested.connect(self._part_group_context)
+        lp.parts_eye.clicked.connect(lambda _=False: self._toggle_parts(list(self.doc.state.parts))
+                                     if self.doc is not None and not (self.is_asm or self.is_dwg) else None)
         for lst in (lp.features, lp.parts):
             lst.spacePressed.connect(self._list_space)
         lp.parts.itemSelectionChanged.connect(self._parts_list_selection)
@@ -350,6 +354,7 @@ class MainWindow(QMainWindow):
         self._add_action(m, "Export STEP…", lambda: self.export(None, "step"))
         self._add_action(m, "Export STL…", lambda: self.export(None, "stl"))
         self._add_action(m, "Export BREP…", lambda: self.export(None, "brep"))
+        self._add_action(m, "Save image (PNG)…", self.save_image)
         self._add_action(m, "Nest sheet metal for cutting…", self.nest_for_cutting)
         m.addSeparator()
         self._add_action(m, "Export as Python script…", self.export_script)
@@ -595,6 +600,8 @@ class MainWindow(QMainWindow):
               "File"),
             C("export", "Export", "Export the model as STEP or STL.", lambda: self.export(None, None),
               "save stl step", "File"),
+            C("export", "Save image", "Save the 3D view as a PNG, with a transparent background if you like.",
+              self.save_image, "png picture screenshot render print transparent", "File"),
             C("undo", "Undo", "Undo the last change (Ctrl+Z).", self.undo, "", "Edit"),
             C("redo", "Redo", "Redo what was undone (Ctrl+Y).", self.redo, "", "Edit"),
             C("section", "Section view", "Cut the model open with a plane to see inside (Ctrl+Shift+X).",
@@ -1356,6 +1363,7 @@ class MainWindow(QMainWindow):
         self._refresh_tab_title(self.doc)
         n = len(self.doc.state.parts)
         self.left.parts_header.setText(f"Parts ({n})")
+        self.left.set_parts_eye(n, n > 0 and set(self.doc.state.parts) <= set(self.doc.hidden_parts))
         self._refresh_config_box()
         self.left.feat_header.setText(f"Features ({len(self.doc.features)})")
         errs = len(self.doc.errors)
@@ -1998,65 +2006,62 @@ class MainWindow(QMainWindow):
               lambda: self.set_display("highlight_boundary", not vp.highlight_boundary))
 
     def named_views_dialog(self):
-        """Save the current view under a name, go back to a saved one, or delete one. Saved in the file."""
+        """Save the current view under a name (in the file, or for all files), go back to one, or delete one."""
         doc = self.doc
         if self.is_dwg or doc is None:
             return
         if not hasattr(doc, "named_views"):
             doc.named_views = {}
-        vp = self.viewport
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Named views")
-        lay = QVBoxLayout(dlg)
-        from PySide6.QtWidgets import QListWidget
-        lst = QListWidget()
-        lay.addWidget(lst)
+        from .named_views import NamedViewsDialog
+        NamedViewsDialog(self).exec()
 
-        def fill():
-            lst.clear()
-            for name in doc.named_views:
-                lst.addItem(name)
-        fill()
+    def drawing_views(self, src):
+        """label -> (direction, up) of the named views a drawing of `src` can look from: the model's and the shared
+        ones. (A flat pattern lies flat whatever the part's views are, so it has none.)"""
+        from . import named_views as NV
+        src = src or {}
+        if src.get("flat"):
+            return {}
+        try:
+            model = self._drawing_assembly(src) if src.get("kind") == "assembly" else \
+                self.studio_by_uid(src.get("uid"), src.get("path"), load=True)
+        except Exception:                        # the model isn't open and can't be read: just the shared ones
+            model = None
+        return NV.for_drawing(getattr(model, "named_views", None), self.settings)
 
-        def go(item=None):
-            item = item or lst.currentItem()
-            if item is None:
+    def save_image(self):
+        """Document ▸ Save image: the 3D view as a PNG."""
+        if self.is_dwg:
+            self.status.showMessage("Save image is for parts and assemblies — use Export for a drawing.", 8000)
+            return
+        if self.mode != "idle":
+            self.status.showMessage("Finish or cancel what you're editing first.", 8000)
+            return
+        if not self.viewport.parts and not self.viewport.sketches:
+            QMessageBox.information(self, APP_NAME, "There is nothing to save a picture of yet.")
+            return
+        from .image_ui import ImageDialog
+        dlg = ImageDialog(self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        path, _ = filedlg.getSaveFileName(self, "Save image", self.doc.name.replace(" ", "_") + ".png",
+                                          "PNG image (*.png)")
+        if not path:
+            return
+        if not path.lower().endswith(".png"):
+            path += ".png"
+            if os.path.exists(path) and QMessageBox.question(
+                    self, APP_NAME, f"{os.path.basename(path)} already exists. Replace it?") != QMessageBox.Yes:
                 return
-            v = doc.named_views.get(item.text())
-            if v:
-                self.set_display("perspective", bool(v.get("perspective", False)))
-                vp.animate_to((np.array(v["target"], float), np.array(v["R"], float), float(v["scale"])))
-
-        def add():
-            name, ok = QInputDialog.getText(dlg, "Named views", "Name for the current view:",
-                                            text=f"View {len(doc.named_views) + 1}")
-            name = name.strip()
-            if not ok or not name:
-                return
-            t, R, sc = vp.cam.state()
-            doc.named_views[name] = {"target": [float(x) for x in t], "R": [[float(x) for x in r] for r in R],
-                                     "scale": float(sc), "perspective": bool(vp.cam.perspective)}
-            doc.dirty = True
-            fill()
-
-        def delete():
-            item = lst.currentItem()
-            if item is not None and item.text() in doc.named_views:
-                del doc.named_views[item.text()]
-                doc.dirty = True
-                fill()
-        lst.itemDoubleClicked.connect(go)
-        row = QHBoxLayout()
-        for text, fn in (("Save current view…", add), ("Go to", go), ("Delete", delete)):
-            b = QPushButton(text)
-            b.clicked.connect(lambda _=False, f=fn: f())
-            row.addWidget(b)
-        close = QPushButton("Close")
-        close.clicked.connect(dlg.accept)
-        row.addWidget(close)
-        lay.addLayout(row)
-        dlg.resize(380, 300)
-        dlg.exec()
+        try:
+            img = self.viewport.render_image(dlg.size.currentData(), dlg.transparent.isChecked(),
+                                             dlg.clean.isChecked())
+            if not img.save(path, "PNG"):
+                raise OSError(f"couldn't write {path}")
+        except Exception as e:
+            QMessageBox.critical(self, APP_NAME, f"The image couldn't be saved:\n{e}")
+            return
+        self.status.showMessage(f"Saved {path}", 5000)
 
     def graphics_preferences(self):
         """Display settings in one place: render mode, edges, translucency, quality, projection, shine."""
@@ -3190,6 +3195,20 @@ class MainWindow(QMainWindow):
             m.addAction(f"Hide {what}", lambda: self.doc.set_parts_hidden(pids, True))
         else:
             m.addAction(f"Show {what}", lambda: self.doc.set_parts_hidden(pids, False))
+
+    def _toggle_parts(self, pids):
+        """An eye for several parts: hides them if any is showing, shows them if all are hidden."""
+        if self.doc is not None and pids:
+            self.doc.set_parts_hidden(pids, any(p not in self.doc.hidden_parts for p in pids))
+
+    def _part_group_context(self, pids, gpos):
+        """Right-click on a heading of the parts list: for all its parts."""
+        m = QMenu(self)
+        if self.mode == "idle":
+            m.addAction("Select all", lambda: self.viewport.set_selection([Pick("part", (p,)) for p in pids]))
+        self._add_hide_actions(m, pids)
+        m.addAction("Isolate", lambda: self._isolate(pids))
+        m.exec(gpos)
 
     def _show_all_parts(self):
         self.doc.hidden_parts = set()

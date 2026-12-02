@@ -1,7 +1,20 @@
 # FreeShape revisions
 
-## Unreleased
+## 2.8.0
 
+Save image with a transparent background; named views in drawings and shared by all files; the parts list in sections;
+sketch patterns with a live preview; more to pick as an axis; an update notice.
+
+- **Parts list in sections**: when a Part Studio has more than one kind, the list is divided into **Solids**,
+  **Compounds**, **Surfaces** and **Curves**. Each heading folds and has an eye that hides or shows all of them; the
+  eye beside *Parts* does every part ([#56](https://github.com/richiewillmott/FreeShape/issues/56)).
+- **Save image** (Document ▸ *Save image (PNG)…*): the 3D view as a picture, with a **transparent background**, up to
+  three times as sharp as the screen, parts only or with the planes and sketches
+  ([#69](https://github.com/richiewillmott/FreeShape/issues/69)).
+- **Named views in drawings**: *Insert view* and *View properties* list the model's named views after the standard
+  ones ([#70](https://github.com/richiewillmott/FreeShape/issues/70)).
+- **Named views for all files**: *Use in all files* keeps a named view's direction for every file on this computer;
+  going to it fits the model (#70).
 - **Update notice**: when FreeShape starts it asks GitHub, in the background, whether there's a newer release, and if so
   shows its version number beside yours with **View release** (opens the releases page), **Skip this version** and
   **Later**. Nothing is downloaded or installed, and nothing happens offline. *Help* checks any time or turns it off.
@@ -10,6 +23,7 @@
 - **Space clears the selection from the feature and parts lists too**: after a click in either list, Space did
   nothing. Picking a face, edge or vertex also marks its part in the parts list with a light band, as the feature
   that made it already was ([#55](https://github.com/richiewillmott/FreeShape/issues/55)).
+- **Drawings of simple parts** no longer keep saying the exact views are being worked out when they already are.
 - **Drawing tabs keep their own icon** after the theme is changed or icons are reloaded; they turned into the
   Part Studio icon ([#68](https://github.com/richiewillmott/FreeShape/issues/68)).
 - **More to pick as an axis**: a round face (cylinder, cone, torus or other turned face) gives its axis, wherever an

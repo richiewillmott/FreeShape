@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QMenu, QHBoxLayout, QToolButton, QStyledItemDelegate, QStyleOptionViewItem, QStyle,
 )
 
+from ..features import part_kind
 from .icons import icon
 from . import theme
 
@@ -550,24 +551,82 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
     eyeClicked = Signal(str)                 # part id
     partClicked = Signal(str, bool)
     contextRequested = Signal(str, object)
+    groupEyeClicked = Signal(object)         # the ids of the heading's parts
+    groupContextRequested = Signal(object, object)
+    KINDS = (("solid", "Solids"), ("compound", "Compounds"), ("surface", "Surfaces"), ("curve", "Curves"))
 
     def __init__(self):
         super().__init__()
+        self._closed = set()                 # the kinds whose heading is closed up
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setIconSize(QSize(14, 14))
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._ctx)
-        self.itemClicked.connect(lambda it: self.partClicked.emit(it.data(ROLE_ID), False))
+        self.itemClicked.connect(lambda it: self.partClicked.emit(it.data(ROLE_ID), False)
+                                 if it.data(ROLE_KIND) == "part" else None)
         self._related = set()                # parts whose faces, edges … are picked in the view (marked, not selected)
         self._eye_setup()
 
     def mousePressEvent(self, e):
         it = self._eye_hit(e.position().toPoint()) if e.button() == Qt.LeftButton else None
         if it is not None:
-            self.eyeClicked.emit(it.data(ROLE_ID))
+            if it.data(ROLE_KIND) == "group":
+                self.groupEyeClicked.emit(self.group_ids(it))
+            else:
+                self.eyeClicked.emit(it.data(ROLE_ID))
             e.accept()
             return
+        if self._group_pressed(e):
+            return
         super().mousePressEvent(adding_click(self, e))
+
+    def mouseDoubleClickEvent(self, e):
+        # the second click of a quick pair: on an eye or a heading it counts as another click
+        if self._eye_hit(e.position().toPoint()) is not None:
+            self.mousePressEvent(e)
+        elif not self._group_pressed(e):
+            super().mouseDoubleClickEvent(e)
+
+    def _group_pressed(self, e):
+        """A click on a heading opens it or closes it up, and leaves the selection alone."""
+        it = self.itemAt(e.position().toPoint())
+        if it is None or it.data(ROLE_KIND) != "group":
+            return False
+        if e.button() == Qt.LeftButton:
+            self._closed ^= {it.data(ROLE_ID)}
+            self._apply_closed()
+        e.accept()
+        return True
+
+    def _apply_closed(self):
+        kind = None
+        for i in range(self.count()):
+            it = self.item(i)
+            if it.data(ROLE_KIND) == "group":
+                kind = it.data(ROLE_ID)
+                it.setData(ROLE_OPEN, kind not in self._closed)
+            else:
+                it.setHidden(kind in self._closed)
+        self._mark_headings()
+
+    def _mark_headings(self):
+        """A closed heading carries the light band for any related part inside it."""
+        for it in self._headings():
+            on = it.data(ROLE_ID) in self._closed and bool(self._related & set(self.group_ids(it)))
+            if bool(it.data(ROLE_RELATED)) != on:
+                it.setData(ROLE_RELATED, on)
+
+    def _headings(self):
+        return [self.item(i) for i in range(self.count()) if self.item(i).data(ROLE_KIND) == "group"]
+
+    def group_ids(self, heading):
+        """The ids of the parts under a heading row."""
+        out = []
+        for i in range(self.row(heading) + 1, self.count()):
+            if self.item(i).data(ROLE_KIND) == "group":
+                break
+            out.append(self.item(i).data(ROLE_ID))
+        return out
 
     def mouseReleaseEvent(self, e):
         super().mouseReleaseEvent(adding_click(self, e))
@@ -585,7 +644,8 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
         pids = set(pids)
         self.blockSignals(True)
         for i in range(self.count()):
-            self.item(i).setSelected(self.item(i).data(ROLE_ID) in pids)
+            if self.item(i).data(ROLE_KIND) == "part":
+                self.item(i).setSelected(self.item(i).data(ROLE_ID) in pids)
         self.blockSignals(False)
         self.viewport().update()
 
@@ -595,31 +655,54 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
         self._related = set(pids)
         for i in range(self.count()):
             it = self.item(i)
+            if it.data(ROLE_KIND) != "part":
+                continue
             on = it.data(ROLE_ID) in self._related
             if bool(it.data(ROLE_RELATED)) != on:
                 it.setData(ROLE_RELATED, on)
+        self._mark_headings()
 
     def populate(self, doc):
         self.blockSignals(True)
         self.clear()
+        groups = {k: [] for k, _ in self.KINDS}
         for p in doc.state.parts.values():
-            it = QListWidgetItem(swatch(p.color), p.name)
-            it.setData(ROLE_ID, p.id)
-            it.setData(ROLE_EYE, "hidden" if p.id in doc.hidden_parts else "shown")
-            if p.id in doc.hidden_parts:
-                it.setForeground(QColor("#9aa3ae"))
-                it.setToolTip("Hidden")
-            self.addItem(it)
+            groups[part_kind(p)].append(p)
+        headed = sum(bool(g) for g in groups.values()) > 1       # a list of one kind needs no heading
+        for kind, title in self.KINDS:
+            parts = groups[kind]
+            if headed and parts:
+                it = QListWidgetItem(f"{title} ({len(parts)})")
+                it.setData(ROLE_KIND, "group")
+                it.setData(ROLE_ID, kind)
+                it.setData(ROLE_EYE, "hidden" if all(p.id in doc.hidden_parts for p in parts) else "shown")
+                it.setFlags(Qt.ItemIsEnabled)                    # (not selectable: it isn't a part)
+                self.addItem(it)
+            for p in parts:
+                it = QListWidgetItem(swatch(p.color), p.name)
+                it.setData(ROLE_KIND, "part")
+                it.setData(ROLE_ID, p.id)
+                it.setData(ROLE_INDENT, headed)
+                it.setData(ROLE_EYE, "hidden" if p.id in doc.hidden_parts else "shown")
+                if p.id in doc.hidden_parts:
+                    it.setForeground(QColor("#9aa3ae"))
+                    it.setToolTip("Hidden")
+                self.addItem(it)
+        self._apply_closed()
         self.mark_related(self._related & set(doc.state.parts))
         self.blockSignals(False)
 
     def _ctx(self, pos):
         it = self.itemAt(pos)
-        if it is not None:
+        if it is None:
+            return
+        if it.data(ROLE_KIND) == "group":
+            self.groupContextRequested.emit(self.group_ids(it), self.viewport().mapToGlobal(pos))
+        else:
             self.contextRequested.emit(it.data(ROLE_ID), self.viewport().mapToGlobal(pos))
 
     def selected_part_ids(self):
-        return [it.data(ROLE_ID) for it in self.selectedItems()]
+        return [it.data(ROLE_ID) for it in self.selectedItems() if it.data(ROLE_KIND) == "part"]
 
 
 class LeftPanel(QWidget):
@@ -653,10 +736,31 @@ class LeftPanel(QWidget):
         lay.addWidget(sep)
         self.parts_header = QLabel("Parts")
         self.parts_header.setObjectName("sectionHeader")
-        lay.addWidget(self.parts_header)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 6, 0)
+        row.setSpacing(0)
+        row.addWidget(self.parts_header, 1)
+        self.parts_eye = QToolButton()
+        self.parts_eye.setAutoRaise(True)
+        self.parts_eye.setIconSize(QSize(18, 16))
+        self.set_parts_eye(0, False)
+        row.addWidget(self.parts_eye)
+        lay.addLayout(row)
         self.parts = PartsList()
         lay.addWidget(self.parts, 2)
         self.setMinimumWidth(220)
+
+    def set_parts_eye(self, count, hidden):
+        """The eye beside the Parts heading: for every part at once (not there without parts)."""
+        pm = QPixmap(36, 32)
+        pm.setDevicePixelRatio(2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        paint_eye(p, QRect(0, 0, 18, 16), hidden, False)
+        p.end()
+        self.parts_eye.setIcon(QIcon(pm))
+        self.parts_eye.setToolTip("Show all parts" if hidden else "Hide all parts")
+        self.parts_eye.setVisible(count > 0)
 
 
 class DocTabBar(QTabBar):
