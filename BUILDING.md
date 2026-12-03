@@ -51,7 +51,7 @@ On Debian or Ubuntu, with the same requirements installed, run **`bash packaging
 icons, and `.fshape` / `.fasm` / `.fdwg` files set to open with it. Install it with
 `sudo apt install ./dist/freeshape_<version>_amd64.deb`. (`SKIP_PYINSTALLER=1` reuses the app the AppImage build
 just packed.) Releases get a .deb automatically; for a release made before that, run **Actions → Debian package →
-Run workflow** with its tag (e.g. `v2.8.0`), and the .deb is attached to that release.
+Run workflow** with its tag (e.g. `v2.8.1`), and the .deb is attached to that release.
 
 The **Debian package compatibility** workflow builds on Ubuntu 22.04, inspects the package layout, then
 installs, runs the headless self-test and removes the same package in Debian 12/13 and Ubuntu 24.04/26.04.

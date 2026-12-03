@@ -2372,7 +2372,7 @@ class Viewport(QOpenGLWidget):
                 self.hoverChanged.emit(None)
                 self.update()
             return
-        self.setCursor(Qt.ArrowCursor)
+        self.setCursor(self.sketcher.cursor() if self.sketcher else Qt.ArrowCursor)
         if self.sketcher:
             if self.sketcher.mouse_move(self, x, y, e) is not False:
                 self.update()

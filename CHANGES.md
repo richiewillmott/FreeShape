@@ -1,5 +1,13 @@
 # FreeShape revisions
 
+## 2.8.1
+
+- **Sketch linear pattern: the second direction works.** The Enter that accepted *Spacing* was also taken as "no
+  second direction", so it was never offered. Clicking away from the box now goes on to the second direction too
+  ([#65](https://github.com/richiewillmott/FreeShape/issues/65)).
+- **Sketch patterns say what to do next**: a label beside the mouse (how many are selected, then the centre, the start
+  point, where the next copy goes), a cross pointer and a target mark while a point is wanted (#65).
+
 ## 2.8.0
 
 Save image with a transparent background; named views in drawings and shared by all files; the parts list in sections;

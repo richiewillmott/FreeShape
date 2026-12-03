@@ -55,7 +55,7 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 - **Plugins that run alongside the app** — start and stop a server with FreeShape, and work with the open
   documents (plugin API version 2, see [PLUGINS.md](PLUGINS.md)).
 
-Release notes: [2.8.0](docs/releases/2.8.0.md), [2.7.0](docs/releases/2.7.0.md), [2.6.0](docs/releases/2.6.0.md). Full history in [CHANGES.md](CHANGES.md).
+Release notes: [2.8.1](docs/releases/2.8.1.md), [2.8.0](docs/releases/2.8.0.md), [2.7.0](docs/releases/2.7.0.md). Full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 

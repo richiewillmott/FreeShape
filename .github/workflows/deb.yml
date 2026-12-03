@@ -1,5 +1,5 @@
 # Builds a Debian / Ubuntu package (.deb) of any released FreeShape version and attaches it to that release.
-#   Actions tab → "Debian package" → Run workflow → type the release tag (e.g. v2.8.0).
+#   Actions tab → "Debian package" → Run workflow → type the release tag (e.g. v2.8.1).
 # The packaging script comes from this branch, the FreeShape code from the tag — so a release made before the
 # .deb existed can still get one. (New releases also get a .deb from the Linux job in mac.yml.)
 name: Debian package
@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to package (e.g. v2.8.0)"
+        description: "Release tag to package (e.g. v2.8.1)"
         required: true
-        default: "v2.8.0"
+        default: "v2.8.1"
 
 permissions:
   contents: write

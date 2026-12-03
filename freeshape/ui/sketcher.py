@@ -90,7 +90,17 @@ PATTERN_HINTS = {              # (tool, step) -> hint, once what to repeat is pi
     ("sk_lpattern", "place"): "Click a line for the direction, or click the point to start from.",
     ("sk_lpattern", "end"): "Click where the next copy goes (the direction and spacing).",
     ("sk_lpattern", "second"): "Second direction: click a line, or the point to start from. Enter or Esc: none.",
+    ("sk_lpattern", "second_end"): "Second direction: click where the next row goes. Esc: back a step.",
     ("sk_cpattern", "place"): "Click the centre to turn about.",
+}
+PATTERN_TAGS = {               # the same, in a few words beside the mouse
+    ("sk_lpattern", "select"): "Click empty space when done",
+    ("sk_cpattern", "select"): "Click empty space when done",
+    ("sk_lpattern", "place"): "Start point, or a line",
+    ("sk_lpattern", "end"): "Where the next copy goes",
+    ("sk_lpattern", "second"): "2nd direction: start point, or a line (Enter: none)",
+    ("sk_lpattern", "second_end"): "2nd direction: where the next row goes",
+    ("sk_cpattern", "place"): "Centre of the pattern",
 }
 PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy"}   # keep the selection when chosen
 BOX_TOOLS = {"select"} | PICK_FIRST_TOOLS         # dragging a box on empty space selects
@@ -119,6 +129,16 @@ def _gl_draw(mode, world_pts):
         GL.glDrawArrays(mode, 0, len(pts))
     finally:
         GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
+
+
+class _ValueBox(QLineEdit):
+    """A value box over the view. The Enter that accepts it stops here: a QLineEdit passes Enter on to its parent,
+    the view, where it would be taken as the Enter of whatever the sketch tool asks for next."""
+
+    def keyPressEvent(self, e):
+        super().keyPressEvent(e)
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            e.accept()
 
 
 class Sketcher:
@@ -207,9 +227,21 @@ class Sketcher:
                 return "Click where the dimension should go."
             return "Click a second item (or a part edge) to measure to — or click empty space to place the dimension."
         if self._placing():
-            step = "end" if self._pat["start"] is not None else self._pat["step"]
-            return PATTERN_HINTS.get((self.tool, step)) or PATTERN_HINTS[(self.tool, "place")]
+            return PATTERN_HINTS.get((self.tool, self._pat_step())) or PATTERN_HINTS[(self.tool, "place")]
         return TOOL_HINTS.get(self.tool, "")
+
+    def _pat_step(self):
+        """Which click a sketch pattern is waiting for (a key of PATTERN_HINTS / PATTERN_TAGS)."""
+        if not self._placing():
+            return "select"
+        step = self._pat["step"]
+        if self._pat["start"] is None:
+            return step
+        return "second_end" if step == "second" else "end"
+
+    def cursor(self):
+        """The mouse pointer over the view: a cross while a sketch pattern waits for a point."""
+        return Qt.CrossCursor if self._placing() and self._editor is None else Qt.ArrowCursor
 
     def _placing(self):
         """Is a sketch pattern past selecting, waiting for its direction or centre?"""
@@ -677,6 +709,8 @@ class Sketcher:
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
         self._end_editor()
+        if self._pat.pop("swallow", False):        # this click only closed the first direction's box
+            return True
         if getattr(self, "_flashing", False):
             self._flashing = False                 # a warning stays up until the next click
             self._prompt_label = None
@@ -904,7 +938,10 @@ class Sketcher:
         """Track the mouse. Returns False when nothing on screen changed (just moving over empty space or
         the same item with the select tool), so the view needn't be redrawn for every mouse move."""
         before = (self.hover, getattr(vp, "hover", None), getattr(self, "_dim_over_item", None))
+        self._pat.pop("swallow", None)
         self._mouse_move(vp, x, y, e)
+        if self.tool in PATTERN_TOOLS and self.selection:
+            return True                                      # (what to do next follows the mouse)
         if (self.tool in self.PASSIVE_TOOLS and not self._placing()) or self.tool in CONSTRAINT_TOOLS:
             return before != (self.hover, getattr(vp, "hover", None), getattr(self, "_dim_over_item", None))
         return True
@@ -2125,6 +2162,7 @@ class Sketcher:
         vals = {"count": 2 if second else 3, "spacing": spacing}
         pat.update(step="select", start=None)
         done = self._finish_pick_tool
+        before, n0 = self.sk.to_dict(), len(self.sk.entities)
 
         def run():
             if second:
@@ -2137,12 +2175,19 @@ class Sketcher:
             self._pat.update(step="second", start=None, base=base, after=self.sk.to_dict(),
                              first={"d": d, **vals})
             vp.status_text = self.hint()
+
+        def clicked_away():                  # keeps what the box showed, and still offers the second direction
+            if second or len(self.sk.entities) <= n0:
+                done()
+                return
+            then_second(before)
+            self._pat["swallow"] = True
         self._prompt(vp, anchor, "Number of instances" + (" in the second direction" if second else ""),
                      vals["count"], lambda v: (vals.update(count=int(round(v))), run()),
-                     base=pat["base"] if second else None, minimum=2, integer=True, done=done,
+                     base=pat["base"] if second else None, minimum=2, integer=True, done=clicked_away,
                      then=lambda base: self._prompt(vp, anchor, "Second spacing" if second else "Spacing",
                                                     vals["spacing"], lambda v: (vals.update(spacing=v), run()),
-                                                    base=base, allow_negative=True, done=done,
+                                                    base=base, allow_negative=True, done=clicked_away,
                                                     then=None if second else then_second))
 
     def _pattern_ghost(self):
@@ -2175,6 +2220,34 @@ class Sketcher:
             return [q + f["d"] * f["spacing"] * k + step for k in range(f["count"]) for q in polys]
         return [q + step * k for k in (1, 2) for q in polys]
 
+    def _draw_pattern_tag(self, vp, p):
+        """A label beside the mouse saying what the next click of a sketch pattern does."""
+        if self.tool not in PATTERN_TOOLS or self._editor is not None or self.cursor_uv is None:
+            return
+        n = sum(1 for i in self.selection if i in self.sk.entities)
+        text = PATTERN_TAGS.get((self.tool, self._pat_step()))
+        if not n or not text:
+            return
+        if not self._placing():
+            text = f"{n} selected · {text}"
+        f = QFont()
+        f.setPixelSize(12)
+        p.setFont(f)
+        fm = QFontMetricsF(f)
+        x, y = (float(a) for a in self.scr(vp, self.cursor_uv))
+        w, h = fm.horizontalAdvance(text) + 14, fm.height() + 6
+        x, y = x + 16, y + 18
+        if x + w > vp.width():                               # kept inside the view
+            x -= w + 32
+        if y + h > vp.height():
+            y -= h + 36
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.ACCENT))
+        p.drawRoundedRect(QRectF(x, y, w, h), 4, 4)
+        p.setPen(QColor("white"))
+        p.drawText(QRectF(x, y, w, h), Qt.AlignCenter, text)
+        p.setBrush(Qt.NoBrush)
+
     def _draw_pattern_ghost(self, vp, p):
         if not self._placing() or self._editor is not None or self.cursor_uv is None:
             return
@@ -2191,7 +2264,10 @@ class Sketcher:
             p.drawEllipse(QPointF(*map(float, a)), 4.0, 4.0)
         # where the click would land (bolder when snapped to something)
         p.setPen(QPen(QColor.fromRgbF(*theme.HOVER) if self.snap_info else col, 2.0))
-        p.drawEllipse(QPointF(*map(float, c)), 4.5, 4.5)
+        x, y = map(float, c)
+        p.drawEllipse(QPointF(x, y), 4.5, 4.5)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):    # a target, not just another sketch point
+            p.drawLine(QPointF(x + 4.5 * dx, y + 4.5 * dy), QPointF(x + 11 * dx, y + 11 * dy))
 
     def _finish_pick_tool(self):
         self.selection = []
@@ -2369,7 +2445,7 @@ class Sketcher:
         return True
 
     def _make_editor(self, vp, cx, cy, text):
-        ed = QLineEdit(vp)
+        ed = _ValueBox(vp)
         ed.setFixedWidth(110)
         ed.setText(text)
         ed.move(int(cx - 55), int(cy - 12))
@@ -2381,7 +2457,7 @@ class Sketcher:
 
     def edit_dimension(self, vp, c):
         self._close_editor()
-        ed = QLineEdit(vp)
+        ed = _ValueBox(vp)
         ed.setFixedWidth(110)
         unit = "deg" if c["type"] == "angle" else "mm"
         ed.setText(c.get("expr") or (fmt(c["value"]) if unit == "deg" else U.num(c["value"])))
@@ -3000,6 +3076,7 @@ class Sketcher:
         if self._box is not None:
             boxsel.draw_box(p, self._box)
         self._draw_pattern_ghost(vp, p)
+        self._draw_pattern_tag(vp, p)
         f = QFont()
         f.setPixelSize(12)
         f.setBold(True)

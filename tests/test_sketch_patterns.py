@@ -171,6 +171,111 @@ def test_an_edit_before_the_second_direction_is_not_undone_by_it():
     assert s.tool == "select" and len(s.sk.entities) == n
 
 
+def test_real_enter_key_goes_on_to_the_second_direction():
+    from PySide6.QtTest import QTest
+    from test_nav import _window
+    app, w, vp = _window()
+    sk = next(f for f in w.doc.features if f["type"] == "sketch")
+    w.show()
+    w.edit_feature(sk["id"])
+    for _ in range(30):
+        app.processEvents()
+        QTest.qWait(20)
+    s = vp.sketcher
+    ids = list(s.sk.entities)
+    n = len(ids)
+
+    def start():
+        s.selection = list(ids)
+        s.set_tool("sk_lpattern")
+        assert s._placing() and s.cursor() == Qt.CrossCursor
+        s._linear_prompt(vp, list(ids), np.array([1.0, 0.0]), 100.0, np.zeros(2))
+        assert s.cursor() == Qt.ArrowCursor                     # (typing a number)
+
+    def enter(key=Qt.Key_Return):
+        QTest.keyClick(s._editor, key)
+        app.processEvents()
+    start()
+    enter()
+    enter(Qt.Key_Enter)
+    assert s._pat_step() == "second" and s._editor is None and len(s.sk.entities) == 3 * n
+    s._linear_prompt(vp, list(ids), np.array([0.0, 1.0]), 100.0, np.zeros(2))
+    enter()
+    enter()
+    assert s.tool == "select" and len(s.sk.entities) == 6 * n
+    s.undo()
+    assert len(s.sk.entities) == n
+    start()                                                     # a real click away: the box's value is kept
+    QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, vp.rect().center())
+    app.processEvents()
+    assert s._pat_step() == "second" and len(s.sk.entities) == 3 * n
+    QTest.keyClick(vp, Qt.Key_Return)
+    assert s.tool == "select" and s.cursor() == Qt.ArrowCursor
+    w.close()
+
+
+def test_clicking_away_from_the_box_still_offers_the_second_direction():
+    s, ids = _with_circles((5, 5))
+    s.selection = list(ids)
+    s.set_tool("sk_lpattern")
+    _click(s, 20, -10)
+    _click(s, 24, -10)
+    _click(s, 40, -20)                                          # only closes the box: not a start point
+    assert s._pat_step() == "second" and _circles(s) == [(5, 5), (9, 5), (13, 5)]
+    _click(s, 20, -10)
+    assert s._pat_step() == "second_end"
+    _click(s, 20, -7)
+    _type(s, "2")
+    _type(s, "3")
+    assert len(_circles(s)) == 6 and s.tool == "select"
+    s.undo()
+    assert _circles(s) == [(5, 5)]
+
+
+def test_leaving_the_tool_with_the_box_open_keeps_the_first_direction():
+    s, ids = _with_circles((5, 5))
+    s.selection = list(ids)
+    s.set_tool("sk_lpattern")
+    _click(s, 20, -10)
+    _click(s, 24, -10)
+    s.set_tool("line")
+    assert s.tool == "line" and not s._placing() and len(_circles(s)) == 3
+    _click(s, 30, 0)
+    assert s.temp or s.chain_anchor is not None                 # (this click isn't lost)
+
+
+def test_the_label_by_the_mouse():
+    from PySide6.QtGui import QImage, QPainter
+
+    class View:
+        def width(self):
+            return 800
+
+        def height(self):
+            return 600
+
+    def drawn(s):
+        img = QImage(800, 600, QImage.Format_RGB32)
+        img.fill(0)
+        p = QPainter(img)
+        s._draw_pattern_tag(View(), p)
+        p.end()
+        blank = QImage(800, 600, QImage.Format_RGB32)
+        blank.fill(0)
+        return img != blank
+    s, ids = _with_circles((10, 0))
+    s.scr = lambda vp, uv: np.array([790.0, 595.0])             # (the corner: it must still be inside)
+    s.set_tool("sk_cpattern")
+    _move(s, 5, 5)
+    assert not drawn(s)
+    s.selection = list(ids)
+    assert drawn(s)
+    _click(s, 30, 10)
+    assert s._pat_step() == "place" and drawn(s)
+    s.set_tool("select")
+    assert not drawn(s)
+
+
 def test_real_mouse_box_and_ghost_drawing_in_the_window():
     from PySide6.QtCore import QPoint
     from PySide6.QtTest import QTest
