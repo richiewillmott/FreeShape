@@ -73,9 +73,9 @@ def turntable_frame(R, turn, tilt):
     the eye), keeping Z up: the result isn't rolled, and the tilt stops at straight down/up."""
     Z = np.array([0.0, 0.0, 1.0])
     R1 = np.asarray(R, float) @ rot_axis(Z, turn).T     # turn the camera frame about world Z
-    right = R1[0] - Z * R1[0][2]                         # level the right axis
-    if np.linalg.norm(right) < 1e-6:                     # view rolled 90°: take it from where we look
-        right = np.cross(Z, R1[2])
+    right = np.cross(Z, R1[2])                           # level, from where we look (so levelling never moves the eye)
+    if np.linalg.norm(right) < 1e-6:                     # straight down/up: keep the right axis
+        right = R1[0] - Z * R1[0][2]
     right = _normalize(right)
     horiz = np.cross(right, Z)                           # horizontal direction towards the eye
     elev = math.asin(float(np.clip(R1[2] @ Z, -1.0, 1.0)))

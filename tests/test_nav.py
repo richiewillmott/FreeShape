@@ -220,3 +220,17 @@ def test_turntable_arrow_keys_stop_at_top_and_bottom():
     R = press(1, 15)
     assert abs(R[0][2]) < 1e-9 and R[1][2] > 0
     w.set_turntable(False, save=False)
+
+
+def test_turntable_levelling_keeps_where_you_look_from():
+    """Levelling a rolled view (e.g. after the view cube's roll arrows) only removes the roll: the eye stays put."""
+    import math
+    from freeshape.ui.camera import turntable_frame, basis, rot_axis, STANDARD_VIEWS
+    for name, roll in (("Isometric", 90), ("Isometric", 30), ("Front", 180), ("Front", -90), ("Top", 45),
+                       ("Dimetric", 135)):
+        R = basis(*STANDARD_VIEWS[name])
+        M = rot_axis(R[2], math.radians(roll))
+        R = np.array([M @ R[0], M @ R[1], R[2]])
+        Rn = turntable_frame(R, 0.0, 0.0)
+        assert np.allclose(Rn[2], R[2], atol=1e-9), (name, roll)
+        assert abs(Rn[0][2]) < 1e-9 and Rn[1][2] >= -1e-9, (name, roll)
