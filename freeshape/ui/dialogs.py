@@ -357,6 +357,13 @@ class _PickList(QListWidget):
     def _x_rect(self, row):
         r = self.visualItemRect(self.item(row))
         right = min(r.right(), self.viewport().rect().right())
+        sb = self.verticalScrollBar()
+        if sb.isVisible():
+            # keep the × clear of the scrollbar — also one drawn over the list (macOS and some Linux themes, #100)
+            from PySide6.QtCore import QPoint
+            vp_right = self.viewport().mapTo(self, QPoint(self.viewport().width(), 0)).x()
+            over = vp_right - sb.mapTo(self, QPoint(0, 0)).x()
+            right -= max(0, over) + 3
         from PySide6.QtCore import QRect
         return QRect(right - self.X_W + 1, r.top(), self.X_W, r.height())
 
@@ -425,7 +432,11 @@ class _PickList(QListWidget):
 class _PickRowDelegate(QStyledItemDelegate):
     def paint(self, p, opt, index):
         o = QStyleOptionViewItem(opt)
-        o.rect = opt.rect.adjusted(0, 0, -_PickList.X_W, 0)      # the name stops short of the ×
+        view = self.parent()
+        if index.data(Qt.UserRole) is not None:
+            o.rect.setRight(min(opt.rect.right(), view._x_rect(index.row()).left() - 1))   # the name stops short of the ×
+        else:
+            o.rect = opt.rect.adjusted(0, 0, -_PickList.X_W, 0)
         super().paint(p, o, index)
         view = self.parent()
         if index.data(Qt.UserRole) is None:
@@ -533,8 +544,12 @@ class SelectionField(QFrame):
             else:
                 it.setToolTip(f"Click × to remove {label}")
             self.list.addItem(it)
+        # as tall as its rows really are (#100: it assumed 20 px rows, so the last one was cut off and a scrollbar
+        # crowded the ×s with only five picks); up to 8 rows before it scrolls
         n = max(1, len(self.items))
-        self._base_h = min(6, n) * 20 + 4
+        row_h = self.list.sizeHintForRow(0) if self.list.count() else 0
+        row_h = row_h if row_h > 0 else 22
+        self._base_h = min(8, n) * row_h + 2 * self.list.frameWidth() + 2
         self.list.setFixedHeight(self._base_h + self.extra)
 
     def set_extra(self, px):

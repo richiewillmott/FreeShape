@@ -16,6 +16,10 @@
 - **A sketch on a part's face has its origin where the world origin lies on that face**, as in Onshape, not at the
   middle of the face — so moving a sketch from Front onto a face in front of it leaves the drawing where it was.
   Sketches already on faces keep their origin ([#95](https://github.com/richiewillmott/FreeShape/issues/95)).
+- **Dialogs look right again** ([#100](https://github.com/richiewillmott/FreeShape/issues/100)): drop-down lists (such
+  as *What to pattern*) open as a plain list under the box, without the black bars above and below it; and a
+  selection box shows up to 8 picks in full — it used to cut the last row off and squeeze a scrollbar against the ×s
+  with only five. Past 8 it scrolls, with the ×s kept clear of the scrollbar.
 
 ## 2.9.0
 
