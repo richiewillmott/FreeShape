@@ -2,8 +2,9 @@
 # downloads to the release — so there's nothing to build by hand.
 #   - Publishing a release: builds all three and attaches
 #       FreeShape-Setup-<rev>.exe, FreeShape-portable-<rev>.zip (Windows, no install),
-#       FreeShape-<rev>-mac-arm64.dmg, FreeShape-<rev>-x86_64.AppImage, freeshape_<rev>_amd64.deb and
-#       install_user.sh (menu entry, file types and icons next to the AppImage, for systems without .deb)
+#       FreeShape-<rev>-mac-arm64.dmg, FreeShape-<rev>-x86_64.AppImage, freeshape_<rev>_amd64.deb,
+#       FreeShape-<rev>-x86_64.flatpak and install_user.sh (menu entry, file types and icons next to the
+#       AppImage, for systems without .deb)
 #   - Actions tab → "Build (Windows, Mac, Linux)" → Run workflow: a test build. The files, a screenshot of
 #     FreeShape running on the Mac and the logs go on a "Test builds" DRAFT release instead — drafts are only
 #     visible to you (Releases page), never to the public. Each test run replaces the previous test files.
@@ -172,16 +173,24 @@ jobs:
           HOME="$T" bash packaging/linux/install_user.sh --uninstall
           test ! -e "$T/.local/share/mime/packages/freeshape.xml"
           cp packaging/linux/install_user.sh dist/install_user.sh
+      - name: Build the Flatpak (.flatpak), from the same AppImage
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+          bash packaging/flatpak/build_flatpak.sh dist/*.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: freeshape-linux
           path: |
             dist/*.AppImage
             dist/*.deb
+            dist/*.flatpak
             dist/install_user.sh
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event_name }}" = "release" ]; then TAG="${{ github.event.release.tag_name }}"; else TAG=test-builds; fi
-          gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/install_user.sh --clobber
+          gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/*.flatpak dist/install_user.sh --clobber

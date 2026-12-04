@@ -37,6 +37,16 @@ three to the release (`.github/workflows/mac.yml`). **Actions → Build (Windows
 test build instead, with the files, a screenshot of FreeShape running on the Mac and the logs on a private
 *Test builds* draft release (only you can see it). On a Mac of your own, `bash packaging/mac/build_mac.sh` builds the Mac app locally.
 
+## Make a Flatpak
+
+From an AppImage (the release's, or your own from the section below), with `org.flatpak.Builder` and the
+`org.freedesktop.Sdk//25.08` SDK installed (`flatpak install --user flathub org.flatpak.Builder
+org.freedesktop.Sdk//25.08`), run **`bash packaging/flatpak/build_flatpak.sh dist/FreeShape-<version>-x86_64.AppImage`**.
+It makes **`dist/FreeShape-<version>-x86_64.flatpak`**, with the menu entry, logo, file types and their icons; install
+it with `flatpak install --user dist/FreeShape-<version>-x86_64.flatpak`. The release workflow builds it too. (It is
+for GitHub releases: Flathub doesn't take it — Flathub builds everything from source, and its rules don't allow
+AI-assisted manifests.)
+
 ## Make a Linux AppImage
 
 (For systems without `.deb` support, `packaging/linux/install_user.sh` adds the menu entry, file types and document

@@ -179,7 +179,7 @@ say "(If a file manager window was already open, close and reopen it to see the 
 say "To undo:  bash $0 --uninstall"
 exit 0
 __ICONS__
-H4sIAMgaE2sC/+y7ZXAlMZcl+MwMZWZmZmZmZrvMzMzMdpmZmZmZyuwyMzMzlZnW3zfb+6N7dnt+
+H4sIAAAAAAAC/+y7ZXAlMZcl+MwMZWZmZmZmZrvMzMzMdpmZmZmZyuwyMzMzlZnW3zfb+6N7dnt+
 dM90xPaNELxUZChfSql7ztGVhZGdrRO9gb29Ez0LB72po4mJk7mBvQmdva0Z4D/KGL6NjYXln+W3
 /euSiZ2N/V/q/+M6IxM7CxOAgAHwv8FcnJwNHL+7B/z/0yIU5MThoLGgv6twkhIiSv8Yrn8kSPDv
 XB34Jey7gLKX0HQCAOAH/5GAkqnhsQEAsHJJEUEV84DLDBtrZROUEb/jFmsj4h8gwwQRZYzQYuBO

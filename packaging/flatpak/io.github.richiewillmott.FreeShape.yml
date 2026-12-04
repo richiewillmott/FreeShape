@@ -1,0 +1,78 @@
+# FreeShape as a Flatpak, for the .flatpak file attached to each GitHub release (not Flathub).
+# It wraps the same packed app as the AppImage: build it with  bash packaging/flatpak/build_flatpak.sh <AppImage>
+id: io.github.richiewillmott.FreeShape
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: freeshape
+finish-args:
+  - --share=ipc
+  - --socket=x11              # FreeShape draws with OpenGL through GLX (XWayland on Wayland desktops)
+  - --socket=wayland
+  - --device=dri              # the graphics card, for the 3D view
+  - --share=network           # the update notice and linked files on network drives
+  - --filesystem=home         # open and save designs anywhere in your home folder, as a desktop CAD app does
+modules:
+  - name: freeshape
+    buildsystem: simple
+    build-options:
+      strip: false            # the packed app carries its Python archive after the executable: leave it whole
+      no-debuginfo: true
+    sources:
+      - type: file
+        path: ../../build/flatpak-src/FreeShape.AppImage
+      - type: file
+        path: freeshape.sh
+      - type: file
+        path: io.github.richiewillmott.FreeShape.metainfo.xml
+      - type: file
+        path: ../linux/freeshape.desktop
+      - type: dir
+        path: ../linux/mime-icons
+        dest: mime-icons
+      - type: file
+        path: ../../freeshape/assets/logo_48.png
+      - type: file
+        path: ../../freeshape/assets/logo_128.png
+      - type: file
+        path: ../../freeshape/assets/logo_256.png
+      - type: file
+        path: ../../freeshape/assets/logo_512.png
+    build-commands:
+      - chmod +x FreeShape.AppImage && ./FreeShape.AppImage --appimage-extract > /dev/null
+      - mkdir -p /app/lib && cp -a squashfs-root/usr/lib/freeshape /app/lib/freeshape
+      - install -Dm755 freeshape.sh /app/bin/freeshape
+      - sed -e 's/^Exec=.*/Exec=freeshape %F/' -e "s/^Icon=.*/Icon=${FLATPAK_ID}/"
+        freeshape.desktop > ${FLATPAK_ID}.desktop
+      - install -Dm644 ${FLATPAK_ID}.desktop /app/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 ${FLATPAK_ID}.metainfo.xml /app/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - for s in 48 128 256 512; do install -Dm644 logo_$s.png /app/share/icons/hicolor/${s}x${s}/apps/${FLATPAK_ID}.png;
+        done
+      # the file types, each with its own document icon (named after the app, so Flatpak shares them with the desktop)
+      - for s in 48 128 256; do for t in part assembly drawing; do install -Dm644 mime-icons/$s/$t.png
+        /app/share/icons/hicolor/${s}x${s}/mimetypes/${FLATPAK_ID}.$t.png; done; done
+      - |
+        mkdir -p /app/share/mime/packages
+        cat > /app/share/mime/packages/${FLATPAK_ID}.xml <<EOF
+        <?xml version="1.0" encoding="UTF-8"?>
+        <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+          <mime-type type="application/x-freeshape-part">
+            <comment>FreeShape Part Studio</comment>
+            <sub-class-of type="application/json"/>
+            <glob pattern="*.fshape" weight="80"/>
+            <icon name="${FLATPAK_ID}.part"/>
+          </mime-type>
+          <mime-type type="application/x-freeshape-assembly">
+            <comment>FreeShape assembly</comment>
+            <sub-class-of type="application/json"/>
+            <glob pattern="*.fasm" weight="80"/>
+            <icon name="${FLATPAK_ID}.assembly"/>
+          </mime-type>
+          <mime-type type="application/x-freeshape-drawing">
+            <comment>FreeShape drawing</comment>
+            <sub-class-of type="application/json"/>
+            <glob pattern="*.fdwg" weight="80"/>
+            <icon name="${FLATPAK_ID}.drawing"/>
+          </mime-type>
+        </mime-info>
+        EOF

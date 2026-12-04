@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **FreeShape as a Flatpak:** each release now has `FreeShape-<version>-x86_64.flatpak` —
+  `flatpak install --user` it (or double-click it) on Bazzite, Fedora Silverblue, SteamOS, Mint and any other system
+  with Flatpak. It puts FreeShape in the app menu, and `.fshape`, `.fasm` and `.fdwg` files show their own icons and
+  open in it. (Attached to the release, not on Flathub.)
 - **Install on Bazzite, Fedora Silverblue, SteamOS and other systems without `.deb` support:**
   `packaging/linux/install_user.sh` (also attached to the release) puts FreeShape in the app menu with its logo, and
   makes `.fshape`, `.fasm` and `.fdwg` files show their own icons and open in FreeShape — as the Windows installer

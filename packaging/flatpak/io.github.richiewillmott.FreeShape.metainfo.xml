@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.richiewillmott.FreeShape</id>
+  <name>FreeShape</name>
+  <summary>Parametric CAD that works like Onshape, offline</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.richiewillmott">
+    <name>FreeShape contributors</name>
+  </developer>
+  <description>
+    <p>
+      FreeShape is a parametric 3D CAD program with the Onshape workflow — feature list, constrained sketches,
+      mates and drawings — running on your own computer, on the OpenCascade kernel. No cloud, no account.
+    </p>
+    <ul>
+      <li>Part Studios: sketches, extrude, revolve, sweep and loft as solids, surfaces or thin walls; fillets,
+        chamfers, shell, draft, holes and real ISO threads; patterns, mirror, booleans and split</li>
+      <li>Assemblies with Onshape-style mates, a standard parts library, exploded views and a bill of materials</li>
+      <li>Drawings with projected, section and detail views, exported as PDF or DXF</li>
+      <li>Sheet metal with exact flat patterns and nesting for laser cutting</li>
+      <li>STEP, STL and BREP import and export, Python plugins and scripting</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.richiewillmott.FreeShape.desktop</launchable>
+  <url type="homepage">https://github.com/richiewillmott/FreeShape</url>
+  <url type="bugtracker">https://github.com/richiewillmott/FreeShape/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A Part Studio</caption>
+      <image>https://raw.githubusercontent.com/richiewillmott/FreeShape/master/docs/screenshot.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>An assembly</caption>
+      <image>https://raw.githubusercontent.com/richiewillmott/FreeShape/master/docs/images/assembly.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A drawing</caption>
+      <image>https://raw.githubusercontent.com/richiewillmott/FreeShape/master/docs/images/drawing.png</image>
+    </screenshot>
+  </screenshots>
+  <provides>
+    <mediatype>application/x-freeshape-part</mediatype>
+    <mediatype>application/x-freeshape-assembly</mediatype>
+    <mediatype>application/x-freeshape-drawing</mediatype>
+  </provides>
+  <categories>
+    <category>Graphics</category>
+    <category>Engineering</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="2.9.0" date="2026-12-04">
+      <url type="details">https://github.com/richiewillmott/FreeShape/releases/tag/v2.9.0</url>
+    </release>
+  </releases>
+</component>
