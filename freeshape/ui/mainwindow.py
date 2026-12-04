@@ -1461,6 +1461,11 @@ class MainWindow(QMainWindow):
 
     def show_preview(self, feature, index, overlays):
         st, err = self.doc.preview(feature, index)
+        # what the feature makes or changes is drawn see-through while it's open: lines inside it stay pickable
+        base = getattr(self.dialog, "base_state", None)
+        if base is not None:
+            self.viewport.see_through = {pid for pid, pt in st.parts.items()
+                                         if pid not in base.parts or not pt.shape.IsSame(base.parts[pid].shape)}
         p = feature["params"]
         # sketches a feature uses stay visible while it is being edited
         show = {r["sketch"] for r in p.get("regions", [])}
@@ -1517,6 +1522,7 @@ class MainWindow(QMainWindow):
         vp.overlays = []
         vp.outlines = []
         vp.manipulators = []
+        vp.see_through = set()
         vp._manip_drag = None
         vp.clear_selection()
         self._populate_lists()
@@ -1611,7 +1617,7 @@ class MainWindow(QMainWindow):
                 has_plane = True
             else:
                 for pk in self.viewport.selection:
-                    item = pick_to_item(self.viewport, pk, {"plane"})
+                    item = pick_to_item(self.viewport, pk, {"plane", "sketch_plane"})
                     if item:
                         feat["params"]["plane"] = item[1]
                         has_plane = True

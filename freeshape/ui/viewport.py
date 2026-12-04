@@ -245,6 +245,7 @@ class Viewport(QOpenGLWidget):
         self._nav = None                     # what the current drag does: orbit / pan / zoom / None
         self._thumb = False            # drawing a clean picture for the home page
         self.hide_origin = False       # the origin's eye in the feature list is shut (#92)
+        self.see_through = set()       # parts the open feature makes or changes: they don't hide lines behind (#93)
         self._orbiting = False
         self.last_click = None
         self._press = None
@@ -1854,6 +1855,7 @@ class Viewport(QOpenGLWidget):
             if hit is not None:
                 return hit
         best_face = (np.inf, None)
+        hiding_t = np.inf             # the nearest face that hides what's behind it (edges, sketch lines, points)
         part_ok = allowed("part")
         if allowed("face") or part_ok or allowed("edge") or allowed("vertex"):
             for pid, m in self._ray_parts(o, d):
@@ -1862,7 +1864,10 @@ class Viewport(QOpenGLWidget):
                 if t < best_face[0]:
                     best_face = (t, Pick("part", (pid,)) if part_ok and not allowed("face")
                                  else Pick("face", (pid, int(m.tri_face[ti]))))
-        face_z = self.cam.view_z_of_t(best_face[0], d) if np.isfinite(best_face[0]) else -np.inf
+                if t < hiding_t and pid not in self.see_through:
+                    # (the feature being made doesn't hide a sketch line inside it — you can see it there, #93)
+                    hiding_t = t
+        face_z = self.cam.view_z_of_t(hiding_t, d) if np.isfinite(hiding_t) else -np.inf
         tol_z = self.cam.scale * 3 + 1e-6
 
         # vertices: the nearest corner (or sketch point) within a few pixels of the cursor, on the visible side

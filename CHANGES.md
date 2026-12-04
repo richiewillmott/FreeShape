@@ -1,5 +1,22 @@
 # FreeShape revisions
 
+## Unreleased
+
+- **Hidden parts are left out of automatic choices.** A new Extrude, Revolve or Sweep that touches a part you've hidden
+  no longer switches to Add and merges into it (where the new material then stayed hidden): it looks only at the
+  parts you can see ([#96](https://github.com/richiewillmott/FreeShape/issues/96)). Picking Add yourself still merges
+  with every part it touches.
+- **Hole: Parts to drill.** A hole drills the parts in this box (none: all of them, as before), and only they decide
+  where its head and nut pocket go. With parts hidden, a new hole fills it with the ones you can see. A hidden part
+  sitting in the same place but taller used to set where the nut pocket went, so it came out thin in the part you
+  could see ([#80](https://github.com/richiewillmott/FreeShape/issues/80)).
+- **A sketch line inside the part being made can be picked** — for an Extrude's Direction, say. The feature's own
+  preview hid it from the mouse, though you could see it there
+  ([#93](https://github.com/richiewillmott/FreeShape/issues/93)).
+- **A sketch on a part's face has its origin where the world origin lies on that face**, as in Onshape, not at the
+  middle of the face — so moving a sketch from Front onto a face in front of it leaves the drawing where it was.
+  Sketches already on faces keep their origin ([#95](https://github.com/richiewillmott/FreeShape/issues/95)).
+
 ## 2.9.0
 
 Extrude along any direction with a starting offset; holes from several sketches with nut pockets; points and normal

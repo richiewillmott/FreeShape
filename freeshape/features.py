@@ -1910,6 +1910,10 @@ def run_hole(state, f):
         raise K.KernelError("Add sketch points or circles to place holes")
     if not state.parts:
         raise K.KernelError("There's no part to put holes in")
+    # the parts to drill (none picked: all) — and only they decide where a head or nut pocket goes (#80)
+    scope = [i for i in (p.get("scope") or []) if i in state.parts] or None
+    if p.get("scope") and not scope:
+        raise K.KernelError("The parts picked to drill are gone — pick them again")
     dia, cb, cs, _label = hole_dims(p)
     if dia <= 0:
         raise K.KernelError("Hole diameter must be positive")
@@ -1921,7 +1925,7 @@ def run_hole(state, f):
         a_, b_ = K.bbox(part.shape)
         lo, hi = np.minimum(lo, a_), np.maximum(hi, b_)
     big = float(np.linalg.norm(hi - lo)) * 2 + 10
-    shapes = [pt.shape for pt in state.parts.values()]
+    shapes = [state.parts[i].shape for i in scope] if scope else [pt.shape for pt in state.parts.values()]
     back = max(dia * 0.02, 1e-3)      # start a hair above the surface for clean cuts
 
     def material_on(c, direction):
@@ -1992,7 +1996,7 @@ def run_hole(state, f):
             tools.append(_nut_pocket(p, nut, c, d, hd, depth, through, shapes, big))
     tools = [t for t in tools if t is not None]
     if tools:
-        apply_body(state, K.fuse_all(tools), "remove", f["id"])
+        apply_body(state, K.fuse_all(tools), "remove", f["id"], scope)
 
 
 def _nut_pocket(p, nut, c, d, hd, depth, through, shapes, big):
@@ -2156,14 +2160,16 @@ def _model_hole_threads(state, f, p, holes, through, back, big):
     size = p.get("size")
     major, pitch = float(size[1:]), K.ISO_PITCH[size]
     clearance = float(p.get("thread_clearance", 0) or 0)
+    scope = [i for i in (p.get("scope") or []) if i in state.parts]
+    parts = [state.parts[i] for i in scope] if scope else list(state.parts.values())
     for c, d, _size, depth, *_at in holes:
-        rng = _material_range([pt.shape for pt in state.parts.values()], c, d, major / 2 + pitch, big)
+        rng = _material_range([pt.shape for pt in parts], c, d, major / 2 + pitch, big)
         if rng is None:
             continue
         z0, z1 = (rng[0], rng[1]) if through else (max(rng[0], -back), min(rng[1], depth))
         if z1 - z0 < 1e-6:
             continue
-        for part in list(state.parts.values()):
+        for part in [state.parts[pt.id] for pt in parts if pt.id in state.parts]:
             probe = K.cylinder(c + d * z0, d, major / 2 + pitch, z1 - z0)
             if not K.intersects(part.shape, probe):
                 continue
@@ -2936,7 +2942,8 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
                  "counterbore_dia": 9.0, "counterbore_depth": 3.0, "countersink_dia": 10.0,
                  "countersink_angle": 90.0, "nut": "none", "nut_own": False, "nut_width": 7.0,
                  "nut_thickness": 3.2, "nut_clearance": 0.0, "nut_from": "end", "nut_offset": 0.0,
-                 "nut_depth_mode": "nut", "nut_depth": 5.0, "nut_angle": 0.0, "start_from_sketch": False},
+                 "nut_depth_mode": "nut", "nut_depth": 5.0, "nut_angle": 0.0, "start_from_sketch": False,
+                 "scope": None},
         "sweep": {"creation": "solid", "regions": [], "faces": [], "curves": [], "thickness": 2.0,
                   "thickness2": 1.0, "thin_side": "mid", "path": [], "control": "none", "lock_std": "Z",
                   "support": [], "guide": [], "op": op},

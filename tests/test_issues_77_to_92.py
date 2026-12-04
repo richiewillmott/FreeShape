@@ -304,3 +304,95 @@ def test_sketch_plane_can_be_picked_again_after_its_x():
     assert w.sketcher is not None
     assert w.sk_ctx["feature"]["params"]["plane"] == {"kind": "std", "name": "Right"}
     w.cancel_sketch()
+
+
+# ---------------------------------------------------------------- after 2.9.0: hidden parts (#80, #96), #93, #95
+def test_auto_merge_leaves_hidden_parts_alone():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_nav import _window
+    app, w, vp = _window()
+    pid = next(iter(w.doc.state.parts))
+    w.doc.hidden_parts = {pid}
+    sk = w.doc.features[0]["id"]
+    sr = w.doc.state.sketches[sk]
+    w.start_feature("extrude")
+    app.processEvents()
+    d = w.dialog
+    d.fields["profiles"].toggle(("region", F.region_ref(sr, sk, sr.regions[0])))
+    app.processEvents()
+    d._auto_op()
+    assert d.feature["params"]["op"] == "new" and not d.feature["params"].get("scope")
+    w.cancel_dialog()
+
+
+def test_hole_drills_and_measures_only_its_parts():
+    doc = Document()
+    sk, _ = _sketch(doc, {"kind": "std", "name": "Top"}, lambda s: _square(s, -20, -20, 40))
+    _extrude(doc, sk, op="new", depth=25.0)                                # the taller one
+    _extrude(doc, sk, op="new", depth=20.0)                                # the one to drill
+    tall, short = list(doc.state.parts)
+
+    def pt(s):
+        q = s.add_point(5, 5)
+        s.add_point_entity(q)
+        return q
+    fid, q = _sketch(doc, {"kind": "std", "name": "Top"}, pt)
+    h = doc.make_feature("hole")
+    h["params"].update(points=[F.sketch_point_ref(doc.state.sketches[fid], fid, q)], nut="hex", nut_from="end",
+                       scope=[short])
+    doc.add_feature(h)
+    assert not doc.errors, doc.errors
+    assert K.material_at(doc.state.parts[tall].shape, np.array([8.0, 5.0, 18.0]))     # not drilled
+    s_ = doc.state.parts[short].shape
+    assert not K.material_at(s_, np.array([8.0, 5.0, 17.0]))         # a whole M4 nut (3.2) down from its top
+    assert K.material_at(s_, np.array([8.0, 5.0, 16.6]))
+
+
+def test_new_hole_drills_the_visible_parts():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_nav import _window
+    app, w, vp = _window()
+    pid = next(iter(w.doc.state.parts))
+    sk = w.doc.features[0]["id"]
+    e = w.doc.make_feature("extrude")
+    sr = w.doc.state.sketches[sk]
+    e["params"].update(regions=[F.region_ref(sr, sk, sr.regions[0])], depth=12, op="new")
+    w.doc.add_feature(e)
+    other = next(i for i in w.doc.state.parts if i != pid)
+    w.doc.hidden_parts = {pid}
+    w.start_feature("hole")
+    app.processEvents()
+    assert w.dialog.feature["params"]["scope"] == [other]
+    w.cancel_dialog()
+
+
+def test_feature_preview_does_not_hide_lines_from_picking():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_nav import _window
+    app, w, vp = _window()
+    sk = w.doc.features[0]["id"]
+    sr = w.doc.state.sketches[sk]
+    w.start_feature("extrude")
+    app.processEvents()
+    d = w.dialog
+    d.fields["profiles"].toggle(("region", F.region_ref(sr, sk, sr.regions[0])))
+    d._do_preview()
+    app.processEvents()
+    assert vp.see_through == set(w.doc.state.parts)               # the part it adds to (made or changed by it)
+    w.cancel_dialog()
+    assert vp.see_through == set()
+
+
+def test_sketch_on_a_face_has_its_origin_where_the_world_origin_is():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_nav import _window
+    from freeshape.ui.viewport import Pick
+    from freeshape.ui.dialogs import pick_to_item
+    app, w, vp = _window()
+    pid = next(iter(w.doc.state.parts))
+    shape = w.doc.state.parts[pid].shape
+    top = next(i for i, f in enumerate(K.faces(shape)) if np.allclose(K.face_info(f).get("n", [0, 0, 0]), [0, 0, 1]))
+    item = pick_to_item(vp, Pick("face", (pid, top)), {"plane", "sketch_plane"})
+    assert np.allclose(item[1]["origin"], [0, 0, 10])              # above the origin, not the face's middle
+    item = pick_to_item(vp, Pick("face", (pid, top)), {"plane"})
+    assert np.allclose(item[1]["origin"], [20, 15, 10])            # other planes: still the face's middle

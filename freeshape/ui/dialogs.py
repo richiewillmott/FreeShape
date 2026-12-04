@@ -117,8 +117,14 @@ def pick_to_item(vp, pick: Pick, want: set):
         if "plane" in want:
             pl = K.planar_face_plane(face)
             if pl is not None:
+                origin = np.asarray(pl.origin, float)
+                if "sketch_plane" in want:
+                    # a sketch on a face has its origin where the world origin lies on it, as Onshape — so moving a
+                    # sketch from Front to a face in front of it leaves the drawing where it was (#95)
+                    n = np.asarray(pl.normal, float)
+                    origin = n * float(origin @ n)
                 return ("plane", {"kind": "face", "face": F.make_ref(pid, face, "face", shape),
-                                  "origin": pl.origin.tolist(), "xdir": pl.xdir.tolist()})
+                                  "origin": origin.tolist(), "xdir": pl.xdir.tolist()})
         if "axis" in want:          # a round face stands for the axis it turns about
             if K.face_axis(face) is not None:
                 return ("axis", {"kind": "face", "face": F.make_ref(pid, face, "face", shape)})
@@ -1273,6 +1279,7 @@ SCHEMAS = {
         _sel("points", "Hole points — sketch points or circle centres, from any sketches", {"sketch_vertex"}),
         _sel("flip_points", "Drill these the other way (pick their points)", {"sketch_vertex"},
              visible=lambda p: bool(p.get("sketch") or p.get("points"))),
+        _sel("scope_sel", "Parts to drill (none: all)", {"part"}),
         _choice("standard", "Standard", [("clearance", "ISO clearance"), ("tapped", "ISO tapped"),
                                          ("custom", "Custom size"), ("sketch", "Size of the sketch circles")]),
         _choice("size", "Size", [(x, x) for x in F.HOLE_SIZES],
@@ -1348,7 +1355,8 @@ def params_to_fields(ftype, p):
             f[pre + "_face"] = [(u["kind"], u["ref"])] if u.get("kind") in ("face", "plane") else []
             f[pre + "_vertex"] = [("vertex", u["ref"])] if u.get("kind") == "vertex" else []
             f[pre + "_part"] = [("part", u["id"])] if u.get("kind") == "part" else []
-    if ftype in ("extrude", "revolve", "sweep", "loft", "mirror", "linear_pattern", "circular_pattern", "curve_pattern", "point_pattern"):
+    if ftype in ("extrude", "revolve", "sweep", "loft", "mirror", "linear_pattern", "circular_pattern", "curve_pattern",
+                 "point_pattern", "hole"):
         f["scope_sel"] = [("part", i) for i in p.get("scope") or []]
     if ftype in ("extrude", "revolve", "sweep"):
         f["profiles"] = [("region", r) for r in p.get("regions", [])] + [("face", r) for r in p.get("faces", [])]
@@ -1456,7 +1464,8 @@ def fields_to_params(ftype, fields, p):
                 p[key] = {"kind": "part", "id": r} if k == "part" else {"kind": k, "ref": r}
             elif fk:
                 p.pop(key, None)
-    if ftype in ("extrude", "revolve", "sweep", "loft", "mirror", "linear_pattern", "circular_pattern", "curve_pattern", "point_pattern"):
+    if ftype in ("extrude", "revolve", "sweep", "loft", "mirror", "linear_pattern", "circular_pattern", "curve_pattern",
+                 "point_pattern", "hole"):
         if "scope_sel" in fields:
             p["scope"] = [r for k, r in fields.get("scope_sel", []) if k == "part"] or None
     if ftype in ("extrude", "revolve", "sweep"):
@@ -1699,6 +1708,13 @@ class FeatureDialog(_ResizableFrame):
         sh.setColor(QColor(0, 0, 0, 60))
         self.setGraphicsEffect(sh)
         self._build()
+        if is_new and self.ftype == "hole":
+            # with parts hidden, a new hole drills the ones you can see (#80) — the box shows which, and a hidden
+            # part can be added to it. (Otherwise none picked: all of them, as before.)
+            hidden = getattr(self.doc, "hidden_parts", set()) or set()
+            seen = [pid for pid, pt in self.base_state.parts.items() if pid not in hidden and K.faces(pt.shape)]
+            if seen and any(pid in hidden for pid in self.base_state.parts):
+                self.feature["params"]["scope"] = seen
         # initial field contents from params, then from the preselection
         for k, items in params_to_fields(self.ftype, self.feature["params"]).items():
             if k in self.fields:
@@ -2616,7 +2632,9 @@ class FeatureDialog(_ResizableFrame):
         p = self.feature["params"]
         if BO.creation(p) == "surface" or p.get("op", "new") not in ("new", "add"):
             return
-        parts = {pid: pt for pid, pt in self.base_state.parts.items() if K.faces(pt.shape)}
+        hidden = getattr(self.doc, "hidden_parts", set()) or set()
+        # hidden parts are left out (#96): a new extrude touching only a part you've hidden is New, not merged into it
+        parts = {pid: pt for pid, pt in self.base_state.parts.items() if K.faces(pt.shape) and pid not in hidden}
         key = json.dumps({k: v for k, v in p.items() if k not in ("op", "scope")}, sort_keys=True, default=str)
         if key == getattr(self, "_auto_key", None):
             return                                       # nothing that moves the shape has changed
@@ -3303,7 +3321,7 @@ class SketchDialog(_ResizableFrame):
             main.viewport.update()
 
     def handle_pick(self, pick):
-        item = pick_to_item(self.main.viewport, pick, {"plane"})
+        item = pick_to_item(self.main.viewport, pick, {"plane", "sketch_plane"})
         if item:
             self.plane_field.items = [item]
             self.plane_field.set_active(False)

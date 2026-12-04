@@ -58,7 +58,8 @@ choose: *Customize…* at its top right (or View → *Customize the S menu…*) 
 menus and plugins included; add, remove and drag them into order. *Reset to default* goes back to the starting
 set. (In a sketch, `S` used to pick Select; `Esc` does that.)
 
-**Sketching** — select a plane or flat face (or not — the dialog will ask) and press **Sketch** (`Shift+S`).
+**Sketching** — select a plane or flat face (or not — the dialog will ask) and press **Sketch** (`Shift+S`). On a
+face, the sketch's origin is where the world origin lies on it.
 The view turns to face the sketch plane — for a new sketch and when you open one to edit it — unless *Orient normal
 to sketch on edit* is off in the view options (under the view cube). Switching that option off while sketching goes
 back to the view you had; switching it on faces the sketch straight away. It's remembered between sessions.
@@ -167,7 +168,7 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   **surface** from sketch curves, edges or region outlines, or a **thin** wall by thickening them (both sides
   equally, one side, or two different thicknesses).
 - **Merge scope** — for Add / Remove / Intersect, pick the parts it should act on (none picked: all of them).
-  FreeShape fills it in with the parts the feature touches. The parts in it light up only while you click into the
+  FreeShape fills it in with the parts the feature touches (not hidden ones). The parts in it light up only while you click into the
   box, so a big part (a STEP import, say) doesn't hide the preview.
 - **Extrude** — New / Add / Remove / Intersect; Blind, Symmetric, Through all, Up to next / face / part /
   vertex (*Stop short by* an offset); a **second end** with its own end type and its own arrow; **draft** (taper)
@@ -214,7 +215,8 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   into solids* starts it with that part picked.
 - **Hole** — at the points and circle centres of a sketch (click the sketch, or pick it in the dialog), or at
   sketch points and circle centres picked one by one from any number of sketches; each goes into the material from
-  its own side, and *Drill these the other way* flips single holes.
+  its own side, and *Drill these the other way* flips single holes. *Parts to drill* limits it to some parts (none
+  picked: all); with parts hidden, a new hole starts with the ones you can see.
   "Size of the sketch circles" makes each hole the size you drew it, or use ISO clearance (close / normal / loose fit), ISO tapped (M2–M12, sized to the
   tap drill), or a custom size; simple, counterbored or countersunk (your own counterbore / countersink size and
   countersink angle on ISO holes too); through, blind with a drill point, **up to
