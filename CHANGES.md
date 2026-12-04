@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Install on Bazzite, Fedora Silverblue, SteamOS and other systems without `.deb` support:**
+  `packaging/linux/install_user.sh` (also attached to the release) puts FreeShape in the app menu with its logo, and
+  makes `.fshape`, `.fasm` and `.fdwg` files show their own icons and open in FreeShape — as the Windows installer
+  does, for your user only, no root needed. It works with Gear Lever's install too; `--uninstall` undoes it.
 - **Hidden parts are left out of automatic choices.** A new Extrude, Revolve or Sweep that touches a part you've hidden
   no longer switches to Add and merges into it (where the new material then stayed hidden): it looks only at the
   parts you can see ([#96](https://github.com/richiewillmott/FreeShape/issues/96)). Picking Add yourself still merges

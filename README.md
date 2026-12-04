@@ -72,6 +72,14 @@ Grab the file for your system from the [latest release](https://github.com/richi
 | **Mac** (Apple Silicon) | `FreeShape-<version>-mac-arm64.dmg` | Drag to Applications, then right-click → **Open** |
 | **Linux** | `FreeShape-<version>-x86_64.AppImage` | `chmod +x` it and run; or `am -i freeshape` |
 | **Debian / Ubuntu** | `freeshape_<version>_amd64.deb` | `sudo apt install ./freeshape_<version>_amd64.deb`, then FreeShape is in your app menu |
+| **Bazzite, Fedora Silverblue, SteamOS, Arch …** | the AppImage and `install_user.sh` | `bash install_user.sh` — FreeShape in your app menu, and its files with their own icons, opening in it |
+
+On systems that can't install the `.deb`, put `install_user.sh` (from the release, or
+[packaging/linux](packaging/linux/install_user.sh)) next to the AppImage and run `bash install_user.sh`. It sets up
+what the Windows installer does — the menu entry and logo, `.fshape` / `.fasm` / `.fdwg` files with their own icons,
+and double-click to open — all in your home folder, no root needed. It works alongside Gear Lever too: if Gear Lever
+has already put FreeShape in your menu, it keeps that and adds the file types. `bash install_user.sh --uninstall`
+undoes it.
 
 The installers aren't code-signed yet, hence the warnings. If the AppImage says FUSE is missing, run it with
 `--appimage-extract-and-run` or install `libfuse2`. To run from source or build it yourself, see

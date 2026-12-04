@@ -39,6 +39,10 @@ test build instead, with the files, a screenshot of FreeShape running on the Mac
 
 ## Make a Linux AppImage
 
+(For systems without `.deb` support, `packaging/linux/install_user.sh` adds the menu entry, file types and document
+icons for one user, next to the AppImage — see the README. Its icons are packed into it by
+`python packaging/linux/embed_icons.py`; run that again if the icons in `freeshape/assets` change.)
+
 On Linux, with the requirements and PyInstaller installed (`python3 -m pip install -r requirements.txt pyinstaller`),
 run **`bash packaging/linux/build_appimage.sh`**. It packs FreeShape, checks the packed app with its self-test and
 makes **`dist/FreeShape-2.1.0-x86_64.AppImage`** (about 200 MB). An AppImage runs on Linux systems at least as new as the
