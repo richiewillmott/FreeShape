@@ -45,13 +45,10 @@ org.freedesktop.Sdk//25.08`), run **`bash packaging/flatpak/build_flatpak.sh dis
 It makes **`dist/FreeShape-<version>-x86_64.flatpak`**, with the menu entry, logo, file types and their icons; install
 it with `flatpak install --user dist/FreeShape-<version>-x86_64.flatpak`. The release workflow builds it too. (It is
 for GitHub releases: Flathub doesn't take it — Flathub builds everything from source, and its rules don't allow
-AI-assisted manifests.)
+AI-assisted manifests.) The file types' document icons come from `packaging/linux/mime-icons`; if the `.ico` files in
+`freeshape/assets` change, run `python packaging/linux/make_mime_icons.py` to remake them.
 
 ## Make a Linux AppImage
-
-(For systems without `.deb` support, `packaging/linux/install_user.sh` adds the menu entry, file types and document
-icons for one user, next to the AppImage — see the README. Its icons are packed into it by
-`python packaging/linux/embed_icons.py`; run that again if the icons in `freeshape/assets` change.)
 
 On Linux, with the requirements and PyInstaller installed (`python3 -m pip install -r requirements.txt pyinstaller`),
 run **`bash packaging/linux/build_appimage.sh`**. It packs FreeShape, checks the packed app with its self-test and

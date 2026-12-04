@@ -77,13 +77,6 @@ Grab the file for your system from the [latest release](https://github.com/richi
 The Flatpak is attached to each release (it isn't on Flathub). Update by installing the next release's file the same
 way; `flatpak uninstall io.github.richiewillmott.FreeShape` removes it.
 
-Prefer the AppImage on a system without `.deb` support? Put `install_user.sh` (from the release, or
-[packaging/linux](packaging/linux/install_user.sh)) next to it and run `bash install_user.sh`. It sets up what the
-Windows installer does — the menu entry and logo, `.fshape` / `.fasm` / `.fdwg` files with their own icons, and
-double-click to open — all in your home folder, no root needed. It works alongside Gear Lever too: if Gear Lever has
-already put FreeShape in your menu, it keeps that and adds the file types. `bash install_user.sh --uninstall` undoes
-it.
-
 The installers aren't code-signed yet, hence the warnings. If the AppImage says FUSE is missing, run it with
 `--appimage-extract-and-run` or install `libfuse2`. To run from source or build it yourself, see
 [BUILDING.md](BUILDING.md).
