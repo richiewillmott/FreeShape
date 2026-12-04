@@ -82,7 +82,7 @@ FEATURES = {
         ("Offset from the up-to face", "end_up_to", DONE, "'Stop short by' — up to face and vertex; up to part "
          "and next stop short along the extrude (no going past)"),
         ("Opposite direction", "flip", DONE, ""),
-        ("Direction (along an edge or axis)", None, DONE, ""),
+        ("Direction", None, DONE, "along an edge, sketch line or axis, or square to a flat face or plane"),
         ("Starting offset", None, PARTIAL, "a distance from the sketch; Onshape can also start at a face or vertex"),
         ("Draft", "draft", DONE, "Blind, Symmetric and Through all"),
         ("Second end position", "second_end", DONE, "Blind, Through all or any Up to; its own Opposite direction"),
@@ -180,6 +180,8 @@ FEATURES = {
         ("Flip the direction of single holes", None, DONE, ""),
         ("Your own counterbore / countersink size on ISO holes", None, DONE, "and the countersink angle"),
         ("Nut pocket (FreeShape extra)", None, DONE, "hex or square, ISO sizes or your own, from either end"),
+        ("Starts where it goes into the part", None, DONE, "not at a sketch point off in the air; on a curved "
+         "face the head and nut are kept wholly in the material — or Start from the sketch plane"),
         ("Mate connectors as hole positions", None, TODO, ""),
     ]),
     "linear_pattern": ("Linear pattern", [
@@ -235,9 +237,11 @@ FEATURES = {
         ("On a face, edge or vertex", None, DONE, ""),
         ("Points of the face to choose from (Shift)", None, DONE, "middle, corners, edge middles, round-edge "
                                                                   "centres; a round face's axis ends"),
-        ("Places shown under the mouse; a click takes the nearest; Shift locks the face", None, DONE, ""),
+        ("Places shown under the mouse; a click takes the nearest; Shift locks the face", None, DONE,
+         "the place a click would take is drawn as the connector"),
         ("Flip primary axis", "flip", DONE, ""),
         ("Rotate about Z", None, DONE, ""),
+        ("Realign primary / secondary axis", None, DONE, "along an edge, axis, flat face or plane"),
         ("Move along X / Y / Z", None, DONE, ""),
         ("Used by Transform", None, DONE, ""),
         ("Used in assemblies", None, TODO, "assemblies make their own from what you click"),
@@ -306,7 +310,9 @@ FEATURES = {
     ]),
     "boolean": ("Boolean", [
         ("Union / subtract / intersect", None, DONE, ""),
-        ("Keep tools", None, DONE, ""),
+        ("Keep tools", None, DONE, "Union too: the parts stay and the union is a new part"),
+        ("Offset", None, DONE, "the tools grown or shrunk before Subtract / Intersect — all faces or the ones "
+         "picked"),
         ("Subtract complement", None, DONE, "FreeShape's Intersect: keeps only the targets' material "
          "inside the tools"),
     ]),

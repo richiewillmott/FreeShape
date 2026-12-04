@@ -20,13 +20,13 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 | [Chamfer](#chamfer) | 100% |
 | [Shell](#shell) | 100% |
 | [Draft](#draft) | 80% |
-| [Hole](#hole) | 91% |
+| [Hole](#hole) | 92% |
 | [Linear pattern](#linear-pattern) | 100% |
 | [Circular pattern](#circular-pattern) | 100% |
 | [Curve pattern](#curve-pattern) | 100% |
 | [Point pattern](#point-pattern) | 100% |
 | [Transform](#transform) | 100% |
-| [Mate connector](#mate-connector) | 78% |
+| [Mate connector](#mate-connector) | 80% |
 | [Mirror](#mirror) | 100% |
 | [Thicken](#thicken) | 92% |
 | [Enclose](#enclose) | 100% |
@@ -56,7 +56,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 - ✅ Up to next / face / part / vertex *(shared: Up to next / face / part / vertex)* — Solid, Thin and Surface
 - ✅ Offset from the up-to face *(shared: Up to next / face / part / vertex)* — 'Stop short by' — up to face and vertex; up to part and next stop short along the extrude (no going past)
 - ✅ Opposite direction *(shared: Opposite direction)*
-- ✅ Direction (along an edge or axis)
+- ✅ Direction — along an edge, sketch line or axis, or square to a flat face or plane
 - 🟡 Starting offset — a distance from the sketch; Onshape can also start at a face or vertex
 - ✅ Draft *(shared: Draft / taper)* — Blind, Symmetric and Through all
 - ✅ Second end position *(shared: Second end)* — Blind, Through all or any Up to; its own Opposite direction
@@ -161,7 +161,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Hole
 
-91% · shared tools used: Blind / symmetric ends, Up to next / face / part / vertex
+92% · shared tools used: Blind / symmetric ends, Up to next / face / part / vertex
 
 - ✅ Simple / counterbore / countersink
 - ✅ ISO clearance and tapped sizes
@@ -173,6 +173,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 - ✅ Flip the direction of single holes
 - ✅ Your own counterbore / countersink size on ISO holes — and the countersink angle
 - ✅ Nut pocket (FreeShape extra) — hex or square, ISO sizes or your own, from either end
+- ✅ Starts where it goes into the part — not at a sketch point off in the air; on a curved face the head and nut are kept wholly in the material — or Start from the sketch plane
 - ⬜ Mate connectors as hole positions
 
 ### Linear pattern
@@ -240,13 +241,14 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Mate connector
 
-78% · shared tools used: Opposite direction
+80% · shared tools used: Opposite direction
 
 - ✅ On a face, edge or vertex
 - ✅ Points of the face to choose from (Shift) — middle, corners, edge middles, round-edge centres; a round face's axis ends
-- ✅ Places shown under the mouse; a click takes the nearest; Shift locks the face
+- ✅ Places shown under the mouse; a click takes the nearest; Shift locks the face — the place a click would take is drawn as the connector
 - ✅ Flip primary axis *(shared: Opposite direction)*
 - ✅ Rotate about Z
+- ✅ Realign primary / secondary axis — along an edge, axis, flat face or plane
 - ✅ Move along X / Y / Z
 - ✅ Used by Transform
 - ⬜ Used in assemblies — assemblies make their own from what you click
@@ -339,7 +341,8 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 100% · shared tools used: none
 
 - ✅ Union / subtract / intersect
-- ✅ Keep tools
+- ✅ Keep tools — Union too: the parts stay and the union is a new part
+- ✅ Offset — the tools grown or shrunk before Subtract / Intersect — all faces or the ones picked
 - ✅ Subtract complement — FreeShape's Intersect: keeps only the targets' material inside the tools
 
 ### Split

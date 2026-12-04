@@ -1,6 +1,10 @@
 # FreeShape revisions
 
-## Unreleased
+## 2.9.0
+
+Extrude along any direction with a starting offset; holes from several sketches with nut pockets; points and normal
+conditions in Loft; Tangent propagation in Fillet; Boolean offset; Face split; mate connectors placed as in Onshape;
+and a long list of fixes from testing.
 
 - **A fillet or chamfer that gets stuck no longer freezes FreeShape.** On some edges the geometry engine (OpenCascade)
   never finishes. Anything but simple straight and round edges is now worked out in a separate process and given up
@@ -60,6 +64,38 @@
 - Found while testing: a click on something already picked in one box, while another box is the active one, now
   puts it in the active box too (e.g. a hole's point into *Drill these the other way*) instead of taking it out of
   the first.
+
+From a second round of testing:
+
+- **Extrude with a Direction** ([#77](https://github.com/richiewillmott/FreeShape/issues/77),
+  [#91](https://github.com/richiewillmott/FreeShape/issues/91)): the *Starting offset* now slides the start along the
+  direction (it lifted it straight up, off the line it should follow); *Draft* works with a direction (it failed);
+  and a **plane or flat face** can be the direction — the extrusion goes square to it.
+- **Hole starts where it goes into the part** ([#80](https://github.com/richiewillmott/FreeShape/issues/80)), as
+  Onshape: a hole from a sketch point off in the air (an offset plane beside a round part) used to put its
+  counterbore out in the air too. On a curved face the counterbore / countersink starts deep enough to be wholly in
+  the material, and a nut pocket is a whole nut thick everywhere and open to the outside. *Start from the sketch
+  plane* keeps the old way.
+- **Fillet without Tangent propagation** ([#84](https://github.com/richiewillmott/FreeShape/issues/84)): the round
+  stops square where the picked edge carries on smoothly into a bend (it ran on into the bend in a tapering tail and
+  took the edge there away); where the bend turns back into the material it fails, as in Onshape.
+- **Boolean** (#84): **Keep tools** for Union too (the union is a new part); **Offset** — the tools grown or shrunk
+  before Subtract / Intersect, all their faces or the ones picked (a clearance round a part).
+- **Split with several tools** works from the dialog — picking a second plane or face did nothing
+  ([#86](https://github.com/richiewillmott/FreeShape/issues/86)); a split that cuts nothing is an error while the
+  dialog is open, keeping one side or both.
+- **Mate connector** ([#87](https://github.com/richiewillmott/FreeShape/issues/87)): the place a click would take is
+  drawn as the connector (its axes) while you hover; **Align Z / Align X** turn its main and secondary axes along an
+  edge, axis, flat face or plane.
+- **Sketch plane box** ([#88](https://github.com/richiewillmott/FreeShape/issues/88)): after its ✕, the next plane
+  or flat face clicked (in the view or the list) is the new sketch plane, keeping what's drawn. Taking everything out
+  of a new Extrude also lets go of the part it had picked to add to.
+- **Plane from a sketch line and a point** (and line + angle) ([#89](https://github.com/richiewillmott/FreeShape/issues/89)):
+  sketch curves can be picked for a plane as well as part edges.
+- **No stray edge on round walls** ([#90](https://github.com/richiewillmott/FreeShape/issues/90)): a circle cut by
+  lines left an edge at the circle's start point on the extruded wall (Onshape has none), which a later hole then
+  "removed".
+- **The origin has its own eye** in the feature list ([#92](https://github.com/richiewillmott/FreeShape/issues/92)).
 
 ## 2.8.1
 

@@ -125,6 +125,28 @@ def build(state, p):
         o, z, x, name = c["o"], c["z"], c["x"], c["name"]
     else:
         o, z, x, name = np.zeros(3), np.array([0, 0, 1.0]), np.array([1.0, 0, 0]), "The origin"
+    z, x = np.asarray(z, float), np.asarray(x, float)
+    if p.get("align_z") or p.get("align_x"):
+        # Onshape's realign (#87): the main axis (Z), then the secondary one (X), along the edges / axes / faces /
+        # planes picked — X kept square to Z
+        from . import features as F
+        if p.get("align_z"):
+            nz = _unit(F.resolve_axis(state, p["align_z"])[1])
+            if float(nz @ z) < 0:
+                nz = -nz                              # (the way nearest to where it pointed: Flip turns it)
+            xs = x - nz * float(x @ nz)
+            if np.linalg.norm(xs) < 1e-6:            # X lay along the new Z: take the old Z's way instead
+                xs = z - nz * float(z @ nz)
+            z, x = nz, _unit(xs)
+        if p.get("align_x"):
+            nx = np.asarray(F.resolve_axis(state, p["align_x"])[1], float)
+            nx = nx - z * float(nx @ z)
+            if np.linalg.norm(nx) < 1e-6:
+                raise K.KernelError("The secondary axis can't lie along the main axis — pick something across it")
+            nx = _unit(nx)
+            if float(nx @ x) < 0:
+                nx = -nx
+            x = nx
     if p.get("flip"):                                 # flip the Z axis over (about X)
         z = -z
     ang = math.radians(float(p.get("rotate", 0) or 0))

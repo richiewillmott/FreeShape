@@ -38,7 +38,19 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |---|---|---|---|
 | ![](docs/screenshot.png) | ![](docs/images/assembly.png) | ![](docs/images/drawing.png) | ![](docs/images/sheet_metal.png) |
 
-## New in 2.8
+## New in 2.9
+
+- **Extrude along any direction** — an edge, axis, flat face or plane — with a starting offset and a second end that
+  has its own arrow.
+- **Holes from any number of sketches**, each flipped as you like, starting where they go into the part — and nut
+  pockets (hex or square) for captive nuts.
+- **Loft to a point**, and *Normal to profile* start / end conditions.
+- **Fillet without tangent propagation**, **Boolean offset** (a clearance round what you subtract), **Face split**.
+- **Mate connectors placed as in Onshape** — every place on a face shown under the mouse, and their axes realigned to
+  an edge, axis, face or plane.
+- **Selection boxes as Onshape's**, and the mouse wheel to change a number box's value.
+
+### New in 2.8
 
 - **Save image** — the 3D view as a PNG with a transparent background, up to three times as sharp as the screen.
 - **Named views** can be used in drawings, and shared by every file on your computer.
@@ -48,14 +60,7 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 - **More to pick as an axis** — round faces and mate connectors, as well as edges and sketch lines.
 - **Update notice** — FreeShape tells you when there's a newer release; whether to get it is up to you.
 
-### New in 2.7
-
-- **More sketch snap points** — where lines and curves cross, the top, bottom and sides of circles and arcs, an
-  arc's middle and a rectangle's centre; a point snapped there stays there when the sketch changes.
-- **Plugins that run alongside the app** — start and stop a server with FreeShape, and work with the open
-  documents (plugin API version 2, see [PLUGINS.md](PLUGINS.md)).
-
-Release notes: [2.8.1](docs/releases/2.8.1.md), [2.8.0](docs/releases/2.8.0.md), [2.7.0](docs/releases/2.7.0.md). Full history in [CHANGES.md](CHANGES.md).
+Release notes: [2.9.0](docs/releases/2.9.0.md), [2.8.1](docs/releases/2.8.1.md), [2.8.0](docs/releases/2.8.0.md), [2.7.0](docs/releases/2.7.0.md). Full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 

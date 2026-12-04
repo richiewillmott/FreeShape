@@ -447,16 +447,20 @@ def taper(body, profile_plane_origin, profile_normal_, direction, angle_deg):
         return body
     d = np.asarray(direction, float)
     d /= np.linalg.norm(d)
+    pn = np.asarray(profile_normal_, float)
+    pn /= np.linalg.norm(pn)
     sides = []
     for f in K.faces(body):
         info = K.face_info(f)
         n = info.get("n")
-        if n is not None and abs(float(np.dot(n, d))) > 1 - 1e-6:
+        # the caps lie in the sketch plane (or parallel to it) — with a Direction picked (#77) that is not
+        # square to the way it goes, so they're told by the sketch plane's normal, not the direction
+        if n is not None and abs(float(np.dot(n, pn))) > 1 - 1e-6:
             continue                    # a cap
         sides.append(f)
     if not sides:
         return body
-    neutral = K.Plane(np.asarray(profile_plane_origin, float), K._any_perp(d), d)
+    neutral = K.Plane(np.asarray(profile_plane_origin, float), K._any_perp(pn), pn)
     return K.draft(body, sides, d, ang, neutral)
 
 

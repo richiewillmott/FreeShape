@@ -273,8 +273,13 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
         self.addItem(g)
         it = QListWidgetItem(icon("origin"), "Origin")
         it.setData(ROLE_KIND, "origin")
+        it.setData(ROLE_ID, "Origin")
         it.setData(ROLE_INDENT, True)
         it.setFlags(Qt.ItemIsEnabled)
+        # its own eye, like the planes' (#92)
+        it.setData(ROLE_EYE, "hidden" if "Origin" in doc.hidden_features else "shown")
+        if "Origin" in doc.hidden_features:
+            it.setForeground(QColor("#9aa3ae"))
         self.addItem(it)
         it.setHidden(not self._default_open)
         for name in STD_PLANES:

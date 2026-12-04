@@ -149,7 +149,10 @@ icons there* writes them all as PNGs with the right names to start from; *Reload
 **Part features** — each opens a floating dialog with a live preview; ✓ (Enter) accepts, ✕ (Esc) cancels, and
 `Shift+Enter` accepts and starts another of the same. Things selected before opening a feature are pre-filled.
 Each pick in a selection box has its own row; click the **×** at its end (or press `Delete`) to take just that
-one out, or click it again in the view. The × at the box's top clears it.
+one out, or click it again in the view. The × at the box's top clears it. An empty box shows just what it's for; a
+click anywhere in a box makes it the one being picked for, and `Space` empties it. The **mouse wheel** over a number
+box turns its value up or down (1 a notch, `Shift` 10, `Ctrl` 0.1). Take the plane out of a sketch's *Sketch plane*
+box and the next plane or flat face you click is the new one — what's drawn comes with it.
 
 **Direction** — Extrude and Plane show a **blue arrow you can drag** to set the depth / offset (drag back past the
 start to flip the direction; hold Shift for finer, unsnapped values). **Click the arrow** to flip the direction;
@@ -167,14 +170,16 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   FreeShape fills it in with the parts the feature touches. The parts in it light up only while you click into the
   box, so a big part (a STEP import, say) doesn't hide the preview.
 - **Extrude** — New / Add / Remove / Intersect; Blind, Symmetric, Through all, Up to next / face / part /
-  vertex; a **second end** with its own end type; **draft** (taper) on either end. Cuts automatically go into
-  the material. **Separate** (Extrude, Revolve and Sweep, with New): areas that touch in the sketch — a square
+  vertex (*Stop short by* an offset); a **second end** with its own end type and its own arrow; **draft** (taper)
+  on either end; a **Direction** — along an edge, sketch line or axis, or square to a flat face or plane, instead of
+  square to the sketch; and a **Starting offset** (along that direction). Cuts automatically go into the material. **Separate** (Extrude, Revolve and Sweep, with New): areas that touch in the sketch — a square
   cut into four by a cross — become one part each instead of one fused part; tick **Colour each part
   differently** to tell them apart.
 - **Revolve** — around a sketch line, a part edge, or the X/Y/Z axis; full, one direction, symmetric, **two
   directions** (a different angle each way), or up to a face, part or vertex.
-- **Fillet** — pick edges, or a face to do all its edges; smooth (tangent) chains are followed; constant or
-  **variable radius**. Drag the **arrow** on the round (at the first edge) to set the radius — in for bigger, as in Onshape. Too big to make? The round is still
+- **Fillet** — pick edges, or a face to do all its edges; smooth (tangent) chains are followed — untick *Tangent
+  propagation* to round just the edges you picked (the round stops square where an edge runs on into a bend; where
+  the bend turns back into the part it can't, as in Onshape); constant or **variable radius**. Drag the **arrow** on the round (at the first edge) to set the radius — in for bigger, as in Onshape. Too big to make? The round is still
   drawn, in **purple**, with its edges in **red**, so you can see where it runs into trouble. An edge that runs into a corner an earlier fillet rounded can take a radius as big as that
   fillet's, or bigger (like Onshape's edge overflow): when the earlier fillet is the last change to that part,
   the two are rounded together so the corner blends, and they stay separate features.
@@ -207,10 +212,19 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
 - **Explode** — a part into its solids (a compound back into separate parts), its faces (as surface parts) or its
   edges (as curve parts); tick *Keep the original part* to leave it as well. Right-click a compound ▸ *Explode
   into solids* starts it with that part picked.
-- **Hole** — at the points and circle centres of a sketch (click the sketch, or pick it in the dialog);
+- **Hole** — at the points and circle centres of a sketch (click the sketch, or pick it in the dialog), or at
+  sketch points and circle centres picked one by one from any number of sketches; each goes into the material from
+  its own side, and *Drill these the other way* flips single holes.
   "Size of the sketch circles" makes each hole the size you drew it, or use ISO clearance (close / normal / loose fit), ISO tapped (M2–M12, sized to the
-  tap drill), or a custom size; simple, counterbored or countersunk; through, blind with a drill point, **up to
-  next** (just through the material it starts in), or **up to a face, plane or vertex**.
+  tap drill), or a custom size; simple, counterbored or countersunk (your own counterbore / countersink size and
+  countersink angle on ISO holes too); through, blind with a drill point, **up to
+  next** (just through the material it starts in), or **up to a face, plane or vertex**. As in Onshape a hole starts
+  where it goes into the part — a sketch point on a plane beside the part works — and on a curved face its
+  counterbore or countersink sits wholly in the material (*Start from the sketch plane* for the old way).
+  **Nut pocket** (a FreeShape extra): hex or square, the ISO nut for the hole size or your own, with a clearance,
+  measured from the hole's far end (through several parts: the last one) or its start, at an offset; as thick as the
+  nut (a whole nut deep even on a curved face), a set depth, or out to the face to slide the nut in; turned to any
+  angle.
 - **Thread** — real, modelled ISO metric threads (M1.6–M24, coarse pitch) on any round face: pick a hole to tap
   it (internal thread) or a shaft to thread it (external). The size is detected from the diameter (a Ø5 hole →
   M6, a Ø6 shaft → M6), or choose it, or set a custom diameter and pitch. Whole face or a set length, left-hand,
@@ -221,21 +235,28 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   *Profile control*: keep it normal to the path, keep its orientation, lock it to a direction or to faces, or
   follow a guide curve.
 - **Loft** — blend between two or more profiles (regions, faces or sketch curves) on different planes, optionally
-  **along a path**; tick *Straight sides* for a ruled loft.
+  **along a path**; tick *Straight sides* for a ruled loft. The first or last profile can be a **point** (a cone
+  from a circle and a point to one side), and *Start / End condition: Normal to profile* leaves a profile square to
+  it, with a magnitude.
 - **Draft** — tilt faces by an angle from a neutral plane, for moulded or 3D-printed parts.
-- **Split** — cut parts with planes, flat or curved faces, or sketch curves — several tools at once — keeping
-  both sides or just the side each arrow points to.
+- **Split** — cut parts or surfaces with planes, flat or curved faces, or sketch curves — several tools at once —
+  keeping both sides or just the side each arrow points to. *Trim to face boundaries*: a face cuts only as far as it
+  goes. *Keep tools* off: a surface whose faces did the cutting is used up. **Face** split divides the picked faces
+  where the tools cross them; the part stays one part.
 - **Transform** — Onshape's types: *Translate by line* (by the line's own length, or between two points), *by distance*, *by XYZ*,
   *Transform by mate connectors* (one onto the other; the arrow button lands it the other way up), *Rotate*, *Copy
   in place*, *Scale* (about a point or the origin), and *Translate from point to point*. Tick *Keep the original*
   to make copies. A sheet metal part moved, turned or copied stays sheet metal (flanges and the flat pattern
   follow it); a scaled one becomes a plain part.
 - **Mate connector** (in Transform's menu) — a frame on a face, edge or vertex, drawn as a small X / Y / Z triad.
-  The places it can go on the face show as crosses (its middle, corners, edge middles, round-edge centres; a round
-  face's axis at the middle or either end): **press Shift** or click a cross to move between them. Flip it, turn
-  it about Z and move it along its own axes.
+  Hover a face, edge or vertex and the places it can go show as crosses (its middle, corners, edge middles,
+  round-edge centres; a round face's axis at the middle or either end), the one a click would take drawn as the
+  connector; a click puts it there. Hold **Shift** over a face to lock it while you move to a place; with nothing
+  under the mouse, Shift steps to the next place. Flip it, turn it about Z, move it along its own axes, and **Align
+  Z / Align X** turn its main and secondary axes along an edge, axis, flat face or plane.
 - **Plane** — offset, plane + point, line + angle, point + edge normal, three points, mid plane, curve + point or
-  tangent; *Automatic* picks the type from your selection.
+  tangent; *Automatic* picks the type from your selection. Edges can be part edges or sketch curves, vertices part
+  vertices or sketch points.
 - **Delete face / Move face** — remove fillets, chamfers, bosses and holes from imported parts (heal, cap or
   leave open), or push or pull flat faces.
 - **Surfaces** (one ▾ button, grouped as in Onshape) — **Offset surface** makes a surface a set distance from
@@ -249,12 +270,15 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   puts a copy at each vertex or sketch point you pick, measured from a reference point (none: the middle of what's
   copied). Copies of parts can be added, or Remove / Intersect other parts.
 - **Boolean** — union, subtract, intersect parts (intersect keeps only the targets' material inside the tools —
-  Onshape's *subtract complement*).
+  Onshape's *subtract complement*). *Keep tools* leaves the tools (for Union: the parts stay and the union is a new
+  part). *Offset the tools* grows them (or, with the arrow, shrinks them) before Subtract or Intersect — all their
+  faces or the ones you pick — for a clearance round a part.
 - **Import STEP / BREP** and **Export STEP / STL / BREP** (whole studio, or selected parts from the Parts list).
   STL asks for the resolution: Coarse, Medium, Fine or Custom (the largest distance from the true surface, and the
   largest angle between neighbouring facets).
 
-**Feature list** — double-click to edit any feature; the model rolls back while you edit and everything
+**Feature list** — the eyes beside the origin, the planes and sketches hide and show them. Double-click to edit any
+feature; the model rolls back while you edit and everything
 after it regenerates when you accept. Right-click for rename, suppress, roll to here, hide/show, delete, and
 **Add to new folder** to group features that sit next to each other (collapse a folder with its arrow; right-click
 a folder to rename, suppress all, ungroup or delete it; drag features in and out). **Copy and paste features**: select
@@ -464,7 +488,7 @@ time, or turns the check at startup off; setting the environment variable `FREES
 This is a capable hobby/prototyping tool, not a replacement for Onshape:
 
 - **No FeatureScript** (Python plugins cover some of the same ground — see [PLUGINS.md](../PLUGINS.md)).
-- Some feature options are still missing — conic fillets, loft guide curves and start / end tangency, and
+- Some feature options are still missing — conic fillets, loft guide curves and tangency to a face, and
   parting-line draft; sweep takes one guide curve; Rib takes straight lines that already reach the part; Fill
   has no curvature continuity or guide curves; and there's no Extend surface, Replace face or Wrap yet. [FEATURE_PARITY.md](../FEATURE_PARITY.md) has the full list.
 - Sub-assemblies are rigid (no flexible sub-assemblies yet), and there are no mate limits.

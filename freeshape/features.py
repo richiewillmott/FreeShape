@@ -285,6 +285,13 @@ def _score(info, ref, scale, bb=None):
 def resolve(state: ModelState, ref, kind):
     """Find the face/edge in the current model best matching a stored signature.
     Returns (part_id, subshape) or raises KernelError."""
+    if kind == "edge" and ref.get("kind") == "sketch_curve":
+        # a sketch curve picked where an edge is wanted (a plane's line, #89): no part, the curve itself
+        k2, shp = resolve_sketch_curve(state, ref)
+        es = K.edges(shp) if k2 == "edge" else []
+        if not es:
+            raise K.KernelError("That sketch curve is gone — pick it again")
+        return None, es[0]
     parts = [state.parts[ref["part"]]] if ref.get("part") in state.parts else list(state.parts.values())
     if not parts:
         raise K.KernelError("Missing reference: no parts")
@@ -655,6 +662,15 @@ def resolve_axis(state: ModelState, ref):
         if ax is None:
             raise K.KernelError("Axis face must be round (a cylinder, cone or other turned face)")
         return ax
+    if kind == "face_normal":                  # a flat face, as a direction (#91): square to it
+        _, f = resolve(state, ref["face"], "face")
+        pl = K.planar_face_plane(f)
+        if pl is None:
+            raise K.KernelError("That face isn't flat — pick a flat face, a plane, an edge or an axis")
+        return np.asarray(K.face_info(f)["c"], float), np.asarray(pl.normal, float)
+    if kind == "plane_normal":                 # a plane, as a direction (#91): its normal
+        pl = resolve_plane(state, ref.get("plane") or {})
+        return np.asarray(pl.origin, float), np.asarray(pl.normal, float)
     if kind == "mate_connector":               # its Z axis
         fr = state.connectors.get(ref.get("fid"))
         if fr is None:
@@ -902,17 +918,20 @@ def extrude_way(state, p, n):
     dv = np.asarray(dv, float)
     dv = dv / np.linalg.norm(dv)
     if abs(float(dv @ n)) < 1e-6:
-        raise K.KernelError("That direction lies in the sketch plane — pick an edge or axis that leaves it")
+        raise K.KernelError("That direction lies in the sketch plane — pick an edge, axis, face or plane that "
+                            "leaves it")
     return dv if float(dv @ n) > 0 else -dv
 
 
-def extrude_start_shift(p, n):
-    """How far the profiles move before extruding: Onshape's Starting offset (#77), along the profile's normal."""
+def extrude_start_shift(p, way):
+    """How far the profiles move before extruding: Onshape's Starting offset (#77), along the way the extrusion
+    goes (extrude_way: the profile's normal, or the Direction picked — so a slanted extrusion slides along its
+    direction rather than lifting off it)."""
     if not p.get("start_offset"):
         return np.zeros(3)
     dist = float(p.get("start_dist", 0.0) or 0.0)
-    n = np.asarray(n, float) / np.linalg.norm(n)
-    return n * (-dist if p.get("start_flip") else dist)
+    way = np.asarray(way, float) / np.linalg.norm(way)
+    return way * (-dist if p.get("start_flip") else dist)
 
 
 def run_extrude(state, f):
@@ -922,7 +941,8 @@ def run_extrude(state, f):
     if not profs:
         raise K.KernelError("Select sketch regions or a planar face")
     n = BO.profile_normal(state, p, profs)
-    shift = extrude_start_shift(p, n)
+    way = extrude_way(state, p, n)
+    shift = extrude_start_shift(p, way)
     if np.linalg.norm(shift) > 1e-12:
         profs = [K.translate(fc, shift) for fc in profs]
 
@@ -1040,7 +1060,6 @@ def run_extrude(state, f):
             return None
         return reach - float(p.get("offset2", 0.0) or 0.0)    # stopping short: back towards the sketch
 
-    way = extrude_way(state, p, n)
     d = -way if flip else way
     body = make(d)
     if cutting and end == "blind" and not second and state.parts:
@@ -1187,7 +1206,7 @@ def up_to_side(state, ftype, p, which=1) -> int:
         cutting = p.get("op", "add") in ("remove", "intersect")
         if cutting and not p.get("regions"):
             n = -n                                         # (as run_extrude: cuts from a face go into the part)
-        o = _profile_origin(state, p, profs) + extrude_start_shift(p, n0)
+        o = _profile_origin(state, p, profs) + extrude_start_shift(p, extrude_way(state, p, n0))
         if end == "up_to_face" and target.get("kind") == "plane":
             pl = resolve_plane(state, target["ref"])
             pn = np.asarray(pl.normal, float)
@@ -1671,12 +1690,36 @@ def run_boolean(state, f):
         keep = state.parts[allp[0]]
         shape = keep.shape
         for i in allp[1:]:
-            shape = K.fuse(shape, state.parts.pop(i).shape)
+            other = state.parts[i] if p.get("keep_tools") else state.parts.pop(i)
+            shape = K.fuse(shape, other.shape)
+        if p.get("keep_tools"):
+            # Keep tools (#84): the parts stay as they were, and the union is a new part
+            state.new_part(shape, f["id"])
+            return
         set_part_shape(state, keep, shape)
         return
     if not tools or not targets:
         raise K.KernelError("Select tool and target parts")
-    body = K.compound([state.parts[i].shape for i in tools])
+    shapes = [state.parts[i].shape for i in tools]
+    if p.get("offset"):
+        # Onshape's Offset (#84): the tools grow (Opposite direction: shrink) before they cut — all their faces, or
+        # the faces picked — e.g. a clearance round a part subtracted from another
+        dist = float(p.get("offset_dist", 0.0) or 0.0) * (-1 if p.get("offset_flip") else 1)
+        if abs(dist) > 1e-12:
+            if p.get("offset_all", True):
+                shapes = [K.offset_solid(sh, dist) for sh in shapes]
+            else:
+                picked = {}
+                for r in p.get("offset_faces") or []:
+                    pid, face = resolve(state, r, "face")
+                    if pid not in tools:
+                        raise K.KernelError("Pick faces of the tool parts to offset")
+                    picked.setdefault(pid, []).append(face)
+                if not picked:
+                    raise K.KernelError("Pick the tool faces to offset (or tick Offset all)")
+                shapes = [K.offset_solid(state.parts[i].shape, dist, picked[i]) if i in picked
+                          else state.parts[i].shape for i in tools]
+    body = K.compound(shapes)
     if not p.get("keep_tools"):
         for i in tools:
             state.parts.pop(i)
@@ -1885,11 +1928,19 @@ def run_hole(state, f):
         probe = K.cylinder(c, direction, dia / 2, min(big, max(depth0, 1.0)))
         return sum(K.volume(K.common(sh, probe)) for sh in shapes if K.intersects(sh, probe))
 
-    holes = []                       # (centre, direction, circle diameter or None, depth)
+    holes = []                       # (start, direction, circle diameter or None, depth, sketch point)
+    head_r = max([dia] + ([cb[0]] if cb else []) + ([cs] if cs else [])) / 2
     for c, n, size, flip in places:
         # each hole goes into the material (as Onshape: away from the side it's open to); a flipped one the other way
         d = -n if material_on(c, -n) >= material_on(c, n) else n
-        holes.append([c, -d if flip else d, size, depth0])
+        d = -d if flip else d
+        # as Onshape, a hole starts where it goes into the part, not at a sketch point off in the air (#80) — and on
+        # a curved face, deep enough that the whole head (counterbore / countersink) is in the material
+        z0 = 0.0
+        if not p.get("start_from_sketch"):
+            r = size / 2 if p.get("standard") == "sketch" and size else head_r
+            z0 = _hole_entry(shapes, c, d, r) or 0.0
+        holes.append([c + d * z0, d, size, depth0, c])
     if end in ("up_to_next", "up_to_face", "up_to_vertex"):
         # the shared up-to ends: each hole goes as deep as its own centre needs
         for h in holes:
@@ -1905,13 +1956,17 @@ def run_hole(state, f):
     if cs and not (1.0 < cs_angle < 179.0):
         raise K.KernelError("The countersink angle must be between 1° and 179°")
     nut = nut_dims(p)
-    for c, d, circle_d, depth in holes:
+    for c, d, circle_d, depth, at in holes:
         hd = dia
+        clear = float((c - at) @ d) + back         # from the sketch point (off the part) down to where it starts
         if from_circles:
             if not circle_d:
                 continue                              # a plain point: no size to take
             hd = circle_d
         start = c - d * back
+        if clear > back + 1e-9 and (cb or cs):
+            # the head's start is below the part's (curved) face: clear the way down to it
+            tools.append(K.cylinder(at - d * back, d, (cb[0] if cb else cs) / 2, clear))
         if modelled:
             pass                                  # the threaded bore itself was cut above
         elif through:
@@ -1945,26 +2000,37 @@ def _nut_pocket(p, nut, c, d, hd, depth, through, shapes, big):
     into the material or from where it comes out (through several parts: the last one), at an offset; as thick as
     the nut, a set depth, or right out to that face (to slide the nut in)."""
     kind, w, t = nut
-    rng = _material_range(shapes, c, d, hd / 2, big)
-    if rng is None:
+    rn = w / math.sqrt(3.0) if kind == "hex" else w / math.sqrt(2.0)      # the nut's corner radius
+    # where the whole nut is in the material (#80): on a curved face the pocket goes deep enough that every part
+    # of the nut is at least its thickness in — measured from the innermost point of the face under it
+    reach = _footprint_reach(shapes, c, d, rn)
+    if reach is None:
         raise K.KernelError("The hole doesn't go into any part, so there's nowhere for the nut")
-    z_in = max(rng[0], 0.0)
-    z_out = rng[1] if through else min(rng[1], depth)
+    (z_in, z_in_outer), (z_out, z_out_outer) = reach
+    open_out = through or z_out <= depth + 1e-9     # (a blind hole's far end is in the material: nothing to open)
+    if not open_out:
+        z_out = z_out_outer = min(z_out, depth)
+    open_in = z_in_outer > 1e-9 or not any(K.material_at(sh, c - d * 1e-3) for sh in shapes)
     off = float(p.get("nut_offset", 0.0) or 0.0)
     mode = p.get("nut_depth_mode", "nut")
     thick = float(p.get("nut_depth", t) or t) if mode == "blind" else t
     if thick <= 0:
         raise K.KernelError("The nut pocket's depth must be positive")
+    clear = max(rn, 1.0)
     if p.get("nut_from", "start") == "end":
         z1 = z_out - off
         z0 = z1 - thick
         if mode == "through":
             z0, z1 = z1 - thick, z_out + big * 0.01 + 1.0
+        elif off <= 1e-9 and open_out:
+            z1 = max(z1, z_out_outer + clear)        # open right out of a curved face (the nut goes in there)
     else:
         z0 = z_in + off
         z1 = z0 + thick
         if mode == "through":
             z0 = z_in - big * 0.01 - 1.0
+        elif off <= 1e-9 and open_in:
+            z0 = min(z0, z_in_outer - clear)
     if z1 - z0 <= 1e-9:
         raise K.KernelError("The nut pocket has no depth")
     # the nut's flats line up with the sketch's x direction, turned by the angle asked for
@@ -2017,6 +2083,61 @@ def _hole_depth_up_to(state, p, c, d, shapes):
     return t
 
 
+def _material_spans(shapes, o, d):
+    """Where a line (o, d) runs through material: [(from, to)] distances along it, in order."""
+    spans = []
+    for sh in shapes:
+        hits = K.ray_hits(sh, o, d)
+        for a, b in zip(hits, hits[1:]):
+            if b - a > 1e-9 and K.material_at(sh, o + d * ((a + b) / 2)):
+                spans.append((a, b))
+    spans.sort()
+    out = []
+    for a, b in spans:                       # (touching parts: one run)
+        if out and a <= out[-1][1] + 1e-7:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _footprint_lines(c, d, radius, rings=(0.5, 0.999), count=12):
+    """The hole's centre line and lines around it, out to `radius` (a head's or nut's footprint)."""
+    x = np.cross(d, [0, 0, 1.0]) if abs(d[2]) < 0.9 else np.cross(d, [1.0, 0, 0])
+    x = x / np.linalg.norm(x)
+    y = np.cross(d, x)
+    out = [np.asarray(c, float)]
+    for k in rings:
+        for i in range(count):
+            a = 2 * math.pi * (i + 0.5 * (k < 0.9)) / count
+            out.append(c + (x * math.cos(a) + y * math.sin(a)) * radius * k)
+    return out
+
+
+def _footprint_reach(shapes, c, d, radius):
+    """Along d from c, over a hole's footprint (radius): ((innermost, outermost) place it goes into the material,
+    (innermost, outermost) place it comes out of the last part) — innermost: where all of the footprint is in;
+    entering is never before c (0 if c is in the material already). None if it misses the parts."""
+    d = np.asarray(d, float) / np.linalg.norm(d)
+    ins, outs = [], []
+    for o in _footprint_lines(c, d, radius):
+        spans = [(a, b) for a, b in _material_spans(shapes, o, d) if b > 1e-9]
+        if not spans:
+            continue                         # (that side of it is off the edge of the part)
+        ins.append(max(spans[0][0], 0.0))
+        outs.append(spans[-1][1])
+    if not ins:
+        return None
+    return (max(ins), min(ins)), (min(outs), max(outs))
+
+
+def _hole_entry(shapes, c, d, radius):
+    """How far along d from c the hole has to start for its whole footprint (radius) to be in the material: 0 if c
+    is in the material already; None if it misses the parts."""
+    got = _footprint_reach(shapes, c, d, radius)
+    return None if got is None else got[0][0]
+
+
 def _material_range(shapes, origin, axis, radius, big):
     """Where along `axis` (distances from `origin`) the parts have material within `radius`."""
     probe = K.cylinder(np.asarray(origin) - np.asarray(axis) * big, axis, radius, big * 2)
@@ -2035,7 +2156,7 @@ def _model_hole_threads(state, f, p, holes, through, back, big):
     size = p.get("size")
     major, pitch = float(size[1:]), K.ISO_PITCH[size]
     clearance = float(p.get("thread_clearance", 0) or 0)
-    for c, d, _size, depth in holes:
+    for c, d, _size, depth, *_at in holes:
         rng = _material_range([pt.shape for pt in state.parts.values()], c, d, major / 2 + pitch, big)
         if rng is None:
             continue
@@ -2388,7 +2509,8 @@ def run_split(state, f):
     for pid in ids:
         part = state.parts[pid]
         pieces = K.split_with(part.shape, shapes)
-        if len(pieces) < 2 and all(t.get("both", True) for t in tools):
+        if len(pieces) < 2:
+            # (keeping one side or both: a split that cuts nothing is a mistake, shown while the dialog is open)
             raise K.KernelError("The splitting surfaces don't cut through the part" +
                                 (" — untick Trim to face boundaries, or pick a bigger face" if trim else ""))
         for t, sh in zip(tools, shapes):
@@ -2797,8 +2919,10 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "curve_pattern": {"parts": [], "path": [], "count": 4, "spacing_mode": "fit", "spacing": 20.0,
                           "flip": False, "keep_orientation": False, "op": "new"},
         "point_pattern": {"parts": [], "locations": [], "reference": None, "op": "new"},
-        "mate_connector": {"on": None, "point": 0, "flip": False, "rotate": 0.0, "dx": 0.0, "dy": 0.0, "dz": 0.0},
-        "boolean": {"op": "union", "tools": [], "targets": [], "keep_tools": False},
+        "mate_connector": {"on": None, "point": 0, "flip": False, "rotate": 0.0, "dx": 0.0, "dy": 0.0, "dz": 0.0,
+                           "align_z": None, "align_x": None},
+        "boolean": {"op": "union", "tools": [], "targets": [], "keep_tools": False, "offset": False,
+                    "offset_all": True, "offset_faces": [], "offset_dist": 1.0, "offset_flip": False},
         "import": {"data": "", "filename": ""},
         "variable": {"name": "", "expr": "10"},
         "measure_value": dict(_MV.DEFAULTS, entities=[]),
@@ -2812,7 +2936,7 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
                  "counterbore_dia": 9.0, "counterbore_depth": 3.0, "countersink_dia": 10.0,
                  "countersink_angle": 90.0, "nut": "none", "nut_own": False, "nut_width": 7.0,
                  "nut_thickness": 3.2, "nut_clearance": 0.0, "nut_from": "end", "nut_offset": 0.0,
-                 "nut_depth_mode": "nut", "nut_depth": 5.0, "nut_angle": 0.0},
+                 "nut_depth_mode": "nut", "nut_depth": 5.0, "nut_angle": 0.0, "start_from_sketch": False},
         "sweep": {"creation": "solid", "regions": [], "faces": [], "curves": [], "thickness": 2.0,
                   "thickness2": 1.0, "thin_side": "mid", "path": [], "control": "none", "lock_std": "Z",
                   "support": [], "guide": [], "op": op},

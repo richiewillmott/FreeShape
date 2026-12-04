@@ -795,11 +795,29 @@ def sketch_regions(plane: Plane, curves) -> list:
                     break
             if touches:
                 continue
-        regions.append(f)
+        regions.append(_join_split_edges(f))
     glyphs = _text_glyph_faces(plane, curves)
     if glyphs:
         regions = [f for f in regions if not _is_letter_hole(f, glyphs)]
     return regions
+
+
+def _join_split_edges(face):
+    """A region with its boundary pieces of one curve joined where nothing else meets them — chiefly a circle's
+    own start point, which isn't a corner: without this an extruded round wall is two faces with an edge between
+    them that Onshape doesn't have (and that a later boolean, merging them, makes "disappear", #90)."""
+    try:
+        u = ShapeUpgrade_UnifySameDomain(face, True, False, False)
+        u.Build()
+        out = u.Shape()
+        fs = faces(out)
+        if len(fs) != 1 or len(edges(fs[0])) >= len(edges(face)):
+            return face
+        if abs(face_info(fs[0])["area"] - face_info(face)["area"]) > 1e-7 * max(face_info(face)["area"], 1.0):
+            return face
+        return fs[0]
+    except Exception:
+        return face
 
 
 def _place_text(plane: Plane, c):
@@ -1424,7 +1442,9 @@ def fillet(shape, edge_list, radius: float, radius2: float | None = None, propag
         if radius2 is not None:
             raise KernelError("A variable radius needs Tangent propagation — tick it, or use one radius")
         try:
-            out = _chamfer_by_cut(shape, edge_list, radius, "round")
+            out = _chamfer_by_cut(shape, edge_list, radius, "round", smooth_ends=True)
+        except KernelError:
+            raise
         except Exception:
             out = None
         if out is None:
@@ -1601,7 +1621,9 @@ def chamfer(shape, edge_list, dist: float, mode="equal", dist2: float | None = N
         # chain, so cut the bevel along the picked edges instead
         out = None
         try:
-            out = _chamfer_by_cut(shape, edge_list, dist, mode, dist2, angle, flip)
+            out = _chamfer_by_cut(shape, edge_list, dist, mode, dist2, angle, flip, smooth_ends=True)
+        except KernelError:
+            raise
         except Exception:
             out = None
         if out is None:
@@ -1667,7 +1689,36 @@ def _point_in(shape, pt):
     return BRepClass3d_SolidClassifier(shape, _pnt(pt), 1e-7).State() == TopAbs_IN
 
 
-def _chamfer_by_cut(shape, edge_list, dist, mode="equal", dist2=None, angle=None, flip=False):
+def _smooth_continuation(shape, edge_list, end, way):
+    """The edge (not one of edge_list) that carries straight on from `end` the way `way` goes (a tangent
+    continuation: the next piece of a smooth chain), and which way it bends off the line — a unit vector, or None
+    if it runs straight on. None if no edge carries on there."""
+    end = np.asarray(end, float)
+    for e in edges(shape):
+        if any(e.IsSame(x) for x in edge_list):
+            continue
+        pts = discretize_edge(e)
+        if len(pts) < 2:
+            continue
+        pts = np.asarray(pts, float)
+        if float(np.linalg.norm(pts[0] - end)) < 1e-6:
+            seq = pts
+        elif float(np.linalg.norm(pts[-1] - end)) < 1e-6:
+            seq = pts[::-1]
+        else:
+            continue
+        tan = seq[1] - seq[0]
+        if np.linalg.norm(tan) < 1e-12 or float(tan @ way) / np.linalg.norm(tan) < 1 - 1e-3:
+            continue                                     # meets it at an angle: a corner, not a continuation
+        mid = seq[len(seq) // 2] - end
+        dev = mid - way * float(mid @ way)
+        if float(np.linalg.norm(dev)) < 1e-6 * max(1.0, float(np.linalg.norm(mid))):
+            return e, None
+        return e, dev / np.linalg.norm(dev)
+    return None
+
+
+def _chamfer_by_cut(shape, edge_list, dist, mode="equal", dist2=None, angle=None, flip=False, smooth_ends=False):
     """A chamfer of straight, convex edges between two flat faces, made by cutting a prism along each edge
     (mode "round": a fillet of radius dist, the prism less a cylinder — for a fillet of just the picked edges).
     At an end where the edge runs into a rounded corner (faces that aren't flat), the cut carries on through the
@@ -1752,6 +1803,18 @@ def _chamfer_by_cut(shape, edge_list, dist, mode="equal", dist2=None, angle=None
             near = v_faces.get(tuple(np.round(end, 6)), [])
             rounded = any(planar_face_plane(f) is None for f in near)
             step = 0.01 * reach
+            cont = _smooth_continuation(shape, edge_list, end, t * sgn) if smooth_ends else None
+            if cont is not None:
+                # Tangent propagation off, and the edge carries on smoothly into one that wasn't picked: the round
+                # (or bevel) stops square at this end, as Onshape's does. Where that next edge bends back into
+                # the material, Onshape can't end it there either and fails — so does this.
+                bend = cont[1]
+                if mode == "round" and bend is not None and float(bend @ out) < -1e-3:
+                    raise KernelError("Without Tangent propagation this round can't stop where the edge carries on "
+                                      "smoothly round the bend — tick Tangent propagation, or pick the whole "
+                                      "smooth chain")
+                ends.append(end)
+                continue
             if rounded:
                 # carry on through the corner's material that touches this end, but no further
                 piece = common(shape, prism(end, end + t * sgn * big))
@@ -1984,6 +2047,58 @@ def move_face(shape, face, distance):
     if distance > 0:
         return clean(fuse(shape, extrude([face], n, distance)))
     return clean(cut(shape, extrude([face], -n, -distance)))
+
+
+def offset_solid(shape, distance, face_list=None):
+    """A solid grown (distance > 0) or shrunk by `distance` all round, its edges rounded as a true offset — or, with
+    face_list, just those faces moved out (or in) by it."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape
+    from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
+    from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
+    from OCP.TopAbs import TopAbs_SHELL
+    d = float(distance)
+    if abs(d) < 1e-12:
+        return shape
+    out = None
+    try:
+        if face_list:
+            mo = BRepOffset_MakeOffset()
+            mo.Initialize(shape, 0.0, 1e-5, BRepOffset_Skin, False, False, GeomAbs_Intersection, False)
+            for f in face_list:
+                mo.SetOffsetOnFace(f, d)
+            mo.MakeOffsetShape()
+            if mo.IsDone():
+                out = mo.Shape()
+        else:
+            mk = BRepOffsetAPI_MakeOffsetShape()
+            mk.PerformByJoin(shape, d, 1e-5, BRepOffset_Skin, False, False, GeomAbs_Arc)
+            if mk.IsDone():
+                out = mk.Shape()
+    except Exception:
+        out = None
+    if out is not None:
+        sols = solids(out)
+        if not sols:
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+            from OCP.TopoDS import TopoDS
+            try:
+                shells = []
+                ex = TopExp_Explorer(out, TopAbs_SHELL)
+                while ex.More():
+                    shells.append(TopoDS.Shell_s(ex.Current()))
+                    ex.Next()
+                sols = [BRepBuilderAPI_MakeSolid(sh).Solid() for sh in shells]
+            except Exception:
+                sols = []
+        out = compound(sols) if len(sols) > 1 else (sols[0] if sols else None)
+    if face_list and out is None:
+        # flat faces only: push each one out (or in) along its normal
+        out = shape
+        for f in face_list:
+            out = move_face(out, f, d)
+    if out is None or not is_valid(out) or volume(out) <= 1e-9:
+        raise KernelError("Couldn't offset the tools by this much — try a smaller offset")
+    return out
 
 
 def offset_surface(face, distance):

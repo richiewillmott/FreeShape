@@ -244,6 +244,7 @@ class Viewport(QOpenGLWidget):
         self.zoom_speed = 1.0                # View > Zoom speed
         self._nav = None                     # what the current drag does: orbit / pan / zoom / None
         self._thumb = False            # drawing a clean picture for the home page
+        self.hide_origin = False       # the origin's eye in the feature list is shut (#92)
         self._orbiting = False
         self.last_click = None
         self._press = None
@@ -1412,23 +1413,25 @@ class Viewport(QOpenGLWidget):
                 GL.glEnd()
             GL.glEnable(GL.GL_DEPTH_TEST)
 
-        # ---- origin triad
+        # ---- origin triad (unless hidden with its eye in the feature list, #92)
         if self._thumb:
             return
         GL.glDisable(GL.GL_DEPTH_TEST)
-        L = self.cam.scale * 28
-        GL.glLineWidth(2)
-        for d, col in (((1, 0, 0), (0.85, 0.2, 0.2)), ((0, 1, 0), (0.2, 0.65, 0.25)), ((0, 0, 1), (0.2, 0.4, 0.9))):
-            GL.glColor3f(*col)
-            GL.glBegin(GL.GL_LINES)
+        if not self.hide_origin:
+            L = self.cam.scale * 28
+            GL.glLineWidth(2)
+            for d, col in (((1, 0, 0), (0.85, 0.2, 0.2)), ((0, 1, 0), (0.2, 0.65, 0.25)),
+                           ((0, 0, 1), (0.2, 0.4, 0.9))):
+                GL.glColor3f(*col)
+                GL.glBegin(GL.GL_LINES)
+                GL.glVertex3f(0, 0, 0)
+                GL.glVertex3f(*(np.array(d) * L))
+                GL.glEnd()
+            GL.glPointSize(5)
+            GL.glColor3f(0.25, 0.27, 0.3)
+            GL.glBegin(GL.GL_POINTS)
             GL.glVertex3f(0, 0, 0)
-            GL.glVertex3f(*(np.array(d) * L))
             GL.glEnd()
-        GL.glPointSize(5)
-        GL.glColor3f(0.25, 0.27, 0.3)
-        GL.glBegin(GL.GL_POINTS)
-        GL.glVertex3f(0, 0, 0)
-        GL.glEnd()
 
         # ---- active sketch
         if self.sketcher:

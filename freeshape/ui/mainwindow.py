@@ -1388,6 +1388,7 @@ class MainWindow(QMainWindow):
 
     def _planes_for(self, state):
         half = self.viewport.plane_half()
+        self.viewport.hide_origin = "Origin" in self.doc.hidden_features
         planes = []
         for name in STD_PLANES:
             if name not in self.doc.hidden_features:

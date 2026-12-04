@@ -68,6 +68,29 @@ def region_touching(sr, eid):
 def pick_to_item(vp, pick: Pick, want: set):
     """Convert a viewport pick into a (kind, ref) item for a selection field."""
     k = pick.kind
+    if "direction" in want:
+        # a direction (#91): anything an axis can be, and also a flat face or a plane (square to it, as Onshape)
+        if k == "plane":
+            got = pick_to_item(vp, pick, {"plane"})
+            return ("axis", {"kind": "plane_normal", "plane": got[1]}) if got else None
+        if k == "face":
+            pid, fi = pick.key
+            shape = vp.part_shapes.get(pid)
+            if shape is None:
+                return None
+            face = K.faces(shape)[fi]
+            if K.face_axis(face) is None and K.planar_face_plane(face) is not None:
+                return ("axis", {"kind": "face_normal", "face": F.make_ref(pid, face, "face", shape)})
+        want = (set(want) - {"direction"}) | {"axis"}
+    if k == "sketch_line" and "sketch_edge" in want:
+        # a sketch curve standing for an edge (a plane through a sketch line and a point, #89)
+        fid, eid = pick.key
+        for sfid, sr, _ in vp.sketches:
+            if sfid == fid and eid in sr.sketch.entities:
+                line = sr.sketch.entities[eid].get("type") == "line"
+                return ("edge", {"kind": "sketch_curve", "sketch": fid, "entity": eid,
+                                 "type": int(K.GeomAbs_Line) if line else -1})
+        return None
     if k == "sketch_line" and "sketch_line" in want:
         # one sketch curve on its own (Measure value) — before 'a sketch line picks the region it bounds'
         fid, eid = pick.key
@@ -174,7 +197,7 @@ def item_label(doc, item):
     if kind == "face":
         return "Face"
     if kind == "edge":
-        return "Edge"
+        return "Sketch curve" if isinstance(ref, dict) and ref.get("kind") == "sketch_curve" else "Edge"
     if kind == "vertex":
         return "Sketch point" if ref.get("kind") == "sketch_point" else "Vertex"
     if kind == "sketch_line":
@@ -207,6 +230,10 @@ def item_label(doc, item):
             return "Sketch line"
         if ref["kind"] == "face":
             return "Axis of round face"
+        if ref["kind"] == "face_normal":
+            return "Normal of flat face"
+        if ref["kind"] == "plane_normal":
+            return "Normal of " + item_label(doc, ("plane", ref.get("plane") or {}))
         return "Edge"
     return kind
 
@@ -834,8 +861,8 @@ SCHEMAS = {
         _num("offset", "Stop short by",
              visible=lambda p: p.get("end") in F.UP_TO),
         _flip("flip", "Opposite direction", inline="end", visible=lambda p: p.get("end") != "symmetric"),
-        _check("own_direction", "Direction (along an edge or axis)"),
-        _sel("dir_sel", "Direction (edge, sketch line or round face)", {"axis"}, multi=False,
+        _check("own_direction", "Direction (an edge, axis, face or plane)"),
+        _sel("dir_sel", "Direction (edge, sketch line, face or plane)", {"direction"}, multi=False,
              visible=lambda p: p.get("own_direction")),
         _check("start_offset", "Starting offset"),
         _num("start_dist", "Start offset", minimum=0, visible=lambda p: p.get("start_offset")),
@@ -929,7 +956,7 @@ SCHEMAS = {
     ],
     "plane": [
         _choice("type", "Plane type", F.PLANE_TYPES),
-        _sel("refs_sel", "Planes, faces, edges and vertices", {"plane", "face", "edge", "vertex"}),
+        _sel("refs_sel", "Planes, faces, edges and vertices", {"plane", "face", "edge", "vertex", "sketch_edge"}),
         {"t": "info", "key": "_info", "text": lambda p: _plane_info(p)},
         _num("offset", "Offset distance", visible=lambda p: F.plane_type(p) == "offset"),
         _num("angle", "Angle", unit="deg", visible=lambda p: F.plane_type(p) == "line_angle"),
@@ -947,13 +974,13 @@ SCHEMAS = {
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
-        _sel("dir_sel", "Direction (edge, sketch line or round face)", {"axis"}, multi=False),
+        _sel("dir_sel", "Direction (edge, sketch line, face or plane)", {"direction"}, multi=False),
         _choice("dir_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")]),
         _num("spacing", "Distance"),
         _num("count", "Instance count", unit=""),
         _flip("flip", "Opposite direction", inline="spacing"),
         _check("second", "Second direction"),
-        _sel("dir2_sel", "Second direction (edge, sketch line or round face)", {"axis"}, multi=False,
+        _sel("dir2_sel", "Second direction (edge, sketch line, face or plane)", {"direction"}, multi=False,
              visible=lambda p: p.get("second")),
         _choice("dir2_std", "…or world axis", [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")],
                 visible=lambda p: p.get("second")),
@@ -996,7 +1023,16 @@ SCHEMAS = {
         {"t": "ops", "key": "op", "options": [("union", "Union"), ("subtract", "Subtract"), ("intersect", "Intersect")]},
         _sel("tools", "Tools", {"part"}),
         _sel("targets", "Targets", {"part"}, visible=lambda p: p.get("op") != "union"),
-        _check("keep_tools", "Keep tools", visible=lambda p: p.get("op") != "union"),
+        _check("keep_tools", "Keep tools"),
+        # Onshape's Offset (#84): grow (or shrink) the tools before they cut — a clearance round what's subtracted
+        _check("offset", "Offset the tools", visible=lambda p: p.get("op") != "union"),
+        _check("offset_all", "Offset all their faces", visible=lambda p: p.get("op") != "union" and p.get("offset")),
+        _sel("offset_faces", "Tool faces to offset", {"face"},
+             visible=lambda p: p.get("op") != "union" and p.get("offset") and not p.get("offset_all")),
+        _num("offset_dist", "Offset distance", minimum=0,
+             visible=lambda p: p.get("op") != "union" and p.get("offset")),
+        _flip("offset_flip", "Opposite direction (shrink the tools)", inline="offset_dist",
+              visible=lambda p: p.get("op") != "union" and p.get("offset")),
     ],
     "sweep": [
         *_creation_fields("sweep"),
@@ -1037,11 +1073,11 @@ SCHEMAS = {
         _segments("type", F.SPLIT_TYPES, "part"),
         _sel("parts", "Parts or surfaces to split", {"part"}, visible=lambda p: p.get("type", "part") == "part"),
         _sel("faces", "Faces to split", {"face"}, visible=lambda p: p.get("type") == "face"),
-        _sel("tools", "Split with — planes, faces (flat or curved) or sketch curves", {"plane", "face", "path"}),
+        _sel("tools", "Split with: planes, faces or sketch curves", {"plane", "face", "path"}),
         {"t": "split_tools", "key": "_split_tools", "visible": lambda p: p.get("type", "part") == "part"},
-        _check("trim", "Trim to face boundaries (a face cuts only as far as it goes)",
+        _check("trim", "Trim to face boundaries",
                visible=lambda p: any(t["kind"] == "face" for t in F.split_tools(p))),
-        _check("keep_tools", "Keep tools (else a surface used to cut goes)",
+        _check("keep_tools", "Keep tools",
                visible=lambda p: p.get("type", "part") == "part" and any(t["kind"] == "face"
                                                                         for t in F.split_tools(p))),
         {"t": "info", "key": "_info", "text": lambda p: "" if F.split_tools(p) else (
@@ -1089,6 +1125,10 @@ SCHEMAS = {
         _num("dx", "Move along X"),
         _num("dy", "Move along Y"),
         _num("dz", "Move along Z"),
+        # Onshape's realign (#87): the main (Z) and secondary (X) axes along an edge, axis, face or plane
+        _sel("align_z_sel", "Align Z (main axis) with — edge, axis, face or plane", {"direction"}, multi=False),
+        _sel("align_x_sel", "Align X (secondary axis) with — edge, axis, face or plane", {"direction"},
+             multi=False),
     ],
     "thread": [
         _sel("faces", "Round faces to thread (holes or shafts)", {"face"}),
@@ -1260,6 +1300,7 @@ SCHEMAS = {
         _sel("upto_vertex", "Vertex to go up to", {"vertex"}, multi=False,
              visible=lambda p: p.get("end") == "up_to_vertex"),
         _num("offset", "Stop short by", visible=lambda p: p.get("end") in ("up_to_face", "up_to_vertex")),
+        _check("start_from_sketch", "Start from the sketch plane"),
         _check("tip", "Drill point (118°)", visible=lambda p: p.get("end") != "through"),
         _choice("nut", "Nut pocket", F.NUT_TYPES),
         _check("nut_own", "Own nut size", visible=lambda p: _nut(p) and p.get("standard") in ("clearance", "tapped")),
@@ -1341,6 +1382,8 @@ def params_to_fields(ftype, p):
     if ftype == "mate_connector":
         on = p.get("on") or {}
         f["on_sel"] = [(on["kind"], on["ref"])] if on.get("kind") else []
+        f["align_z_sel"] = [("axis", p["align_z"])] if p.get("align_z") else []
+        f["align_x_sel"] = [("axis", p["align_x"])] if p.get("align_x") else []
     if ftype == "revolve":
         ax = p.get("axis") or {}
         f["axis_sel"] = [("axis", ax)] if ax and ax.get("kind") not in ("std", "mate_connector") else []
@@ -1371,6 +1414,7 @@ def params_to_fields(ftype, p):
     if ftype == "boolean":
         f["tools"] = [("part", i) for i in p.get("tools", [])]
         f["targets"] = [("part", i) for i in p.get("targets", [])]
+        f["offset_faces"] = [("face", r) for r in p.get("offset_faces", [])]
     return f
 
 
@@ -1437,7 +1481,7 @@ def fields_to_params(ftype, fields, p):
         old = list(F.split_tools(p))
         tools = []
         for k, r in fields.get("tools", []):
-            prev = next((t for t in old if t["kind"] == k and _same(t["ref"], r)), None)
+            prev = next((t for t in old if t["kind"] == k and _same((k, t["ref"]), (k, r))), None)
             if prev is not None:
                 old.remove(prev)
             tools.append({"kind": k, "ref": r, "both": prev.get("both", True) if prev else True,
@@ -1462,6 +1506,9 @@ def fields_to_params(ftype, fields, p):
         if new_on != p.get("on"):
             p["point"] = 0                           # a new face: start at its first point
         p["on"] = new_on
+        for key, fk in (("align_z", "align_z_sel"), ("align_x", "align_x_sel")):
+            s_ = [r for k, r in fields.get(fk, []) if k == "axis"]
+            p[key] = s_[0] if s_ else None
     if ftype == "revolve":
         sel = fields.get("axis_sel", [])
         if sel:
@@ -1510,6 +1557,7 @@ def fields_to_params(ftype, fields, p):
     if ftype == "boolean":
         p["tools"] = [r for k, r in fields.get("tools", [])]
         p["targets"] = [r for k, r in fields.get("targets", [])]
+        p["offset_faces"] = [r for k, r in fields.get("offset_faces", []) if k == "face"]
 
 
 # ---------------------------------------------------------------------- the dialog
@@ -2099,10 +2147,12 @@ class FeatureDialog(_ResizableFrame):
             kinds.add("face")
         if "edge" in want:
             kinds |= {"edge", "face"}
-        if "axis" in want or "path" in want:
+        if "axis" in want or "path" in want or "direction" in want:
             kinds |= {"edge", "sketch_line"}
-        if "axis" in want:
-            kinds.add("face")                            # (a round face: its axis)
+        if "axis" in want or "direction" in want:
+            kinds.add("face")                            # (a round face: its axis; a flat one: its normal)
+        if "direction" in want:
+            kinds.add("plane")
         if "plane" in want:
             kinds.add("plane")
         if "part" in want:
@@ -2113,7 +2163,7 @@ class FeatureDialog(_ResizableFrame):
             kinds.add("sketch_point")
             if self.ftype == "hole":
                 kinds |= {"region", "sketch_line"}       # a click on a sketch's area or curve: the whole sketch
-        if "sketch_line" in want:
+        if "sketch_line" in want or "sketch_edge" in want:
             kinds.add("sketch_line")
         if "outline" in want:
             kinds |= {"region", "face"}
@@ -2460,6 +2510,8 @@ class FeatureDialog(_ResizableFrame):
                 on = {"kind": item[0], "ref": item[1]}
         if on == self.feature["params"].get("on"):
             on = None                                    # (its places already show)
+        if self.active_field is not None and self.active_field.key != "on_sel":
+            on = None                                    # (picking what to align an axis with: no places)
         old = self._mc_hover[0] if self._mc_hover else None
         if on == old:
             return
@@ -2505,6 +2557,14 @@ class FeatureDialog(_ResizableFrame):
         self.schedule_preview()
 
     def eventFilter(self, obj, ev):
+        if self.ftype == "mate_connector" and ev.type() == QEvent.MouseMove and self._mc_hover \
+                and obj is self.main.viewport:
+            # the place nearest the mouse is the one a click takes: show it as a mate connector (#87)
+            pos = ev.position()
+            k = self._mc_nearest(self._mc_hover[1], (pos.x(), pos.y()))
+            if k != self.__dict__.get("_mc_hover_k"):
+                self._mc_hover_k = k
+                self._show_overlays()
         # Onshape moves a mate connector between the points of a face with Shift: a tap of Shift (not while
         # typing in a box) steps to the next one
         if self.ftype == "mate_connector" and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Shift \
@@ -2564,7 +2624,9 @@ class FeatureDialog(_ResizableFrame):
         if parts:
             tools = self._tool_shapes()
             if tools is None:
-                return                                   # nothing to extrude yet (or it fails): leave as is
+                if any(f.items for k, f in self.fields.items() if k != "scope_sel" and self._field_shown(f)):
+                    return                               # it fails as it is: leave the choice as it was
+                tools = []          # everything taken out again (#88): nothing to merge with — back to New, no scope
             touching = [pid for pid, pt in parts.items() if any(K.touches_or_intersects(pt.shape, t) for t in tools)]
         op = "add" if touching else "new"
         self._auto_key = key
@@ -2745,12 +2807,25 @@ class FeatureDialog(_ResizableFrame):
                     pts += [o - d_, o + d_, o]
                 out.append((("_mc_point", k), ("poly", np.array(pts))))
             if self._mc_hover:
+                near = self.__dict__.get("_mc_hover_k")
                 for k, c in enumerate(self._mc_hover[1]):          # the places on the face under the mouse
                     s = half * (0.035 if self._mc_lock else 0.025)
                     o = np.asarray(c["o"], float)
                     pts = []
-                    for d_ in (np.array([s, 0, 0]), np.array([0, s, 0]), np.array([0, 0, s])):
-                        pts += [o - d_, o + d_, o]
+                    if k == near:
+                        # the one a click would take (#87): drawn as the mate connector it would be — its axes,
+                        # Z the longest
+                        L = half * 0.12
+                        for d_, f_ in ((c.get("x"), 0.6), (np.cross(c["z"], c["x"]) if c.get("x") is not None
+                                                           else None, 0.6), (c.get("z"), 1.0)):
+                            if d_ is None:
+                                continue
+                            d_ = np.asarray(d_, float) / max(np.linalg.norm(d_), 1e-12)
+                            pts += [o, o + d_ * L * f_, o]
+                        pts += [o - np.array([s, 0, 0]), o + np.array([s, 0, 0]), o]
+                    else:
+                        for d_ in (np.array([s, 0, 0]), np.array([0, s, 0]), np.array([0, 0, s])):
+                            pts += [o - d_, o + d_, o]
                     out.append((("_mc_hover", k), ("poly", np.array(pts))))
         params = self.feature["params"]
         hidden = {spec.get("key") for spec, _w in self.rows + getattr(self, "_inline", [])
@@ -2851,11 +2926,12 @@ class FeatureDialog(_ResizableFrame):
                     return []
                 n0 = np.asarray(F._profile_normal(self.base_state, p, profs), float)
                 n = F.extrude_way(self.base_state, p, n0)        # (a Direction picked: along that)
+                shift = F.extrude_start_shift(p, n)
                 if p.get("op") in ("remove", "intersect") and not p.get("regions"):
                     n = -n                   # cuts from a face go into the part
                 infos = [K.face_info(f) for f in profs]
                 area = sum(i["area"] for i in infos) or 1.0
-                origin = sum(np.array(i["c"]) * i["area"] for i in infos) / area + F.extrude_start_shift(p, n0)
+                origin = sum(np.array(i["c"]) * i["area"] for i in infos) / area + shift
                 symmetric = p.get("end") == "symmetric"
                 depth = float(p.get("depth", 10))
                 value = depth / 2 if symmetric else (-depth if p.get("flip") else depth)
@@ -3189,6 +3265,8 @@ class SketchDialog(_ResizableFrame):
         lay.addLayout(head)
         self.plane_field = SelectionField("plane", "Sketch plane", {"plane"}, multi=False)
         self.plane_field.activated.connect(self._activate)
+        # its plane taken out (the ×): the box waits for another one straight away (#88)
+        self.plane_field.changed.connect(lambda: None if self.plane_field.items else self._activate(self.plane_field))
         lay.addWidget(self.plane_field)
         self.show_cons = QCheckBox("Show constraints")
         self.show_cons.setChecked(True)
@@ -3211,9 +3289,18 @@ class SketchDialog(_ResizableFrame):
     def _activate(self, f):
         f.set_active(True)
         f.refresh(self.main.doc)
-        self.main.viewport.select_filter = {"plane", "face"}
-        self.main.viewport.sketcher = None
-        self.main.sketch_waiting_for_plane = True
+        main = self.main
+        main.viewport.select_filter = {"plane", "face"}
+        main.viewport.sketcher = None
+        main.sketch_waiting_for_plane = True
+        if getattr(main, "sketcher", None) is not None:
+            # already sketching (its plane was taken out, #88): what's drawn is kept, and the next plane or flat
+            # face clicked — in the view or the feature list — is the one it goes on
+            main.sketcher = None
+            main.viewport.pick_handler = self.handle_pick
+            main.viewport.status_text = "Select a plane or planar face to sketch on"
+            self.set_status("Select a plane or a planar face in the graphics area.")
+            main.viewport.update()
 
     def handle_pick(self, pick):
         item = pick_to_item(self.main.viewport, pick, {"plane"})
