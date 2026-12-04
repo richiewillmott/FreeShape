@@ -44,6 +44,12 @@ COUNTERBORE = {"M2": (4.4, 2.2), "M2.5": (5.5, 2.7), "M3": (6.5, 3.3), "M4": (8.
                "M6": (11.0, 6.4), "M8": (15.0, 8.6), "M10": (18.0, 10.8), "M12": (20.0, 13.0)}  # socket head
 COUNTERSINK = {"M2": 4.4, "M2.5": 5.5, "M3": 6.3, "M4": 9.4, "M5": 10.4, "M6": 12.6, "M8": 17.3, "M10": 20.0,
                "M12": 24.0}  # 90° flat head
+# nuts: (width across flats, thickness) — hex ISO 4032, square DIN 562
+HEX_NUT = {"M2": (4.0, 1.6), "M2.5": (5.0, 2.0), "M3": (5.5, 2.4), "M4": (7.0, 3.2), "M5": (8.0, 4.7),
+           "M6": (10.0, 5.2), "M8": (13.0, 6.8), "M10": (16.0, 8.4), "M12": (18.0, 10.8)}
+SQUARE_NUT = {"M2": (4.0, 1.2), "M2.5": (5.0, 1.6), "M3": (5.5, 1.8), "M4": (7.0, 2.2), "M5": (8.0, 2.7),
+              "M6": (10.0, 3.2), "M8": (13.0, 4.0), "M10": (17.0, 5.0), "M12": (19.0, 6.0)}
+NUT_TYPES = [("none", "None"), ("hex", "Hex nut"), ("square", "Square nut")]
 
 
 def hole_centres(sketch):
@@ -61,8 +67,15 @@ def hole_centres(sketch):
 
 
 def hole_dims(p):
-    """(drill diameter, counterbore (dia, depth) or None, countersink dia or None, label)."""
+    """(drill diameter, counterbore (dia, depth) or None, countersink dia or None, label). An ISO hole with "Own
+    counterbore / countersink sizes" ticked takes those sizes from the boxes, like a custom one."""
     std = p.get("standard", "custom")
+    if std in ("clearance", "tapped") and p.get("own_dims") and p.get("size", "M4") in TAP_DRILL:
+        d, _cb, _cs, label = hole_dims(dict(p, own_dims=False))
+        style = p.get("style", "simple")
+        cb = (float(p.get("counterbore_dia", 9)), float(p.get("counterbore_depth", 3))) if style == "counterbore" else None
+        cs = float(p.get("countersink_dia", 10)) if style == "countersink" else None
+        return d, cb, cs, label
     if std == "sketch":
         style = p.get("style", "simple")
         cb = (float(p.get("counterbore_dia", 9)), float(p.get("counterbore_depth", 3))) if style == "counterbore" else None
@@ -878,6 +891,30 @@ def _profile_normal(state, p, profs):
     return pl.normal
 
 
+def extrude_way(state, p, n):
+    """The way an Extrude goes before any flip: the profile's normal, or (Onshape's Direction, #77) along the
+    edge / sketch line / axis picked, turned to the profile's side."""
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    ref = p.get("direction") if p.get("own_direction") else None
+    if not ref:
+        return n
+    _a, dv = resolve_axis(state, ref)
+    dv = np.asarray(dv, float)
+    dv = dv / np.linalg.norm(dv)
+    if abs(float(dv @ n)) < 1e-6:
+        raise K.KernelError("That direction lies in the sketch plane — pick an edge or axis that leaves it")
+    return dv if float(dv @ n) > 0 else -dv
+
+
+def extrude_start_shift(p, n):
+    """How far the profiles move before extruding: Onshape's Starting offset (#77), along the profile's normal."""
+    if not p.get("start_offset"):
+        return np.zeros(3)
+    dist = float(p.get("start_dist", 0.0) or 0.0)
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    return n * (-dist if p.get("start_flip") else dist)
+
+
 def run_extrude(state, f):
     from . import body_options as BO
     p = f["params"]
@@ -885,6 +922,12 @@ def run_extrude(state, f):
     if not profs:
         raise K.KernelError("Select sketch regions or a planar face")
     n = BO.profile_normal(state, p, profs)
+    shift = extrude_start_shift(p, n)
+    if np.linalg.norm(shift) > 1e-12:
+        profs = [K.translate(fc, shift) for fc in profs]
+
+    def origin():
+        return _profile_origin(state, p, profs) + (shift if p.get("regions") else 0.0)
     surface = BO.creation(p) == "surface"
     op = p.get("op", "add") if not surface else "new"
     flip = p.get("flip", False)
@@ -898,6 +941,9 @@ def run_extrude(state, f):
     # (files from before per-end options only had a Blind second end, and only after a Blind first end)
     second = bool(p.get("second")) and end not in ("symmetric", "through") and (end == "blind" or "end2" in p)
     end2 = p.get("end2", "blind") if second else None
+    # the second end's own Opposite direction: it goes out the same way as the first end, and the extrusion is
+    # what lies between the two ends (like a starting offset)
+    same_side = second and bool(p.get("flip2")) and end2 not in ("symmetric", "through")
     draft_on = bool(p.get("draft")) and not surface
     a1 = float(p.get("draft_angle", 0)) if draft_on and end not in UP_TO else 0.0
     a2 = float(p.get("draft_angle2", 0)) if draft_on and p.get("draft2") and end2 not in UP_TO else 0.0
@@ -919,7 +965,7 @@ def run_extrude(state, f):
         else:
             body = K.extrude(profs, direction, through_len() if end_type == "through" else length)
         if angle:
-            body = BO.taper(body, _profile_origin(state, p, profs), n, direction, angle)
+            body = BO.taper(body, origin(), n, direction, angle)
         return body
 
     mirror_end = second and end2 == "symmetric"
@@ -927,7 +973,7 @@ def run_extrude(state, f):
     def mirror_plane():
         nn = np.asarray(n, float) / np.linalg.norm(n)
         x = np.cross(nn, [0, 0, 1] if abs(nn[2]) < 0.9 else [1, 0, 0])
-        return K.Plane(_profile_origin(state, p, profs), x / np.linalg.norm(x), nn)
+        return K.Plane(origin(), x / np.linalg.norm(x), nn)
 
     def make(direction):
         if mirror_end:
@@ -945,6 +991,18 @@ def run_extrude(state, f):
             side2 = (end2, float(p.get("depth2", 0)), p.get("up_to2"), p.get("offset2", 0.0), a2)
         else:
             side2 = None
+        if same_side:
+            # both start at the sketch and go the same way, so the one that goes further holds the other
+            solid = all(f.ShapeType() == 4 for f in profs)
+            size = (lambda b: K.volume(b)) if solid else (lambda b: K.mass_props(b)["area"])
+            near, far = sorted((one_side(direction, *side1), one_side(direction, *side2)), key=size)
+            if size(far) - size(near) <= 1e-9 * max(size(far), 1.0):
+                raise K.KernelError("Both ends are in the same place — the second end has to stop short of the "
+                                    "first (or turn its arrow round)")
+            body = K.cut(far, near)
+            if body is None or (all(f.ShapeType() == 4 for f in profs) and K.volume(body) <= 1e-9):
+                raise K.KernelError("Nothing is left between the two ends")
+            return body
         plain = not (a1 or a2) and end not in UP_TO and (side2 is None or side2[0] in ("blind", "through"))
         if plain:
             # one prism from end to end (as files made before per-end options always did)
@@ -973,16 +1031,17 @@ def run_extrude(state, f):
     def crossing_start(direction):
         """Where the extrusion starts (along `direction`, from the sketch) when the second end is up to a vertex
         that lies on the first end's side; None when it doesn't (the usual case)."""
-        if not (second and end2 == "up_to_vertex" and (p.get("up_to2") or {}).get("kind") == "vertex"):
+        if same_side or not (second and end2 == "up_to_vertex" and (p.get("up_to2") or {}).get("kind") == "vertex"):
             return None
         q = resolve_point(state, p["up_to2"]["ref"])
         dn = np.asarray(direction, float) / np.linalg.norm(direction)
-        reach = float((q - _profile_origin(state, p, profs)) @ dn)      # how far along the first end's way
+        reach = float((q - origin()) @ dn)      # how far along the first end's way
         if reach <= 1e-9:
             return None
         return reach - float(p.get("offset2", 0.0) or 0.0)    # stopping short: back towards the sketch
 
-    d = -n if flip else n
+    way = extrude_way(state, p, n)
+    d = -way if flip else way
     body = make(d)
     if cutting and end == "blind" and not second and state.parts:
         # like Onshape, a cut that misses everything is tried in the other direction
@@ -1071,8 +1130,18 @@ def _sweep_up_to(state, p, face, kind, how):
             raise K.KernelError("There are no parts for it to reach")
         tool = K.compound([pt.shape for pt in state.parts.values()])
     if sheet:
-        return K.keep_sheet_from(sweep_long(), tool, face)
-    return K.keep_piece_from(sweep_long(), tool, seed)
+        body = K.keep_sheet_from(sweep_long(), tool, face)
+    else:
+        body = K.keep_piece_from(sweep_long(), tool, seed)
+    if kind == "extrude" and end in ("up_to_part", "up_to_next") and abs(offset) > 1e-12:
+        # stop short by: the extrusion less its last `offset` along the way it goes (#77)
+        if offset < 0:
+            raise K.KernelError("Up to part / next can only stop short (a positive offset)")
+        short = K.common(body, K.translate(body, -d * offset))
+        if short is None or (not sheet and K.volume(short) <= 1e-9):
+            raise K.KernelError("Stopping that short leaves nothing — use a smaller offset")
+        body = short
+    return body
 
 
 def up_to_side(state, ftype, p, which=1) -> int:
@@ -1113,12 +1182,12 @@ def up_to_side(state, ftype, p, which=1) -> int:
             if ang < 1e-6 or abs(ang - 180) < 1e-6:
                 return 0
             return 1 if ang < 180 else -1
-        n = np.asarray(BO.profile_normal(state, p, profs), float)
-        n = n / np.linalg.norm(n)
+        n0 = np.asarray(BO.profile_normal(state, p, profs), float)
+        n = extrude_way(state, p, n0)
         cutting = p.get("op", "add") in ("remove", "intersect")
         if cutting and not p.get("regions"):
             n = -n                                         # (as run_extrude: cuts from a face go into the part)
-        o = _profile_origin(state, p, profs)
+        o = _profile_origin(state, p, profs) + extrude_start_shift(p, n0)
         if end == "up_to_face" and target.get("kind") == "plane":
             pl = resolve_plane(state, target["ref"])
             pn = np.asarray(pl.normal, float)
@@ -1212,9 +1281,16 @@ def run_fillet(state, f):
         part = state.parts[pid]
         r = float(p.get("radius", 1))
         r2 = float(p.get("radius2", 1)) if p.get("variable") else None
+        propagate = p.get("tangent", True) is not False
+        if not propagate:
+            state.parts[pid] = Part(pid, part.name, K.fillet(part.shape, es, r, r2, propagate=False), part.color)
+            state.blends.pop(pid, None)
+            continue
         try:
             out = K.fillet(part.shape, es, r, r2)
             state.blends[pid] = {"base": part.shape, "specs": [(e, r, r2) for e in es], "result": out}
+        except K.BlendStuck:
+            raise
         except K.KernelError as err:
             out = _fillet_into_corner(state, pid, es, r, r2)
             if out is None:
@@ -1722,14 +1798,72 @@ def run_import(state, f):
         os.unlink(path)
 
 
+def hole_places(state, p):
+    """Where the holes go: [(world centre, sketch plane normal, circle diameter or None, flipped?)] — every point
+    and circle centre of the chosen sketch, then the sketch points picked one by one (from any sketches)."""
+    out = []
+    flips = [np.asarray(resolve_point(state, r), float) for r in p.get("flip_points") or [] if _ok_point(state, r)]
+
+    def flipped(c):
+        return any(float(np.linalg.norm(c - q)) < 1e-6 for q in flips)
+
+    def add(c, n, size):
+        c = np.asarray(c, float)
+        if any(float(np.linalg.norm(c - q[0])) < 1e-6 for q in out):
+            return                                  # the same place twice (a point picked from the chosen sketch)
+        out.append((c, np.asarray(n, float), size, flipped(c)))
+    sk = state.sketches.get(p.get("sketch")) if p.get("sketch") else None
+    if p.get("sketch") and sk is None:
+        raise K.KernelError("The sketch with the hole centres is gone — pick another, or pick points")
+    if sk is not None:
+        centres, sizes = hole_centres(sk.sketch)
+        for (u, v), size in zip(centres, sizes):
+            add(sk.plane.to_world(u, v), sk.plane.normal, size)
+    for ref in p.get("points") or []:
+        if ref.get("kind") != "sketch_point":
+            raise K.KernelError("Holes go at sketch points — pick points or circle centres in a sketch")
+        sr = state.sketches.get(ref.get("sketch"))
+        if sr is None or ref.get("point") not in sr.sketch.points:
+            raise K.KernelError("A picked hole point is gone (its sketch changed) — pick it again")
+        size = next((2 * float(e["r"]) for e in sr.sketch.entities.values()
+                     if e["type"] == "circle" and e.get("c") == ref["point"] and not e.get("construction")), None)
+        add(sr.plane.to_world(*sr.sketch.points[ref["point"]]), sr.plane.normal, size)
+    return out
+
+
+def _ok_point(state, ref):
+    try:
+        resolve_point(state, ref)
+        return True
+    except K.KernelError:
+        return False
+
+
+def nut_dims(p):
+    """(nut kind, width across flats, thickness), with the print clearance added; None for no nut pocket."""
+    kind = p.get("nut", "none")
+    if kind not in ("hex", "square"):
+        return None
+    table = HEX_NUT if kind == "hex" else SQUARE_NUT
+    size = p.get("size", "M4")
+    if p.get("standard") in ("clearance", "tapped") and size in table and not p.get("nut_own"):
+        w, t = table[size]
+    else:
+        w, t = float(p.get("nut_width", 7.0)), float(p.get("nut_thickness", 3.2))
+    c = float(p.get("nut_clearance", 0.0) or 0.0)
+    if w <= 0 or t <= 0:
+        raise K.KernelError("The nut's width and thickness must be positive")
+    return kind, w + 2 * c, t + c
+
+
 def run_hole(state, f):
-    """Holes at sketch points: simple, counterbored or countersunk; custom size or ISO metric."""
+    """Holes at sketch points: simple, counterbored or countersunk; custom size or ISO metric; a hex or square nut
+    pocket along each one if asked for."""
     p = f["params"]
-    sk = state.sketches.get(p.get("sketch"))
-    if sk is None:
-        raise K.KernelError("Select a sketch with points or circles for the hole centres (click it, or pick it above)")
-    centres, sizes = hole_centres(sk.sketch)
-    if not centres:
+    places = hole_places(state, p)
+    if not p.get("sketch") and not p.get("points"):
+        raise K.KernelError("Pick sketch points (or circle centres) for the holes — or a whole sketch above")
+    if not places:
         raise K.KernelError("Add sketch points or circles to place holes")
     if not state.parts:
         raise K.KernelError("There's no part to put holes in")
@@ -1738,8 +1872,7 @@ def run_hole(state, f):
         raise K.KernelError("Hole diameter must be positive")
     end = p.get("end", "through")
     through = end == "through"
-    depth = float(p.get("depth", 10))
-    n = np.asarray(sk.plane.normal, float)
+    depth0 = float(p.get("depth", 10))
     lo, hi = np.full(3, 1e18), np.full(3, -1e18)
     for part in state.parts.values():
         a_, b_ = K.bbox(part.shape)
@@ -1748,53 +1881,106 @@ def run_hole(state, f):
     shapes = [pt.shape for pt in state.parts.values()]
     back = max(dia * 0.02, 1e-3)      # start a hair above the surface for clean cuts
 
-    def material_on(direction):
-        probe = K.cylinder(sk.plane.to_world(*centres[0]), direction, dia / 2, min(big, max(depth, 1.0)))
+    def material_on(c, direction):
+        probe = K.cylinder(c, direction, dia / 2, min(big, max(depth0, 1.0)))
         return sum(K.volume(K.common(sh, probe)) for sh in shapes if K.intersects(sh, probe))
 
-    d = -n if material_on(-n) >= material_on(n) else n
-    depths = [depth] * len(centres)
+    holes = []                       # (centre, direction, circle diameter or None, depth)
+    for c, n, size, flip in places:
+        # each hole goes into the material (as Onshape: away from the side it's open to); a flipped one the other way
+        d = -n if material_on(c, -n) >= material_on(c, n) else n
+        holes.append([c, -d if flip else d, size, depth0])
     if end in ("up_to_next", "up_to_face", "up_to_vertex"):
         # the shared up-to ends: each hole goes as deep as its own centre needs
-        depths = [_hole_depth_up_to(state, p, np.asarray(sk.plane.to_world(u, v), float), d, shapes)
-                  for (u, v) in centres]
-        depth = depths[0]
+        for h in holes:
+            h[3] = _hole_depth_up_to(state, p, h[0], h[1], shapes)
     modelled = p.get("standard") == "tapped" and p.get("model_thread") and p.get("size") in K.ISO_PITCH
     if modelled:
-        _model_hole_threads(state, f, p, sk, centres, d, through, depth, back, big)
+        _model_hole_threads(state, f, p, holes, through, back, big)
     tools = []
     from_circles = p.get("standard") == "sketch"
-    if from_circles and not any(sizes):
+    if from_circles and not any(h[2] for h in holes):
         raise K.KernelError("“Size of the sketch circles” needs circles in the sketch")
-    for (u, v), circle_d, depth in zip(centres, sizes, depths):
+    cs_angle = float(p.get("countersink_angle", 90.0) or 90.0)
+    if cs and not (1.0 < cs_angle < 179.0):
+        raise K.KernelError("The countersink angle must be between 1° and 179°")
+    nut = nut_dims(p)
+    for c, d, circle_d, depth in holes:
+        hd = dia
         if from_circles:
             if not circle_d:
                 continue                              # a plain point: no size to take
-            dia = circle_d
-        c = np.asarray(sk.plane.to_world(u, v), float)
+            hd = circle_d
         start = c - d * back
         if modelled:
             pass                                  # the threaded bore itself was cut above
         elif through:
-            tools.append(K.cylinder(c - d * big, d, dia / 2, big * 2))
+            tools.append(K.cylinder(c - d * big, d, hd / 2, big * 2))
         else:
-            tools.append(K.cylinder(start, d, dia / 2, depth + back))
+            tools.append(K.cylinder(start, d, hd / 2, depth + back))
         if not through and p.get("tip", True):
             # 118° drill point at the bottom of a blind hole
-            tip_h = (dia / 2) / math.tan(math.radians(59))
-            tools.append(K.cone(c + d * depth, d, dia / 2, 0.0, tip_h))
+            tip_h = (hd / 2) / math.tan(math.radians(59))
+            tools.append(K.cone(c + d * depth, d, hd / 2, 0.0, tip_h))
         if cb:
             cdia, cdep = cb
-            if cdia <= dia:
+            if cdia <= hd:
                 raise K.KernelError("Counterbore must be wider than the hole")
             tools.append(K.cylinder(start, d, cdia / 2, cdep + back))
         if cs:
-            if cs <= dia:
+            if cs <= hd:
                 raise K.KernelError("Countersink must be wider than the hole")
-            h = (cs - dia) / 2                       # 90° countersink
-            tools.append(K.cone(c - d * back, d, cs / 2 + back, dia / 2, h + back))
+            half = math.radians(cs_angle) / 2               # (90° — the usual flat head — unless set)
+            h = (cs - hd) / 2 / math.tan(half)
+            tools.append(K.cone(c - d * back, d, cs / 2 + back * math.tan(half), hd / 2, h + back))
+        if nut is not None:
+            tools.append(_nut_pocket(p, nut, c, d, hd, depth, through, shapes, big))
+    tools = [t for t in tools if t is not None]
     if tools:
         apply_body(state, K.fuse_all(tools), "remove", f["id"])
+
+
+def _nut_pocket(p, nut, c, d, hd, depth, through, shapes, big):
+    """A hex or square pocket for a nut around the hole at c (going along d): measured from where the hole goes
+    into the material or from where it comes out (through several parts: the last one), at an offset; as thick as
+    the nut, a set depth, or right out to that face (to slide the nut in)."""
+    kind, w, t = nut
+    rng = _material_range(shapes, c, d, hd / 2, big)
+    if rng is None:
+        raise K.KernelError("The hole doesn't go into any part, so there's nowhere for the nut")
+    z_in = max(rng[0], 0.0)
+    z_out = rng[1] if through else min(rng[1], depth)
+    off = float(p.get("nut_offset", 0.0) or 0.0)
+    mode = p.get("nut_depth_mode", "nut")
+    thick = float(p.get("nut_depth", t) or t) if mode == "blind" else t
+    if thick <= 0:
+        raise K.KernelError("The nut pocket's depth must be positive")
+    if p.get("nut_from", "start") == "end":
+        z1 = z_out - off
+        z0 = z1 - thick
+        if mode == "through":
+            z0, z1 = z1 - thick, z_out + big * 0.01 + 1.0
+    else:
+        z0 = z_in + off
+        z1 = z0 + thick
+        if mode == "through":
+            z0 = z_in - big * 0.01 - 1.0
+    if z1 - z0 <= 1e-9:
+        raise K.KernelError("The nut pocket has no depth")
+    # the nut's flats line up with the sketch's x direction, turned by the angle asked for
+    x = np.cross(d, [0, 0, 1.0]) if abs(d[2]) < 0.9 else np.cross(d, [1.0, 0, 0])
+    x = x / np.linalg.norm(x)
+    y = np.cross(d, x)
+    a = math.radians(float(p.get("nut_angle", 0.0) or 0.0))
+    x, y = x * math.cos(a) + y * math.sin(a), y * math.cos(a) - x * math.sin(a)
+    if kind == "hex":
+        r = w / math.sqrt(3.0)                         # corner radius of a hexagon w across the flats
+        pts = [x * r * math.cos(math.radians(30 + 60 * i)) + y * r * math.sin(math.radians(30 + 60 * i))
+               for i in range(6)]
+    else:
+        pts = [(x * sx + y * sy) * (w / 2) for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    base = c + d * z0
+    return K.prism_from_points([base + q for q in pts], d * (z1 - z0))
 
 
 def _hole_depth_up_to(state, p, c, d, shapes):
@@ -1844,13 +2030,12 @@ def _material_range(shapes, origin, axis, radius, big):
     return (min(zs), max(zs)) if zs else None
 
 
-def _model_hole_threads(state, f, p, sk, centres, d, through, depth, back, big):
+def _model_hole_threads(state, f, p, holes, through, back, big):
     """Tapped holes with real ISO thread geometry, cut straight into the parts."""
     size = p.get("size")
     major, pitch = float(size[1:]), K.ISO_PITCH[size]
     clearance = float(p.get("thread_clearance", 0) or 0)
-    for (u, v) in centres:
-        c = np.asarray(sk.plane.to_world(u, v), float)
+    for c, d, _size, depth in holes:
         rng = _material_range([pt.shape for pt in state.parts.values()], c, d, major / 2 + pitch, big)
         if rng is None:
             continue
@@ -2031,33 +2216,95 @@ def sweep_control(state, p):
     return {"mode": mode}
 
 
+LOFT_CONDITIONS = [("none", "Default"), ("normal", "Normal to profile")]
+
+
+def _loft_point(state, ref):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    q = resolve_point(state, ref)
+    return BRepBuilderAPI_MakeVertex(K._pnt(q)).Vertex()
+
+
+def _section_centre(sec):
+    lo, hi = K.bbox(sec)
+    return (np.asarray(lo, float) + np.asarray(hi, float)) / 2
+
+
+def _with_end_conditions(p, sections, normals):
+    """Onshape's start / end conditions, "Normal to profile": an extra copy of the end profile a little way out
+    along its normal, so the loft leaves (or arrives at) that profile square to it. Magnitude: how far, as a share
+    of the way to the next profile (1 = a tenth of it)."""
+    out = list(sections)
+    for which, idx, nxt in (("start", 0, 1), ("end", len(sections) - 1, len(sections) - 2)):
+        if p.get(which + "_cond", "none") != "normal" or len(sections) < 2:
+            continue
+        sec, n = sections[idx], normals[idx]
+        if sec.ShapeType() == K.TopAbs_VERTEX:
+            raise K.KernelError("A point profile has no normal — use Default at that end")
+        if n is None:
+            pl = K.planar_face_plane(K.BRepBuilderAPI_MakeFace(K._caster("Wire")(sec), True).Face())
+            if pl is None:
+                raise K.KernelError("“Normal to profile” needs a flat profile at that end")
+            n = np.asarray(pl.normal, float)
+        n = np.asarray(n, float) / np.linalg.norm(n)
+        gap = _section_centre(sections[nxt]) - _section_centre(sec)
+        if float(gap @ n) < 0:
+            n = -n
+        reach = abs(float(gap @ n)) or float(np.linalg.norm(gap))
+        m = float(p.get(which + "_mag", 1.0) or 0.0)
+        if m <= 0:
+            continue
+        copy_ = K._caster("Wire")(K.translate(sec, n * reach * 0.1 * min(m, 5.0)))
+        if which == "start":
+            out.insert(1, copy_)
+        else:
+            out.insert(len(out) - 1, copy_)
+    return out
+
+
 def run_loft(state, f):
     from . import body_options as BO
     from OCP.BRepTools import BRepTools
     p = f["params"]
-    profs, normals = [], []                           # faces (regions / faces) or wires (curves), in order
+    profs, normals = [], []                           # faces (regions / faces), wires (curves) or vertices (points)
     for item in p.get("profiles", []):
         ref = item["ref"]
         if item["kind"] == "region":
             got = resolve_regions(state, [ref])
         elif item["kind"] == "path":
             got = [_path_wire(state, [ref])]
+        elif item["kind"] == "vertex":
+            got = [_loft_point(state, ref)]
         else:
             got = [resolve(state, ref, "face")[1]]
-        sk = state.sketches.get(ref.get("sketch")) if isinstance(ref, dict) else None
+        sk = state.sketches.get(ref.get("sketch")) if isinstance(ref, dict) and item["kind"] != "vertex" else None
         profs += got
         normals += [np.asarray(sk.plane.normal, float) if sk else None] * len(got)
     c = BO.creation(p)
     path = _path_wire(state, p["path"]) if p.get("path") else None
     ruled = p.get("ruled", False)
+    points = any(x.ShapeType() == K.TopAbs_VERTEX for x in profs)
+    conds = any(p.get(k, "none") != "none" for k in ("start_cond", "end_cond"))
+    if (points or conds) and path is not None:
+        raise K.KernelError("Points and start / end conditions don't go with a path — clear the path")
     wires = [BRepTools.OuterWire_s(x) if x.ShapeType() == 4 else x for x in profs]
-    if c == "solid" and path is None and all(x.ShapeType() == 4 for x in profs):
+    for i, x in enumerate(profs):
+        if x.ShapeType() == 4 and normals[i] is None:
+            pl = K.planar_face_plane(x)
+            normals[i] = np.asarray(pl.normal, float) if pl is not None else None
+    if conds:
+        wires = _with_end_conditions(p, wires, normals)
+    if c == "solid" and path is None and not points and not conds and all(x.ShapeType() == 4 for x in profs):
         body = K.loft(profs, ruled)                       # as before
     elif c == "solid":
         body = K.loft_wires(wires, True, ruled, path)
     elif c == "surface":
         body = K.loft_wires(wires, False, ruled, path)
     else:                                             # thin: loft the wall's outer outlines, less the inner ones
+        if points:
+            raise K.KernelError("A thin loft can't go to a point — use Solid or Surface")
+        if conds:
+            raise K.KernelError("Start / end conditions work on Solid and Surface lofts")
         rings = [BO.thin_outlines(w, p.get("thickness", 2.0), p.get("thin_side", "mid"), nrm,
                                   p.get("thickness2", p.get("thickness", 2.0))) for w, nrm in zip(wires, normals)]
         if len({inner is None for _o, inner in rings}) > 1:
@@ -2093,13 +2340,15 @@ def split_tools(p):
     return []
 
 
-def split_tool_shape(state, tool, around, size):
-    """The surface a Split tool cuts with, made big enough to go right through."""
+def split_tool_shape(state, tool, around, size, trim=False):
+    """The surface a Split tool cuts with, made big enough to go right through — or, a face with Trim to face
+    boundaries, just the face (it cuts only as far as it reaches)."""
     kind, ref = tool["kind"], tool["ref"]
     if kind == "plane":
         return K.plane_face(resolve_plane(state, ref), around, size)
     if kind == "face":
-        return K.extended_face(resolve(state, ref, "face")[1], size)
+        face = resolve(state, ref, "face")[1]
+        return face if trim else K.extended_face(face, size)
     if kind == "path":
         if ref.get("kind") != "sketch_chain":
             raise K.KernelError("To split along a curve, pick a sketch curve (it is pushed out both ways "
@@ -2112,10 +2361,18 @@ def split_tool_shape(state, tool, around, size):
     raise K.KernelError("Pick planes, faces or sketch curves to split with")
 
 
+SPLIT_TYPES = [("part", "Part"), ("face", "Face")]
+
+
 def run_split(state, f):
-    """Cut parts with any number of planes, faces (flat or curved — extended to cut right through) or sketch
-    curves (pushed out into a surface). Each tool keeps both sides, or only the side its arrow points to."""
+    """Part split: cut parts or surfaces with any number of planes, faces (flat or curved — extended to cut right
+    through, unless Trim to face boundaries) or sketch curves (pushed out into a surface). Each tool keeps both
+    sides, or only the side its arrow points to. Surface parts whose faces were the tools go, unless Keep tools.
+    Face split (#86): the picked faces are divided where the tools cross them; the part stays one part."""
     p = f["params"]
+    if p.get("type", "part") == "face":
+        _split_faces(state, p)
+        return
     ids = _selected_parts(state, p)
     tools = split_tools(p)
     if not tools:
@@ -2126,12 +2383,14 @@ def run_split(state, f):
         lo, hi = np.minimum(lo, a), np.maximum(hi, b)
     size = float(np.linalg.norm(hi - lo)) * 2 + 10
     around = (lo + hi) / 2
-    shapes = [split_tool_shape(state, t, around, size) for t in tools]
+    trim = bool(p.get("trim"))
+    shapes = [split_tool_shape(state, t, around, size, trim) for t in tools]
     for pid in ids:
         part = state.parts[pid]
         pieces = K.split_with(part.shape, shapes)
         if len(pieces) < 2 and all(t.get("both", True) for t in tools):
-            raise K.KernelError("The splitting surfaces don't cut through the part")
+            raise K.KernelError("The splitting surfaces don't cut through the part" +
+                                (" — untick Trim to face boundaries, or pick a bigger face" if trim else ""))
         for t, sh in zip(tools, shapes):
             if t.get("both", True):
                 continue
@@ -2140,6 +2399,36 @@ def run_split(state, f):
         if not pieces:
             raise K.KernelError("Nothing is left — every piece is on a side that isn't kept (flip an arrow)")
         set_part_shape(state, part, K.compound(pieces) if len(pieces) > 1 else pieces[0])
+    if not p.get("keep_tools", True):
+        # Onshape's Keep tools off: a surface whose faces did the cutting is used up (solid parts are never removed)
+        for t in tools:
+            owner = t["ref"].get("part") if t["kind"] == "face" and isinstance(t["ref"], dict) else None
+            if owner in state.parts and owner not in ids and not K.solids(state.parts[owner].shape):
+                del state.parts[owner]
+
+
+def _split_faces(state, p):
+    """Face split: each picked face is divided along the curves where the tools (planes, faces, sketch curves)
+    cross it. The part keeps its shape; it just has more faces to pick (for a draft, a colour, a mate …)."""
+    refs = p.get("faces") or []
+    if not refs:
+        raise K.KernelError("Pick the faces to split")
+    tools = split_tools(p)
+    if not tools:
+        raise K.KernelError("Pick planes, faces or sketch curves to split the faces with")
+    groups = _group_by_part(state, refs, "face")
+    lo, hi = np.full(3, 1e18), np.full(3, -1e18)
+    for pid in groups:
+        a, b = K.bbox(state.parts[pid].shape)
+        lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+    size = float(np.linalg.norm(hi - lo)) * 2 + 10
+    shapes = [split_tool_shape(state, t, (lo + hi) / 2, size, bool(p.get("trim"))) for t in tools]
+    for pid, fs in groups.items():
+        part = state.parts[pid]
+        out = K.split_faces(part.shape, fs, shapes)
+        if out is None:
+            raise K.KernelError("The tools don't cross the picked faces")
+        set_part_shape(state, part, out)
 
 
 def run_mate_connector(state, f):
@@ -2484,11 +2773,12 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "extrude": {"creation": "solid", "regions": [], "faces": [], "curves": [], "thickness": 2.0,
                     "thickness2": 1.0, "thin_side": "mid", "end": "blind", "depth": 25.0, "depth2": 10.0,
                     "second": False, "end2": "blind", "flip": False, "draft": False, "draft_angle": 3.0,
-                    "draft2": False, "draft_angle2": 3.0, "op": op},
+                    "draft2": False, "draft_angle2": 3.0, "own_direction": False, "direction": None,
+                    "start_offset": False, "start_dist": 5.0, "start_flip": False, "flip2": False, "op": op},
         "revolve": {"creation": "solid", "regions": [], "faces": [], "curves": [], "thickness": 2.0,
                     "thickness2": 1.0, "thin_side": "mid", "axis": {}, "end": "full", "angle": 180.0, "angle2": 90.0, "flip": False,
                     "op": op},
-        "fillet": {"edges": [], "radius": 2.0, "variable": False, "radius2": 1.0},
+        "fillet": {"edges": [], "radius": 2.0, "variable": False, "radius2": 1.0, "tangent": True},
         "chamfer": {"edges": [], "type": "equal", "distance": 1.0, "distance2": 2.0, "angle": 45.0, "flip": False,
                     "tangent": True},
         "shell": {"faces": [], "thickness": 2.0, "outward": False},
@@ -2515,17 +2805,22 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "derived": {"uid": "", "path": "", "studio_name": "", "parts": ["*"], "config": None},
         "thread": {"faces": [], "size": "auto", "major": 6.0, "pitch": 1.0, "length_mode": "full", "length": 10.0,
                    "left_hand": False, "clearance": 0.0},
-        "hole": {"sketch": None, "standard": "clearance", "size": "M4", "fit": "normal", "diameter": 5.0,
+        "hole": {"sketch": None, "points": [], "flip_points": [], "standard": "clearance", "size": "M4",
+                 "fit": "normal", "diameter": 5.0,
                  "model_thread": False, "thread_clearance": 0.0, "left_hand": False,
-                 "depth": 10.0, "end": "through", "style": "simple", "tip": True,
-                 "counterbore_dia": 9.0, "counterbore_depth": 3.0, "countersink_dia": 10.0},
+                 "depth": 10.0, "end": "through", "style": "simple", "tip": True, "own_dims": False,
+                 "counterbore_dia": 9.0, "counterbore_depth": 3.0, "countersink_dia": 10.0,
+                 "countersink_angle": 90.0, "nut": "none", "nut_own": False, "nut_width": 7.0,
+                 "nut_thickness": 3.2, "nut_clearance": 0.0, "nut_from": "end", "nut_offset": 0.0,
+                 "nut_depth_mode": "nut", "nut_depth": 5.0, "nut_angle": 0.0},
         "sweep": {"creation": "solid", "regions": [], "faces": [], "curves": [], "thickness": 2.0,
                   "thickness2": 1.0, "thin_side": "mid", "path": [], "control": "none", "lock_std": "Z",
                   "support": [], "guide": [], "op": op},
         "loft": {"creation": "solid", "profiles": [], "thickness": 2.0, "thickness2": 1.0, "thin_side": "mid",
-                 "ruled": False, "path": [], "op": op},
+                 "ruled": False, "path": [], "start_cond": "none", "start_mag": 1.0, "end_cond": "none",
+                 "end_mag": 1.0, "op": op},
         "draft": {"faces": [], "neutral": {"kind": "std", "name": "Top"}, "angle": 3.0, "flip": False},
-        "split": {"parts": [], "tools": []},
+        "split": {"type": "part", "parts": [], "faces": [], "tools": [], "trim": False, "keep_tools": True},
         "move": {"type": "xyz", "parts": [], "dx": 0.0, "dy": 0.0, "dz": 0.0, "axis": {"kind": "std", "name": "Z"},
                  "axis_std": "Z", "rotate": 0.0, "distance": 10.0, "flip": False, "from_point": None,
                  "to_point": None, "from_mc": "", "to_mc": "", "scale": 1.0, "about": None, "copy": False},

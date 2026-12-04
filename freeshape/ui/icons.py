@@ -1098,6 +1098,33 @@ CONSTRAINT_GLYPHS = {
 }
 
 
+# Every icon draw() makes (tests/test_user_icons.py checks this list is complete), so "Save the built-in icons"
+# writes them all — the direction arrows (dir_normal / dir_flipped) and others no toolbar shows — and the
+# constraint glyphs
+BUILTIN_NAMES = (
+    "arc3", "arc_center", "arc_tan", "assembly", "auto_balloon", "balloon", "base_view", "bom", "boolean",
+    "bounding_box", "center_rect", "chamfer", "circle", "circular_pattern", "compound", "configs", "conic",
+    "constrained_surface", "construction", "curve_pattern", "delete", "delete_face", "delete_part", "derived",
+    "detail_view", "dim", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
+    "ellipse_arc", "enclose", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",
+    "finish_sketch", "fit", "fix", "flat", "flat_dxf", "folder", "helix", "hexagon", "history", "hole",
+    "import", "insert", "insert_dxf", "insert_image", "instance", "interference", "iso", "iso_view", "line",
+    "line_mid", "linear_pattern", "loft", "m_ball", "m_cylindrical", "m_fastened", "m_planar", "m_revolute",
+    "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",
+    "new_folder", "normal_to", "note", "offset", "offset_surface", "origin", "part", "pdf", "plane", "plugin",
+    "point", "point_pattern", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
+    "revolve", "rib", "search", "section", "section_view", "sheet", "shell", "sk_chamfer", "sk_copy",
+    "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_split", "sk_text", "sk_transform",
+    "sketch", "slot", "sm_base", "sm_convert", "sm_flange", "sm_hem", "sm_jog", "sm_tab", "spline", "spline_cp",
+    "split", "sweep", "thicken", "thread", "trim", "undo", "use", "use_intersect", "variable", "variables_table",
+)
+
+
+def builtin_names():
+    """Every built-in icon name: the drawings and the sketch constraint glyphs."""
+    return set(BUILTIN_NAMES) | set(CONSTRAINT_GLYPHS)
+
+
 def draw_constraint(name, p: QPainter, rect: QRectF):
     s = CONSTRAINT_GLYPHS.get(name, "?")
     f = QFont()

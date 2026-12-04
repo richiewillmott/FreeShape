@@ -4,7 +4,7 @@ Generated from `freeshape/parity.py` — edit that file, then run `python -m fre
 
 Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): features are finished option by option, and any option more than one feature has is built **once** as a shared tool (below) and reused, so it behaves the same everywhere. Options not built yet are listed too.
 
-**Overall: 92%** of the listed options (partial counts half).
+**Overall: 91%** of the listed options (partial counts half).
 
 ✅ done · 🟡 partial · ⬜ to do
 
@@ -12,21 +12,21 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 | Feature | Parity |
 |---|---|
-| [Extrude](#extrude) | 100% |
+| [Extrude](#extrude) | 98% |
 | [Revolve](#revolve) | 100% |
 | [Sweep](#sweep) | 96% |
-| [Loft](#loft) | 82% |
+| [Loft](#loft) | 88% |
 | [Fillet](#fillet) | 70% |
 | [Chamfer](#chamfer) | 100% |
 | [Shell](#shell) | 100% |
 | [Draft](#draft) | 80% |
-| [Hole](#hole) | 100% |
+| [Hole](#hole) | 91% |
 | [Linear pattern](#linear-pattern) | 100% |
 | [Circular pattern](#circular-pattern) | 100% |
 | [Curve pattern](#curve-pattern) | 100% |
 | [Point pattern](#point-pattern) | 100% |
 | [Transform](#transform) | 100% |
-| [Mate connector](#mate-connector) | 75% |
+| [Mate connector](#mate-connector) | 78% |
 | [Mirror](#mirror) | 100% |
 | [Thicken](#thicken) | 92% |
 | [Enclose](#enclose) | 100% |
@@ -36,11 +36,11 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 | [Helix](#helix) | 83% |
 | [Delete part](#delete-part) | 100% |
 | [Boolean](#boolean) | 100% |
-| [Split](#split) | 100% |
+| [Split](#split) | 90% |
 
 ### Extrude
 
-100% · shared tools used: Blind / symmetric ends, Creation type, Draft / taper, Merge scope, Merge with the model, Opposite direction, Profile picking, Second end, Smart selection, Surface New / Add, Symmetric second end, Thin wall, Through all, Up to next / face / part / vertex
+98% · shared tools used: Blind / symmetric ends, Creation type, Draft / taper, Merge scope, Merge with the model, Opposite direction, Profile picking, Second end, Smart selection, Surface New / Add, Symmetric second end, Thin wall, Through all, Up to next / face / part / vertex
 
 - ✅ Solid *(shared: Creation type)*
 - ✅ Surface *(shared: Creation type)* — from sketch curves, edges or region outlines
@@ -54,10 +54,12 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 - ✅ Symmetric *(shared: Blind / symmetric ends)*
 - ✅ Through all *(shared: Through all)*
 - ✅ Up to next / face / part / vertex *(shared: Up to next / face / part / vertex)* — Solid, Thin and Surface
-- ✅ Offset from the up-to face *(shared: Up to next / face / part / vertex)* — 'Stop short by'
+- ✅ Offset from the up-to face *(shared: Up to next / face / part / vertex)* — 'Stop short by' — up to face and vertex; up to part and next stop short along the extrude (no going past)
 - ✅ Opposite direction *(shared: Opposite direction)*
+- ✅ Direction (along an edge or axis)
+- 🟡 Starting offset — a distance from the sketch; Onshape can also start at a face or vertex
 - ✅ Draft *(shared: Draft / taper)* — Blind, Symmetric and Through all
-- ✅ Second end position *(shared: Second end)* — Blind, Through all or any Up to
+- ✅ Second end position *(shared: Second end)* — Blind, Through all or any Up to; its own Opposite direction
 - ✅ Second end draft *(shared: Draft / taper)* — its own angle
 - ✅ Second end: Symmetric (mirror of the first end, any type) *(shared: Symmetric second end)*
 - ✅ New / Add / Remove / Intersect *(shared: Merge with the model)*
@@ -104,16 +106,17 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Loft
 
-82% · shared tools used: Creation type, Guide curves, Loft along a path, Merge scope, Merge with the model, Profile picking, Start / end tangency, Surface New / Add, Thin wall
+88% · shared tools used: Creation type, Guide curves, Loft along a path, Merge scope, Merge with the model, Profile picking, Start / end tangency, Surface New / Add, Thin wall
 
 - ✅ Solid *(shared: Creation type)*
 - ✅ Surface *(shared: Creation type)*
 - ✅ Thin *(shared: Thin wall)*
 - ✅ Profiles in order *(shared: Profile picking)* — regions, faces and sketch curves
+- ✅ A point as the first or last profile — a sketch point or vertex
 - ✅ Surface: New / Add *(shared: Surface New / Add)*
 - ✅ Ruled (straight) sides
 - ⬜ Guide curves *(shared: Guide curves)* — OpenCascade's loft has no guide curves — needs a different surfacing approach
-- ⬜ Start / end conditions *(shared: Start / end tangency)* — OpenCascade's loft has no tangency control
+- 🟡 Start / end conditions *(shared: Start / end tangency)* — Normal to profile, with a magnitude (an extra section just off the end profile); OpenCascade's loft has no tangent-to-face control
 - ✅ Path *(shared: Loft along a path)*
 - ✅ New / Add / Remove / Intersect *(shared: Merge with the model)*
 - ✅ Merge scope *(shared: Merge scope)*
@@ -124,7 +127,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 - ✅ Edges and faces
 - ✅ Constant radius
-- ✅ Tangent propagation *(shared: Tangent chains)*
+- ✅ Tangent propagation *(shared: Tangent chains)* — a checkbox: off rounds just the picked edges (straight edges between flat faces)
 - ⬜ Conic / curvature cross-section — OpenCascade fillets are circular-section only
 - 🟡 Variable radius — start and end radii (either can be an expression); Onshape also allows radii at points
 
@@ -158,7 +161,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Hole
 
-100% · shared tools used: Blind / symmetric ends, Up to next / face / part / vertex
+91% · shared tools used: Blind / symmetric ends, Up to next / face / part / vertex
 
 - ✅ Simple / counterbore / countersink
 - ✅ ISO clearance and tapped sizes
@@ -166,6 +169,11 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 - ✅ Through all / blind *(shared: Blind / symmetric ends)*
 - ✅ Up to next / face / vertex *(shared: Up to next / face / part / vertex)* — with 'Stop short by'
 - ✅ Drill point
+- ✅ Sketch points from several sketches — or a whole sketch
+- ✅ Flip the direction of single holes
+- ✅ Your own counterbore / countersink size on ISO holes — and the countersink angle
+- ✅ Nut pocket (FreeShape extra) — hex or square, ISO sizes or your own, from either end
+- ⬜ Mate connectors as hole positions
 
 ### Linear pattern
 
@@ -232,10 +240,11 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Mate connector
 
-75% · shared tools used: Opposite direction
+78% · shared tools used: Opposite direction
 
 - ✅ On a face, edge or vertex
 - ✅ Points of the face to choose from (Shift) — middle, corners, edge middles, round-edge centres; a round face's axis ends
+- ✅ Places shown under the mouse; a click takes the nearest; Shift locks the face
 - ✅ Flip primary axis *(shared: Opposite direction)*
 - ✅ Rotate about Z
 - ✅ Move along X / Y / Z
@@ -335,12 +344,18 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Split
 
-100% · shared tools used: none
+90% · shared tools used: none
 
 - ✅ By plane
 - ✅ By face (flat or curved)
 - ✅ By sketch curve
 - ✅ Keep both sides or one
+- ✅ Several tools at once — each keeps both sides or its own side
+- ✅ Face split (divide faces, the part stays one)
+- ✅ Split surfaces
+- ✅ Trim to face boundaries
+- ✅ Keep tools — a surface whose faces did the cutting goes unless ticked
+- ⬜ Split by a whole part or surface body as one tool — pick its faces instead
 
 ## Shared tools
 
@@ -446,7 +461,7 @@ Each is built once and used by every feature listed under it. A tool marked *to 
   - 🟡 Sweep: Guide curves
   - ⬜ Loft: Guide curves
 - **Start / end tangency** — Make a loft or sweep start/end normal or tangent to a face. *to build*
-  - ⬜ Loft: Start / end conditions
+  - 🟡 Loft: Start / end conditions
 - **Loft along a path** — Sections placed along a path curve. `freeshape.kernel:loft_wires`
   - ✅ Loft: Path
 - **Surface New / Add** — A new surface body, or sewn into the surfaces it meets. `freeshape.body_options:_sew_into_surfaces`

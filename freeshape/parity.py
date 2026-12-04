@@ -79,10 +79,13 @@ FEATURES = {
         ("Symmetric", "end_blind", DONE, ""),
         ("Through all", "end_through", DONE, ""),
         ("Up to next / face / part / vertex", "end_up_to", DONE, "Solid, Thin and Surface"),
-        ("Offset from the up-to face", "end_up_to", DONE, "'Stop short by'"),
+        ("Offset from the up-to face", "end_up_to", DONE, "'Stop short by' — up to face and vertex; up to part "
+         "and next stop short along the extrude (no going past)"),
         ("Opposite direction", "flip", DONE, ""),
+        ("Direction (along an edge or axis)", None, DONE, ""),
+        ("Starting offset", None, PARTIAL, "a distance from the sketch; Onshape can also start at a face or vertex"),
         ("Draft", "draft", DONE, "Blind, Symmetric and Through all"),
-        ("Second end position", "second_end", DONE, "Blind, Through all or any Up to"),
+        ("Second end position", "second_end", DONE, "Blind, Through all or any Up to; its own Opposite direction"),
         ("Second end draft", "draft", DONE, "its own angle"),
         ("Second end: Symmetric (mirror of the first end, any type)", "mirror_end", DONE, ""),
         ("New / Add / Remove / Intersect", "merge", DONE, ""),
@@ -127,12 +130,13 @@ FEATURES = {
         ("Surface", "creation", DONE, ""),
         ("Thin", "thin", DONE, ""),
         ("Profiles in order", "profiles", DONE, "regions, faces and sketch curves"),
+        ("A point as the first or last profile", None, DONE, "a sketch point or vertex"),
         ("Surface: New / Add", "surface_merge", DONE, ""),
         ("Ruled (straight) sides", None, DONE, ""),
         ("Guide curves", "guides", TODO, "OpenCascade's loft has no guide curves — needs a different surfacing "
          "approach"),
-        ("Start / end conditions", "end_conditions_tangency", TODO, "OpenCascade's loft has no tangency "
-         "control"),
+        ("Start / end conditions", "end_conditions_tangency", PARTIAL, "Normal to profile, with a magnitude "
+         "(an extra section just off the end profile); OpenCascade's loft has no tangent-to-face control"),
         ("Path", "loft_path", DONE, ""),
         ("New / Add / Remove / Intersect", "merge", DONE, ""),
         ("Merge scope", "merge_scope", DONE, ""),
@@ -140,7 +144,8 @@ FEATURES = {
     "fillet": ("Fillet", [
         ("Edges and faces", None, DONE, ""),
         ("Constant radius", None, DONE, ""),
-        ("Tangent propagation", "edge_chains", DONE, ""),
+        ("Tangent propagation", "edge_chains", DONE, "a checkbox: off rounds just the picked edges (straight "
+         "edges between flat faces)"),
         ("Conic / curvature cross-section", None, TODO, "OpenCascade fillets are circular-section only"),
         ("Variable radius", None, PARTIAL, "start and end radii (either can be an expression); Onshape also allows "
          "radii at points"),
@@ -171,6 +176,11 @@ FEATURES = {
         ("Through all / blind", "end_blind", DONE, ""),
         ("Up to next / face / vertex", "end_up_to", DONE, "with 'Stop short by'"),
         ("Drill point", None, DONE, ""),
+        ("Sketch points from several sketches", None, DONE, "or a whole sketch"),
+        ("Flip the direction of single holes", None, DONE, ""),
+        ("Your own counterbore / countersink size on ISO holes", None, DONE, "and the countersink angle"),
+        ("Nut pocket (FreeShape extra)", None, DONE, "hex or square, ISO sizes or your own, from either end"),
+        ("Mate connectors as hole positions", None, TODO, ""),
     ]),
     "linear_pattern": ("Linear pattern", [
         ("Parts", None, DONE, ""),
@@ -225,6 +235,7 @@ FEATURES = {
         ("On a face, edge or vertex", None, DONE, ""),
         ("Points of the face to choose from (Shift)", None, DONE, "middle, corners, edge middles, round-edge "
                                                                   "centres; a round face's axis ends"),
+        ("Places shown under the mouse; a click takes the nearest; Shift locks the face", None, DONE, ""),
         ("Flip primary axis", "flip", DONE, ""),
         ("Rotate about Z", None, DONE, ""),
         ("Move along X / Y / Z", None, DONE, ""),
@@ -304,6 +315,12 @@ FEATURES = {
         ("By face (flat or curved)", None, DONE, ""),
         ("By sketch curve", None, DONE, ""),
         ("Keep both sides or one", None, DONE, ""),
+        ("Several tools at once", None, DONE, "each keeps both sides or its own side"),
+        ("Face split (divide faces, the part stays one)", None, DONE, ""),
+        ("Split surfaces", None, DONE, ""),
+        ("Trim to face boundaries", None, DONE, ""),
+        ("Keep tools", None, DONE, "a surface whose faces did the cutting goes unless ticked"),
+        ("Split by a whole part or surface body as one tool", None, TODO, "pick its faces instead"),
     ]),
 }
 

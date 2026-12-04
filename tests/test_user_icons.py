@@ -46,3 +46,28 @@ def test_save_builtin_icons(tmp_path, monkeypatch):
     n = I.export_builtin(names, str(tmp_path / "built-in"))
     files = os.listdir(tmp_path / "built-in")
     assert n == len(names) == len(files) - 1 and "extrude.png" in files and "names.txt" in files
+
+
+def test_saved_icons_include_the_ones_no_toolbar_shows(tmp_path, monkeypatch):
+    """Issue #78: the direction arrow ('Opposite direction') and other icons that are only drawn in dialogs were
+    missing from View ▸ Icons ▸ Save the built-in icons."""
+    import ast
+    from test_nav import _window
+    monkeypatch.setenv("FREESHAPE_ICONS", str(tmp_path))
+    from freeshape.ui import icons as I
+    src = open(I.__file__, encoding="utf-8").read()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "draw")
+    drawn = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "name":
+            for c in node.comparators:
+                if isinstance(c, ast.Constant) and isinstance(c.value, str):
+                    drawn.add(c.value)
+                if isinstance(c, (ast.Tuple, ast.List)):
+                    drawn |= {e.value for e in c.elts if isinstance(e, ast.Constant)}
+    assert drawn <= set(I.BUILTIN_NAMES)                     # the list keeps up with draw()
+    app, w, vp = _window()
+    names = set(w.icon_names())
+    assert {"dir_normal", "dir_flipped", "coincident", "finish_sketch"} <= names
+    I.export_builtin(names, str(tmp_path / "built-in"))
+    assert {"dir_normal.png", "dir_flipped.png"} <= set(os.listdir(tmp_path / "built-in"))

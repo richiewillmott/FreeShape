@@ -1,5 +1,66 @@
 # FreeShape revisions
 
+## Unreleased
+
+- **A fillet or chamfer that gets stuck no longer freezes FreeShape.** On some edges the geometry engine (OpenCascade)
+  never finishes. Anything but simple straight and round edges is now worked out in a separate process and given up
+  after 20 seconds with a message; the same stuck blend isn't waited for again. If OpenCascade crashes there, FreeShape
+  carries on.
+- **Extrude: the second end has its own direction arrow**, in the dialog (beside *Second end type*) and in the view —
+  click the second arrow to turn it round. The first end's arrow now turns only the first end; the second stays where
+  it is. With both ends on one side the extrusion is what lies between them
+  ([#72](https://github.com/richiewillmott/FreeShape/issues/72)).
+- **Sketch keys work after a dimension box.** Pressing Esc on the box that pops up after drawing (or Enter in it) left
+  the keyboard on another part of the window, so D, L, R … did nothing until the view was clicked
+  ([#74](https://github.com/richiewillmott/FreeShape/issues/74)).
+- **The mouse wheel over a number box in a feature dialog turns its value** up or down: 1 a notch, Shift 10, Ctrl 0.1;
+  counts by 1. A box holding an expression is left alone ([#75](https://github.com/richiewillmott/FreeShape/issues/75)).
+- **Selection boxes, as Onshape's** ([#76](https://github.com/richiewillmott/FreeShape/issues/76)): an empty box shows
+  just what it's for (no "Click to select" row or ✕); a click anywhere in a box makes it the one being picked for (a
+  click on its empty row used to highlight the row and leave the other box active); the whole box lights up under the
+  mouse; **Space** empties the box being picked for, from the view, the lists or the dialog.
+- **Extrude: Direction and Starting offset** — extrude along an edge, sketch line or round face's axis instead of
+  square to the sketch, and start a distance away from the sketch. *Stop short by* now works for *Up to part* and *Up
+  to next* too. FEATURE_PARITY.md no longer claims options Extrude didn't have
+  ([#77](https://github.com/richiewillmott/FreeShape/issues/77)).
+- **View ▸ Icons ▸ Save the built-in icons** now saves every icon, including the direction arrow (*Opposite
+  direction*: `dir_normal`, `dir_flipped`), the sketch constraint glyphs and *Finish sketch*
+  ([#78](https://github.com/richiewillmott/FreeShape/issues/78)).
+- **Hole** ([#79](https://github.com/richiewillmott/FreeShape/issues/79),
+  [#80](https://github.com/richiewillmott/FreeShape/issues/80)):
+  - A new hole no longer takes the latest sketch by itself — only a sketch selected in the feature list, or what you
+    pick.
+  - **Hole points**: pick sketch points and circle centres one by one, from any number of sketches (or still a whole
+    sketch). Each hole goes into the material from its own side; **Drill these the other way** flips single holes.
+  - **Own counterbore / countersink size** for ISO holes, and the **countersink angle**.
+  - **Nut pocket** (a FreeShape extra): hex or square, ISO nut sizes for the hole size or your own, a clearance, measured
+    from the hole's far end (through several parts: the last one) or its start, at an offset, as thick as the nut, a
+    set depth, or out to the face to slide the nut in; and turned to any angle.
+- **Loft** ([#81](https://github.com/richiewillmott/FreeShape/issues/81)): a **point** (sketch point or vertex) can be
+  the first or last profile — a cone from a circle and a point off to one side; **Start / End condition: Normal to
+  profile**, with a magnitude.
+- **P hides and shows all planes** — yours as well as Top, Front and Right (View ▸ *Show planes*)
+  ([#82](https://github.com/richiewillmott/FreeShape/issues/82)).
+- **Shell works on a loft between circles.** OpenCascade couldn't offset the cone a loft makes (its seam is a curve,
+  not a line): Shell failed inwards and made a broken solid outwards. Such round faces are now remade cleanly before
+  shelling, and a broken result is never kept ([#83](https://github.com/richiewillmott/FreeShape/issues/83)).
+- **Fillet: Tangent propagation** checkbox. Off, only the picked edges are rounded, even where they carry on smoothly
+  into another round ([#84](https://github.com/richiewillmott/FreeShape/issues/84)).
+- **Surface / Thin: a click on a sketch curve takes just that curve**, as in Onshape — not the whole chain it is part
+  of. Picking the two sides of a U makes two flat surfaces, not the U; curves picked that touch still make one
+  surface, and a second click takes a curve out again ([#85](https://github.com/richiewillmott/FreeShape/issues/85)).
+- **Split** ([#86](https://github.com/richiewillmott/FreeShape/issues/86)): **Face** split — divide the picked faces
+  where planes, faces or sketch curves cross them, the part staying one part; **Trim to face boundaries** (a face
+  cuts only as far as it goes); **Keep tools** (off: a surface whose faces did the cutting is used up); and surfaces
+  can be split as well as solids. (Several tools at once already worked, each keeping both sides or one.)
+- **Mate connector, as Onshape's** ([#87](https://github.com/richiewillmott/FreeShape/issues/87)): the face, edge or
+  vertex under the mouse shows every place a connector can go on it; a click on the face puts it at the place nearest
+  the click; hold **Shift** over a face to lock it while you move to a place and click it. (A tap of Shift with
+  nothing under the mouse still steps to the next place.)
+- Found while testing: a click on something already picked in one box, while another box is the active one, now
+  puts it in the active box too (e.g. a hole's point into *Drill these the other way*) instead of taking it out of
+  the first.
+
 ## 2.8.1
 
 - **Sketch linear pattern: the second direction works.** The Enter that accepted *Spacing* was also taken as "no

@@ -26,7 +26,7 @@ SHORTCUTS = [
         ("Shift+V", "Named views"),
     ]),
     ("Showing", [
-        ("P", "Default planes on / off"),
+        ("P", "Planes on / off (the default ones and yours)"),
         ("Shift+P", "Hide (or show) all planes and sketches"),
         ("Shift+H", "Hide (or show) sketches"),
         ("Y", "Hide the selected part (or the one under the mouse)"),

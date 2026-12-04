@@ -1233,15 +1233,58 @@ def _blend_ok(before, after):
         return False
 
 
-def _try_blend(make, shape, edge_list, size, add=None):
-    """Fillet / chamfer the edges; None if it doesn't work. add(mk, edge, size) adds one edge (default: one
-    radius / distance); variable radii and two-distance chamfers pass their own."""
-    mk = make(shape)
-    for e in edge_list:
-        if add is None:
-            mk.Add(float(size), e)
-        else:
-            add(mk, e, float(size))
+class BlendStuck(KernelError):
+    """OpenCascade didn't finish a fillet or chamfer in the time allowed."""
+
+    def __init__(self):
+        from . import blend_worker
+        super().__init__(f"Gave up after {blend_worker.LIMIT:g} seconds: the geometry engine got stuck on these edges. "
+                         "Try a different size, or fewer edges at a time.")
+
+
+class _Calls:
+    """Stands in for OpenCascade's fillet / chamfer maker: notes the edges added to it."""
+
+    def __init__(self):
+        self.calls = []
+
+    def Add(self, *a):
+        self.calls.append(("Add", a))
+
+    def AddDA(self, *a):
+        self.calls.append(("AddDA", a))
+
+
+_stuck = []                 # the latest blends that got stuck: (kind, shape, calls) — not waited for again
+_STUCK_MAX = 8
+_BLEND_MAKERS = {"fillet": BRepFilletAPI_MakeFillet, "chamfer": BRepFilletAPI_MakeChamfer}
+
+
+def _blend_pack(shape) -> bytes:
+    import io
+    from OCP.BinTools import BinTools
+    b = io.BytesIO()
+    BinTools.Write_s(shape, b)
+    return b.getvalue()
+
+
+def _blend_unpack(data: bytes):
+    import io
+    from OCP.BinTools import BinTools
+    from OCP.TopoDS import TopoDS_Shape
+    s = TopoDS_Shape()
+    BinTools.Read_s(s, io.BytesIO(data))
+    return s
+
+
+def _blend_maker(kind, shape, calls):
+    mk = _BLEND_MAKERS[kind](shape)
+    for name, args in calls:
+        getattr(mk, name)(*args)
+    return mk
+
+
+def _blend_build(mk, shape):
     try:
         mk.Build()
     except Exception:
@@ -1252,17 +1295,113 @@ def _try_blend(make, shape, edge_list, size, add=None):
     return out if _blend_ok(shape, out) else None
 
 
+def _blend_calls(kind, shape, calls):
+    """(In the helper process) the calls, with edges and faces given by number, done on the shape."""
+    pools = {"e": edges(shape), "f": faces(shape)}
+    calls = [(n, [pools[a[0]][a[1]] if isinstance(a, tuple) else a for a in args]) for n, args in calls]
+    return _blend_build(_blend_maker(kind, shape, calls), shape)
+
+
+def _blend_simple(mk, shape):
+    """Only straight and round edges between flat, round and toroidal faces, in the whole smooth chains? OpenCascade
+    does those quickly (they can fail, but they don't get stuck)."""
+    from OCP.GeomAbs import (GeomAbs_Plane as P, GeomAbs_Cylinder as C, GeomAbs_Cone as N, GeomAbs_Sphere as S,
+                             GeomAbs_Torus as T)
+    owner = _edge_faces(shape)
+    for i in range(1, mk.NbContours() + 1):
+        for j in range(1, mk.NbEdges(i) + 1):
+            e = mk.Edge(i, j)
+            if BRepAdaptor_Curve(e).GetType() not in (GeomAbs_Line, GeomAbs_Circle):
+                return False
+            if any(BRepAdaptor_Surface(f).GetType() not in (P, C, N, S, T) for f in owner.get(e) or ()):
+                return False
+    return True
+
+
+def _numbered(shape, calls):
+    """The calls with their edges and faces replaced by numbers ("e", i) / ("f", i) — None if one isn't the shape's."""
+    es, fs = edges(shape), faces(shape)
+    out = []
+    for name, args in calls:
+        row = []
+        for a in args:
+            if not hasattr(a, "ShapeType"):
+                row.append(float(a))
+                continue
+            kind, pool = ("f", fs) if a.ShapeType() == TopAbs_FACE else ("e", es)
+            i = next((i for i, x in enumerate(pool) if x.IsSame(a)), None)
+            if i is None:
+                return None
+            row.append((kind, i))
+        out.append((name, row))
+    return out
+
+
+def _run_blend(kind, shape, calls, limit=None):
+    """Do a fillet / chamfer; None if it doesn't work. Raises BlendStuck if OpenCascade doesn't finish: anything but a
+    simple one is done in a helper process that can be stopped (see blend_worker)."""
+    from . import blend_worker as W
+    mk = _blend_maker(kind, shape, calls)
+    if W.in_worker or _blend_simple(mk, shape):
+        return _blend_build(mk, shape)
+    num = _numbered(shape, calls)
+    if num is None:
+        return _blend_build(mk, shape)
+    if any(k == kind and s.IsSame(shape) and n == num for k, s, n in _stuck):
+        raise BlendStuck()
+    try:
+        got = W.ask(kind, _blend_pack(shape), num, limit)
+    except W.Stuck:
+        if limit is None:                                # (not if it was only given part of the time)
+            _stuck.append((kind, shape, num))
+            del _stuck[:-_STUCK_MAX]
+        raise BlendStuck()
+    except W.Failed:
+        return None
+    except OSError:
+        return _blend_build(mk, shape)
+    return None if got is None else _blend_unpack(got)
+
+
+def _try_blend(make, shape, edge_list, size, add=None, limit=None):
+    """Fillet / chamfer the edges; None if it doesn't work. add(mk, edge, size) adds one edge (default: one
+    radius / distance); variable radii and two-distance chamfers pass their own."""
+    rec = _Calls()
+    for e in edge_list:
+        if add is None:
+            rec.Add(float(size), e)
+        else:
+            add(rec, e, float(size))
+    return _run_blend("fillet" if make is BRepFilletAPI_MakeFillet else "chamfer", shape, rec.calls, limit)
+
+
 def _largest_blend(make, shape, edge_list, size, add=None):
-    """The largest size below `size` that works (binary search), or None — for a helpful error message."""
+    """The largest size below `size` that works (binary search), or None — for a helpful error message. The whole
+    search gets the time one blend does."""
+    import time
+    from . import blend_worker
     if len(edge_list) > 24:
         return None
-    lo, hi = 0.0, float(size)
+    lo, hi, cut_short = 0.0, float(size), False
+    end = time.monotonic() + blend_worker.LIMIT
     for _ in range(9):
         mid = (lo + hi) / 2
-        if _try_blend(make, shape, edge_list, mid, add) is not None:
+        left = end - time.monotonic()
+        if left <= 0.1:
+            cut_short = True
+            break
+        try:
+            ok = _try_blend(make, shape, edge_list, mid, add, left) is not None
+        except BlendStuck:
+            cut_short = True
+            break
+        if ok:
             lo = mid
         else:
             hi = mid
+    if cut_short and lo <= 1e-6:
+        raise KernelError("That size doesn't work on these edges, and the search for one that does took too long. Try a "
+                          "much smaller size, or fewer edges at a time.")
     return lo if lo > 1e-6 else None
 
 
@@ -1272,13 +1411,26 @@ def _nice_down(x):
     return math.floor(x / step) * step
 
 
-def fillet(shape, edge_list, radius: float, radius2: float | None = None):
+def fillet(shape, edge_list, radius: float, radius2: float | None = None, propagate=True):
     """Round the edges (and the smooth chains they belong to). radius2: a variable fillet whose radius changes
-    evenly from `radius` at one end of each chain to radius2 at the other."""
+    evenly from `radius` at one end of each chain to radius2 at the other. propagate False (Onshape's Tangent
+    propagation off): round just the picked edges even where they carry on smoothly into others."""
     if not edge_list:
         raise KernelError("Select edges to fillet")
     if radius <= 0 or (radius2 is not None and radius2 <= 0):
         raise KernelError("Radius must be positive")
+    if propagate is False and _has_smooth_neighbours(shape, edge_list):
+        # OpenCascade's fillet always follows the smooth chain: cut the round along the picked edges instead
+        if radius2 is not None:
+            raise KernelError("A variable radius needs Tangent propagation — tick it, or use one radius")
+        try:
+            out = _chamfer_by_cut(shape, edge_list, radius, "round")
+        except Exception:
+            out = None
+        if out is None:
+            raise KernelError("Without Tangent propagation only straight edges between flat faces can be rounded "
+                              "on their own here — tick Tangent propagation to round the whole smooth chain")
+        return out
     add = None
     if radius2 is not None:
         ratio = float(radius2) / float(radius)
@@ -1309,20 +1461,8 @@ def fillet_specs(shape, specs):
     """Round several edges at once, each with its own radius: specs = [(edge, radius, radius2 or None)]. The
     result, or None if it doesn't work (same checks as fillet). Edges rounded together can meet at a corner
     that edges rounded one feature at a time can't (see features.run_fillet)."""
-    mk = BRepFilletAPI_MakeFillet(shape)
-    for e, r, r2 in specs:
-        if r2 is None:
-            mk.Add(float(r), e)
-        else:
-            mk.Add(float(r), float(r2), e)
-    try:
-        mk.Build()
-    except Exception:
-        return None
-    if not mk.IsDone():
-        return None
-    out = mk.Shape()
-    return out if _blend_ok(shape, out) else None
+    return _run_blend("fillet", shape, [("Add", (float(r), e) if r2 is None else (float(r), float(r2), e))
+                                        for e, r, r2 in specs])
 
 
 def fillet_frame(shape, edge, t_frac=0.5):
@@ -1468,8 +1608,12 @@ def chamfer(shape, edge_list, dist: float, mode="equal", dist2: float | None = N
             raise KernelError("Without Tangent propagation only straight edges between flat faces can be chamfered "
                               "on their own here — tick Tangent propagation to bevel the whole smooth chain")
         return out
-    out = _try_blend(BRepFilletAPI_MakeChamfer, shape, edge_list, dist, add)
-    if out is None and not is_valid(shape):
+    stuck = None
+    try:
+        out = _try_blend(BRepFilletAPI_MakeChamfer, shape, edge_list, dist, add)
+    except BlendStuck as err:
+        out, stuck = None, err
+    if out is None and stuck is None and not is_valid(shape):
         fixed = _repair(shape)                       # (as for fillets: an invalid solid can't be bevelled)
         if fixed is not None:
             moved = _same_edges(fixed, edge_list)
@@ -1485,6 +1629,8 @@ def chamfer(shape, edge_list, dist: float, mode="equal", dist2: float | None = N
             out = _chamfer_by_cut(shape, edge_list, dist, mode, dist2, angle, flip)
         except Exception:
             out = None
+    if out is None and stuck is not None:
+        raise stuck
     if out is None:
         best = _largest_blend(BRepFilletAPI_MakeChamfer, shape, edge_list, dist, add)
         if not best:
@@ -1522,7 +1668,8 @@ def _point_in(shape, pt):
 
 
 def _chamfer_by_cut(shape, edge_list, dist, mode="equal", dist2=None, angle=None, flip=False):
-    """A chamfer of straight, convex edges between two flat faces, made by cutting a prism along each edge.
+    """A chamfer of straight, convex edges between two flat faces, made by cutting a prism along each edge
+    (mode "round": a fillet of radius dist, the prism less a cylinder — for a fillet of just the picked edges).
     At an end where the edge runs into a rounded corner (faces that aren't flat), the cut carries on through the
     corner's material; elsewhere it stops at the end. None if the edges aren't all like that or the result is bad."""
     owner = _edge_faces(shape)
@@ -1563,10 +1710,15 @@ def _chamfer_by_cut(shape, edge_list, dist, mode="equal", dist2=None, angle=None
             us.append(u)
         u1, u2 = us
         d1 = float(dist)
-        if mode == "two":
+        th = math.acos(max(-1.0, min(1.0, float(u1 @ u2))))      # the angle between the two faces, inside
+        if mode == "round":                          # a fillet of radius dist: it meets each face s from the edge
+            if not (1e-3 < th < math.pi - 1e-3):
+                return None
+            d1 = float(dist) / math.tan(th / 2)
+            d2 = d1
+        elif mode == "two":
             d2 = float(dist2)
         elif mode == "angle":                        # from A = d1 along face 1, at `angle` to face 1, to face 2
-            th = math.acos(max(-1.0, min(1.0, float(u1 @ u2))))
             a = math.radians(float(angle))
             # in the section plane: u1 = (1, 0), u2 = (cos th, sin th); A = (d1, 0); line A + k(-cos a, sin a)
             M = np.array([[-math.cos(a), -math.cos(th)], [math.sin(a), -math.sin(th)]])
@@ -1612,8 +1764,19 @@ def _chamfer_by_cut(shape, edge_list, dist, mode="equal", dist2=None, angle=None
             else:
                 ext = step if not _point_in(shape, end + t * sgn * step) else 0.0
             ends.append(end + t * sgn * ext)
-        tools.append(prism(ends[0], ends[1]))
-        removed += 0.5 * d1 * d2 * float(np.linalg.norm(np.cross(u1, u2))) * L
+        tool = prism(ends[0], ends[1])
+        if mode == "round":
+            # the corner less the ball's path: what a fillet of radius dist takes away
+            r = float(dist)
+            bis = (u1 + u2) / np.linalg.norm(u1 + u2)
+            centre = bis * (r / math.sin(th / 2))
+            span = ends[1] - ends[0]
+            ln = float(np.linalg.norm(span))
+            tool = cut(tool, cylinder(ends[0] + centre - t * ln * 0.01, t, r, ln * 1.02))
+            removed += (r * d1 - 0.5 * r * r * (math.pi - th)) * L
+        else:
+            removed += 0.5 * d1 * d2 * float(np.linalg.norm(np.cross(u1, u2))) * L
+        tools.append(tool)
     res = cut(shape, compound(tools) if len(tools) > 1 else tools[0])
     if res is None or res.IsNull() or not is_valid(res) or len(solids(res)) != len(solids(shape)):
         return None
@@ -1644,19 +1807,102 @@ def _edge_faces(shape):
     return _EdgeFaces(shape)
 
 
-def shell(shape, remove_faces, thickness: float, outward=False):
-    if thickness <= 0:
-        raise KernelError("Thickness must be positive")
+def _thick_solid(shape, remove_faces, off):
+    """OpenCascade's shell; None if it fails or makes a bad solid (it can turn a solid inside out)."""
     mk = BRepOffsetAPI_MakeThickSolid()
-    off = thickness if outward else -thickness
     try:
         mk.MakeThickSolidByJoin(shape, _list(remove_faces), off, 1e-4)
         mk.Build()
-    except Exception as exc:
-        raise KernelError("Shell failed — try a smaller thickness") from exc
+    except Exception:
+        return None
     if not mk.IsDone():
+        return None
+    out = mk.Shape()
+    try:
+        if out.IsNull() or not is_valid(out) or volume(out) <= 1e-9:
+            return None
+    except Exception:
+        return None
+    return out
+
+
+def _natural_faces_rebuilt(shape):
+    """The solid with each round face (cone, cylinder, sphere, torus) that covers a plain rectangle of its surface
+    made again from the surface and that rectangle — its edges then become true lines and circles. A loft between
+    circles gives a cone whose seam is a Bézier curve and whose surface is a trimmed copy, which OpenCascade's
+    offset (shell, thicken) can't work with. Returns (new solid, {index of a face in `shape`: its new face}), or
+    None if nothing needed it or the rebuild didn't give a good solid."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
+    from OCP.BRepTools import BRepTools
+    from OCP.ShapeFix import ShapeFix_Solid
+    from OCP.TopoDS import TopoDS
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Sphere, GeomAbs_Torus
+    from OCP.TopAbs import TopAbs_SHELL
+    fs = faces(shape)
+    sew = BRepBuilderAPI_Sewing(1e-6)
+    added, n = [], 0
+    for f in fs:
+        nf = f
+        if BRepAdaptor_Surface(f).GetType() in (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Sphere, GeomAbs_Torus):
+            s = BRep_Tool.Surface_s(f)
+            if s.DynamicType().Name() == "Geom_RectangularTrimmedSurface":
+                s = s.BasisSurface()
+            try:
+                u0, u1, v0, v1 = BRepTools.UVBounds_s(f)
+                cand = BRepBuilderAPI_MakeFace(s, u0, u1, v0, v1, 1e-7).Face()
+                a0, a1 = face_info(f)["area"], face_info(cand)["area"]
+                if abs(a0 - a1) <= 1e-6 * max(a0, 1.0):      # the face is the whole rectangle (no holes, trims)
+                    cand.Orientation(f.Orientation())
+                    nf, n = cand, n + 1
+            except Exception:
+                nf = f
+        added.append(nf)
+        sew.Add(nf)
+    if not n:
+        return None
+    try:
+        sew.Perform()
+        sh = sew.SewedShape()
+        if sh.ShapeType() != TopAbs_SHELL:
+            return None
+        sol = BRepBuilderAPI_MakeSolid(TopoDS.Shell(sh)).Solid()
+        fx = ShapeFix_Solid(sol)
+        fx.Perform()
+        sol = fx.Solid()
+    except Exception:
+        return None
+    if not is_valid(sol) or abs(volume(sol) - volume(shape)) > 1e-6 * max(abs(volume(shape)), 1.0):
+        return None
+    new_faces = faces(sol)
+    mapping = {}
+    for i, nf in enumerate(added):
+        got = sew.Modified(nf)
+        hit = next((g for g in new_faces if g.IsSame(got)), None)
+        if hit is None:                                  # (fall back to where the face is)
+            c = np.asarray(face_info(fs[i])["c"], float)
+            hit = min(new_faces, key=lambda g: float(np.linalg.norm(np.asarray(face_info(g)["c"], float) - c)))
+        mapping[i] = hit
+    return sol, mapping
+
+
+def shell(shape, remove_faces, thickness: float, outward=False):
+    if thickness <= 0:
+        raise KernelError("Thickness must be positive")
+    off = thickness if outward else -thickness
+    out = _thick_solid(shape, remove_faces, off)
+    if out is None:
+        # e.g. a loft between two circles: its cone has a Bézier seam OpenCascade can't offset — make its round
+        # faces again from their surfaces and try once more
+        got = _natural_faces_rebuilt(shape)
+        if got is not None:
+            sol, mapping = got
+            fs = faces(shape)
+            idx = [next((i for i, x in enumerate(fs) if x.IsSame(f)), None) for f in remove_faces]
+            if None not in idx:
+                out = _thick_solid(sol, [mapping[i] for i in idx], off)
+    if out is None:
         raise KernelError("Shell failed — try a smaller thickness")
-    return mk.Shape()
+    return out
 
 
 def delete_faces(shape, faces, mode="heal"):
@@ -2605,6 +2851,8 @@ def loft_wires(wires, solid=True, ruled=False, path=None):
     if len(wires) < 2:
         raise KernelError("Select at least two profiles, in order")
     if path is not None:
+        if any(w.ShapeType() == TopAbs_VERTEX for w in wires):
+            raise KernelError("A loft along a path can't start or end at a point")
         try:
             return _pipe_shell(path, list(wires), None, solid=solid)
         except KernelError:
@@ -2612,8 +2860,13 @@ def loft_wires(wires, solid=True, ruled=False, path=None):
                 from None
     from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
     mk = BRepOffsetAPI_ThruSections(bool(solid), bool(ruled), 1e-6)
-    for w in wires:
-        mk.AddWire(_caster("Wire")(w))
+    for i, w in enumerate(wires):
+        if w.ShapeType() == TopAbs_VERTEX:
+            if 0 < i < len(wires) - 1:
+                raise KernelError("A point can only be the first or the last profile of a loft")
+            mk.AddVertex(_caster("Vertex")(w))         # a loft to a point (a cone from a circle and a point …)
+        else:
+            mk.AddWire(_caster("Wire")(w))
     try:
         mk.Build()
     except Exception as exc:
@@ -2894,11 +3147,14 @@ def piece_side(piece, tool) -> float:
         dot = float(n @ got[2])
         if abs(dot) > 0.5:
             return -dot              # the piece's outside faces against the tool's normal: it's on the + side
+    if not solids(piece):                       # a piece of a surface: a point on it
+        return side_of(surface_point_normal(faces(piece)[0])[0], tool)
     return side_of(interior_point_solid(piece), tool)
 
 
 def split_with(shape, tools):
-    """The solids a shape is cut into by any number of cutting surfaces (faces or shells)."""
+    """The solids a shape is cut into by any number of cutting surfaces (faces or shells). A surface (no solids)
+    comes back as its pieces: faces still joined across an edge the tools didn't make stay together."""
     sp = BRepAlgoAPI_Splitter()
     sp.SetArguments(_list([shape]))
     sp.SetTools(_list(list(tools)))
@@ -2906,7 +3162,96 @@ def split_with(shape, tools):
     sp.Build()
     if not sp.IsDone():
         raise KernelError("Split failed")
-    return solids(sp.Shape())
+    if solids(shape):
+        return solids(sp.Shape())
+    return _sheet_pieces(faces(sp.Shape()), tools)
+
+
+def _sheet_pieces(fs, tools):
+    """Faces of a split surface, grouped into pieces: two faces sharing an edge are one piece unless that edge lies
+    on a tool (where the cut was)."""
+    if not fs:
+        return []
+    lo, hi = bbox(compound(fs))
+    tol = float(np.linalg.norm(np.asarray(hi) - np.asarray(lo))) * 1e-6 + 1e-6
+    tool = compound(list(tools))
+    parent = list(range(len(fs)))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    owners = {}
+    for i, f in enumerate(fs):
+        for e in edges(f):
+            key = None
+            for x in owners:
+                if x.IsSame(e):
+                    key = x
+                    break
+            if key is None:
+                owners[e] = [i]
+            else:
+                owners[key].append(i)
+    for e, idx in owners.items():
+        if len(idx) < 2:
+            continue
+        pts = discretize_edge(e)
+        mid = np.asarray(pts[len(pts) // 2], float)
+        if _dist_point_shape(mid, tool) <= tol:
+            continue                                     # the cut: the faces on either side are separate pieces
+        for j in idx[1:]:
+            parent[root(j)] = root(idx[0])
+    groups = {}
+    for i in range(len(fs)):
+        groups.setdefault(root(i), []).append(fs[i])
+    out = []
+    for g in groups.values():
+        if len(g) == 1:
+            out.append(g[0])
+        else:
+            from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
+            sew = BRepBuilderAPI_Sewing(1e-6)
+            for f in g:
+                sew.Add(f)
+            sew.Perform()
+            out.append(sew.SewedShape())
+    return out
+
+
+def split_faces(shape, face_list, tools):
+    """The shape with each of the faces divided where the tools cross it (the curves of their intersection are
+    imprinted); None if no tool crosses any of the faces."""
+    from OCP.BRepFeat import BRepFeat_SplitShape
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
+    sp = BRepFeat_SplitShape(shape)
+    n = 0
+    for f in face_list:
+        for t in tools:
+            sec = BRepAlgoAPI_Section(f, t, False)
+            sec.ComputePCurveOn1(True)
+            sec.Approximation(True)
+            sec.Build()
+            if not sec.IsDone():
+                continue
+            for e in edges(sec.Shape()):
+                try:
+                    sp.Add(_caster("Edge")(e), _caster("Face")(f))
+                    n += 1
+                except Exception:
+                    continue
+    if not n:
+        return None
+    try:
+        sp.Build()
+    except Exception as exc:
+        raise KernelError("Couldn't split those faces") from exc
+    if not sp.IsDone():
+        raise KernelError("Couldn't split those faces")
+    out = sp.Shape()
+    if not is_valid(out) or len(faces(out)) <= len(faces(shape)):
+        return None
+    return out
 
 
 def transform(shape, translate_v=(0, 0, 0), axis_p=(0, 0, 0), axis_d=(0, 0, 1), angle_deg=0.0):
@@ -2945,6 +3290,17 @@ def cylinder(base, direction, radius, height):
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     ax = gp_Ax2(_pnt(base), _dir(direction))
     return BRepPrimAPI_MakeCylinder(ax, float(radius), float(height)).Shape()
+
+
+def prism_from_points(points, vec):
+    """A solid: the flat polygon through `points` (in order) swept along the vector `vec`."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon
+    poly = BRepBuilderAPI_MakePolygon()
+    for q in points:
+        poly.Add(_pnt(q))
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    return BRepPrimAPI_MakePrism(face, _vec(vec)).Shape()
 
 
 def cone(base, direction, r1, r2, height):

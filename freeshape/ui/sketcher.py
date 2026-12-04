@@ -2528,8 +2528,14 @@ class Sketcher:
         ed = self._editor
         if ed is not None:
             self._editor = None
+            had_focus = ed.hasFocus()
             ed.hide()
             ed.deleteLater()
+            vp = ed.parentWidget()
+            if had_focus and vp is not None:
+                # hiding the box would hand the keyboard to the next widget in the window (the feature list …),
+                # and the sketch keys (D, L, R …) would stop working until the view was clicked
+                vp.setFocus()
 
     # ------------------------------------------------------------------ use / trim
     def _use_edge(self, vp, pk, construction=None, click=None, undo=True):

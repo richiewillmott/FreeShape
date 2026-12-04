@@ -127,6 +127,7 @@ QComboBox QAbstractItemView {{ background: {g['INPUT']}; border: 1px solid {g['B
 QLineEdit:focus, QComboBox:focus {{ border-color: {g['ACCENT']}; }}
 QLineEdit[invalid="true"] {{ border-color: {g['ERROR']}; background: {g['INVALID_BG']}; }}
 QFrame#selField {{ border: 1px solid {g['BORDER']}; border-radius: 4px; background: {g['PANEL_ALT']}; }}
+QFrame#selField[hover="true"] {{ border: 1px solid {g['ACCENT']}; background: {g['ACTIVE_FIELD']}; }}
 QFrame#selField[active="true"] {{ border: 2px solid {g['ACCENT']}; background: {g['ACTIVE_FIELD']}; }}
 QCheckBox {{ spacing: 6px; }}
 QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {g['BORDER']}; border-radius: 3px; background: {g['INPUT']}; }}

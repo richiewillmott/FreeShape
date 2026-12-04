@@ -36,7 +36,7 @@ the selection. Right-click a face for **tangent-connected faces**, **adjacent fa
 (every hole of one size, say) and **edges of this face**; right-click an edge for **tangent-connected edges**, its
 **loop** and **edges of the same size**. They add to what's selected.
 
-**Keys** — as Onshape's: `P` default planes on / off (the same as their eyes in the feature list), `Shift+P` hide (or show) all planes and sketches, `Shift+H` sketches,
+**Keys** — as Onshape's: `P` planes on / off — the default ones and yours (the same as their eyes in the feature list), `Shift+P` hide (or show) all planes and sketches, `Shift+H` sketches,
 `Y` hide the selected part (or the one under the mouse), `Shift+Y` show hidden parts, `Shift+I` isolate, `Shift+X`
 section view, `Shift+V` named views, `Shift+R` high quality, `Shift+N` rename, `Shift+Enter` accept and start another
 of the same. In a sketch the letters pick sketch tools (as in Onshape: `M` trim, `X` extend, `B` parallel, `Shift+L`

@@ -114,7 +114,7 @@ def test_up_to_next_and_up_to_face_turn_towards_the_target():
     assert any(abs(z - 10.0) < 1e-6 for z in zs) or len(w.doc.state.parts) == 1   # reaches down to z = 10
 
 
-def test_second_end_up_to_face_turns_the_first_end_away():
+def test_second_end_up_to_face_turns_its_own_arrow():
     from PySide6.QtWidgets import QApplication
     from test_nav import _window
     app, w, vp = _window()
@@ -127,7 +127,8 @@ def test_second_end_up_to_face_turns_the_first_end_away():
     QApplication.processEvents()
     pid, shape = _box(d)
     _pick(d, app, "upto2_face", ("face", F.make_ref(pid, _face_at_z(shape, 10.0), "face", shape)))
-    assert p["flip"] is False                                        # … so the second end, opposite, can reach it
+    # #72: the second end has its own arrow — it turns to reach the face; the first end is left as it was
+    assert p["flip"] is True and p["flip2"] is True and d.widgets["flip2"].isChecked()
     w.cancel_dialog()
 
 

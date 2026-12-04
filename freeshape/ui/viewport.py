@@ -2697,6 +2697,9 @@ class Viewport(QOpenGLWidget):
         if k == Qt.Key_Space and plain and not e.isAutoRepeat():
             self.clear_selection()                       # Space: deselect all, even what is off-screen
             self.set_hover_none()
+            owner = getattr(self.pick_handler, "__self__", None)
+            if hasattr(owner, "clear_active"):
+                owner.clear_active()                     # … and in a feature dialog, empty the box being picked for
             return
         if k in self.ARROW_KEYS and plain and not self.sketcher:
             self.rotate_step(*self.ARROW_KEYS[k])

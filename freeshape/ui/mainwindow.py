@@ -389,7 +389,7 @@ class MainWindow(QMainWindow):
         self.act_section = self._add_action(vm, "Section view", self.toggle_section, "Ctrl+Shift+X")
         self.act_section.setCheckable(True)
         self._add_action(vm, "Zoom to fit", lambda: self.dwg.canvas.fit() if self.is_dwg else self.viewport.fit(), "F")
-        self.act_planes = self._add_action(vm, "Show default planes", self._toggle_planes)
+        self.act_planes = self._add_action(vm, "Show planes", self._toggle_planes)
         self.act_planes.setCheckable(True)
         self.act_planes.setChecked(True)
         self._add_action(vm, "Show all parts", self._show_all_parts)
@@ -1484,6 +1484,8 @@ class MainWindow(QMainWindow):
             used = {r["sketch"] for r in f["params"].get("regions", [])}
             if f["type"] == "hole" and f["params"].get("sketch"):
                 used.add(f["params"]["sketch"])
+            if f["type"] == "hole":
+                used |= {r["sketch"] for r in f["params"].get("points") or [] if r.get("sketch")}
             for item in f["params"].get("profiles", []) if f["type"] == "loft" else []:
                 if item.get("kind") == "region":
                     used.add(item["ref"]["sketch"])
@@ -2147,6 +2149,8 @@ class MainWindow(QMainWindow):
         names |= {nm for _a, nm in getattr(self, "_menu_actions", [])}
         names |= set(F.FEATURE_LABELS)
         names |= {"part", "assembly", "drawing", "error", "folder", "new_folder", "origin", "search", "iso_view"}
+        from .icons import builtin_names
+        names |= builtin_names()            # and those no toolbar shows: the direction arrows, constraint glyphs …
         try:
             from .. import plugins as P
             names |= {"plugin:" + k.split(":", 1)[-1] for k in P.FEATURES}
@@ -3045,6 +3049,8 @@ class MainWindow(QMainWindow):
             self.viewport.update()
             return
         self.viewport.clear_selection()
+        if self.mode == "dialog" and hasattr(self.dialog, "clear_active"):
+            self.dialog.clear_active()
 
     def _parts_list_selection(self):
         """The parts list and the view pick the same parts, as in Onshape: a click in the list adds the part to (or
@@ -3214,19 +3220,23 @@ class MainWindow(QMainWindow):
         self.doc.hidden_parts = set()
         self.doc.notify()
 
+    def _all_plane_ids(self):
+        """The default planes and the planes you made (Plane features)."""
+        return list(STD_PLANES) + self._construction_ids(("plane",))
+
     def _toggle_planes(self):
-        """P / View ▸ Show default planes: hide the Top, Front and Right planes, or show them all again. It sets the
-        same per-plane state as their eyes in the feature list, so the list, the eyes and the view always agree (the
-        tick, already flipped by the time this runs, says which way to go)."""
+        """P / View ▸ Show planes: hide every plane — Top, Front, Right and the ones you made — or show them all
+        again (as Onshape's P). It sets the same per-plane state as their eyes in the feature list, so the list,
+        the eyes and the view always agree (the tick, already flipped by the time this runs, says which way to go)."""
         if self.doc is None or self.is_dwg or self.is_asm or not hasattr(self.doc, "set_features_hidden"):
             self.act_planes.setChecked(not self.act_planes.isChecked())    # nothing to hide here: undo the tick
             return
-        self.doc.set_features_hidden(STD_PLANES, not self.act_planes.isChecked())
+        self.doc.set_features_hidden(self._all_plane_ids(), not self.act_planes.isChecked())
 
     def _sync_planes_action(self):
-        """The Show default planes tick follows the planes: on while any of them is shown."""
+        """The Show planes tick follows the planes: on while any of them is shown."""
         if self.doc is not None and hasattr(self.doc, "hidden_features"):
-            self.act_planes.setChecked(any(n not in self.doc.hidden_features for n in STD_PLANES))
+            self.act_planes.setChecked(any(n not in self.doc.hidden_features for n in self._all_plane_ids()))
 
     def _explode_part(self, pid):
         """Right-click ▸ Explode into solids: open Explode with this part picked."""
