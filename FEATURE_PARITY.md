@@ -4,7 +4,7 @@ Generated from `freeshape/parity.py` — edit that file, then run `python -m fre
 
 Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): features are finished option by option, and any option more than one feature has is built **once** as a shared tool (below) and reused, so it behaves the same everywhere. Options not built yet are listed too.
 
-**Overall: 91%** of the listed options (partial counts half).
+**Overall: 92%** of the listed options (partial counts half).
 
 ✅ done · 🟡 partial · ⬜ to do
 
@@ -36,7 +36,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 | [Helix](#helix) | 83% |
 | [Delete part](#delete-part) | 100% |
 | [Boolean](#boolean) | 100% |
-| [Split](#split) | 90% |
+| [Split](#split) | 100% |
 
 ### Extrude
 
@@ -347,7 +347,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 ### Split
 
-90% · shared tools used: none
+100% · shared tools used: none
 
 - ✅ By plane
 - ✅ By face (flat or curved)
@@ -358,7 +358,7 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 - ✅ Split surfaces
 - ✅ Trim to face boundaries
 - ✅ Keep tools — a surface whose faces did the cutting goes unless ticked
-- ⬜ Split by a whole part or surface body as one tool — pick its faces instead
+- ✅ Split by a whole part or surface body as one tool — picked in the parts list or the view — a hidden one too
 
 ## Shared tools
 

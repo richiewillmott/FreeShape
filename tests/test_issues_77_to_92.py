@@ -396,3 +396,42 @@ def test_sketch_on_a_face_has_its_origin_where_the_world_origin_is():
     assert np.allclose(item[1]["origin"], [0, 0, 10])              # above the origin, not the face's middle
     item = pick_to_item(vp, Pick("face", (pid, top)), {"plane"})
     assert np.allclose(item[1]["origin"], [20, 15, 10])            # other planes: still the face's middle
+
+
+# ---------------------------------------------------------------- #102: a whole part as a Split tool
+def test_split_with_a_surface_part_inside_the_solid():
+    for keep in (True, False):
+        doc = Document()
+        sk, _ = _sketch(doc, {"kind": "std", "name": "Top"}, lambda s: _square(s, 0, 0, 40))
+        _extrude(doc, sk, op="new", depth=20.0)
+        box = next(iter(doc.state.parts))
+        shape = doc.state.parts[box].shape
+        bottom = next(f for f in K.faces(shape) if np.allclose(K.face_info(f).get("n", [0, 0, 0]), [0, 0, -1]))
+        off = doc.make_feature("offset_surface")
+        off["params"].update(faces=[F.make_ref(box, bottom, "face", shape)], distance=2.0, flip=True)
+        doc.add_feature(off)
+        surf = next(i for i in doc.state.parts if i != box)
+        sp = doc.make_feature("split")
+        sp["params"].update(type="part", parts=[box], tools=[{"kind": "part", "ref": surf, "both": True}],
+                            keep_tools=keep)
+        doc.add_feature(sp)
+        assert not doc.errors, doc.errors
+        vols = sorted(round(K.volume(p.shape)) for p in doc.state.parts.values() if K.solids(p.shape))
+        assert vols == [3200, 28800]                   # a 2 mm slab and the rest
+        assert (surf in doc.state.parts) == keep       # Keep tools off: the surface is used up
+
+
+def test_split_dialog_takes_a_part_from_the_parts_list():
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_nav import _window
+    from freeshape.ui.viewport import Pick
+    app, w, vp = _window()
+    pid = next(iter(w.doc.state.parts))
+    w.start_feature("split")
+    app.processEvents()
+    d = w.dialog
+    d.activate(d.fields["tools"])
+    w._part_clicked(pid, None)
+    app.processEvents()
+    assert d.feature["params"]["tools"][0]["kind"] == "part" and d.feature["params"]["tools"][0]["ref"] == pid
+    w.cancel_dialog()

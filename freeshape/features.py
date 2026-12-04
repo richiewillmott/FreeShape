@@ -2473,6 +2473,18 @@ def split_tool_shape(state, tool, around, size, trim=False):
     kind, ref = tool["kind"], tool["ref"]
     if kind == "plane":
         return K.plane_face(resolve_plane(state, ref), around, size)
+    if kind == "part":
+        # a whole part as the tool (#102): a surface body — even one inside the part, or hidden — or a solid,
+        # which cuts with its faces. A one-face surface is extended to cut right through unless Trim is ticked.
+        if ref not in state.parts:
+            raise K.KernelError("A part picked to split with is gone — pick it again")
+        shp = state.parts[ref].shape
+        fs = K.faces(shp)
+        if not fs:
+            raise K.KernelError("That part has no faces to split with")
+        if len(fs) == 1 and not K.solids(shp) and not trim:
+            return K.extended_face(fs[0], size)
+        return shp
     if kind == "face":
         face = resolve(state, ref, "face")[1]
         return face if trim else K.extended_face(face, size)
@@ -2503,7 +2515,9 @@ def run_split(state, f):
     ids = _selected_parts(state, p)
     tools = split_tools(p)
     if not tools:
-        raise K.KernelError("Pick planes, faces or sketch curves to split with")
+        raise K.KernelError("Pick planes, faces, surfaces or sketch curves to split with")
+    if any(t["kind"] == "part" and t["ref"] in ids for t in tools):
+        raise K.KernelError("A part can't split itself — take it out of the parts to split or the tools")
     lo, hi = np.full(3, 1e18), np.full(3, -1e18)
     for pid in ids:
         a, b = K.bbox(state.parts[pid].shape)
@@ -2531,6 +2545,8 @@ def run_split(state, f):
         # Onshape's Keep tools off: a surface whose faces did the cutting is used up (solid parts are never removed)
         for t in tools:
             owner = t["ref"].get("part") if t["kind"] == "face" and isinstance(t["ref"], dict) else None
+            if t["kind"] == "part":
+                owner = t["ref"]
             if owner in state.parts and owner not in ids and not K.solids(state.parts[owner].shape):
                 del state.parts[owner]
 

@@ -1094,12 +1094,12 @@ SCHEMAS = {
         _segments("type", F.SPLIT_TYPES, "part"),
         _sel("parts", "Parts or surfaces to split", {"part"}, visible=lambda p: p.get("type", "part") == "part"),
         _sel("faces", "Faces to split", {"face"}, visible=lambda p: p.get("type") == "face"),
-        _sel("tools", "Split with: planes, faces or sketch curves", {"plane", "face", "path"}),
+        _sel("tools", "Split with: planes, faces, surfaces or sketch curves", {"plane", "face", "path", "part"}),
         {"t": "split_tools", "key": "_split_tools", "visible": lambda p: p.get("type", "part") == "part"},
         _check("trim", "Trim to face boundaries",
-               visible=lambda p: any(t["kind"] == "face" for t in F.split_tools(p))),
+               visible=lambda p: any(t["kind"] in ("face", "part") for t in F.split_tools(p))),
         _check("keep_tools", "Keep tools",
-               visible=lambda p: p.get("type", "part") == "part" and any(t["kind"] == "face"
+               visible=lambda p: p.get("type", "part") == "part" and any(t["kind"] in ("face", "part")
                                                                         for t in F.split_tools(p))),
         {"t": "info", "key": "_info", "text": lambda p: "" if F.split_tools(p) else (
             "Pick one or more: each divides the faces where it crosses them; the part stays one part."

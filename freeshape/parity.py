@@ -326,7 +326,7 @@ FEATURES = {
         ("Split surfaces", None, DONE, ""),
         ("Trim to face boundaries", None, DONE, ""),
         ("Keep tools", None, DONE, "a surface whose faces did the cutting goes unless ticked"),
-        ("Split by a whole part or surface body as one tool", None, TODO, "pick its faces instead"),
+        ("Split by a whole part or surface body as one tool", None, DONE, "picked in the parts list or the view — a hidden one too"),
     ]),
 }
 

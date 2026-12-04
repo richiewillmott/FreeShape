@@ -241,7 +241,8 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   from a circle and a point to one side), and *Start / End condition: Normal to profile* leaves a profile square to
   it, with a magnitude.
 - **Draft** — tilt faces by an angle from a neutral plane, for moulded or 3D-printed parts.
-- **Split** — cut parts or surfaces with planes, flat or curved faces, or sketch curves — several tools at once —
+- **Split** — cut parts or surfaces with planes, flat or curved faces, sketch curves or whole surface parts (click
+  one in the parts list — handy for a surface inside the part, or a hidden one) — several tools at once —
   keeping both sides or just the side each arrow points to. *Trim to face boundaries*: a face cuts only as far as it
   goes. *Keep tools* off: a surface whose faces did the cutting is used up. **Face** split divides the picked faces
   where the tools cross them; the part stays one part.

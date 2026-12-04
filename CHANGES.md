@@ -20,6 +20,10 @@
   as *What to pattern*) open as a plain list under the box, without the black bars above and below it; and a
   selection box shows up to 8 picks in full — it used to cut the last row off and squeeze a scrollbar against the ×s
   with only five. Past 8 it scrolls, with the ×s kept clear of the scrollbar.
+- **Split with a whole part** ([#102](https://github.com/richiewillmott/FreeShape/issues/102)): a surface body (or a
+  solid, which cuts with its faces) can be a Split tool — click it in the parts list, so a surface inside the part,
+  or a hidden one, can be used. A one-face surface cuts right through unless *Trim to face boundaries* is ticked;
+  with *Keep tools* off it is used up.
 
 ## 2.9.0
 
