@@ -18,7 +18,8 @@ cp -f "$APPIMAGE" build/flatpak-src/FreeShape.AppImage
 
 new_enough() {   # flatpak-builder 1.4 or later: older ones run appstream-compose, which the 25.08 SDK no longer has
     local v
-    v="$(flatpak-builder --version 2>/dev/null | awk '{print $2}')"
+    # (it says "flatpak-builder 1.2.2" or "flatpak-builder-1.4.8", depending on the build: take the number)
+    v="$(flatpak-builder --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -1)"
     [ -n "$v" ] && [ "$(printf '%s\n1.4\n' "$v" | sort -V | head -1)" = "1.4" ]
 }
 if command -v flatpak-builder >/dev/null && new_enough; then
