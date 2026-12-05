@@ -16,7 +16,12 @@ OUT="dist/FreeShape-$VER-x86_64.flatpak"
 mkdir -p build/flatpak-src dist
 cp -f "$APPIMAGE" build/flatpak-src/FreeShape.AppImage
 
-if command -v flatpak-builder >/dev/null; then
+new_enough() {   # flatpak-builder 1.4 or later: older ones run appstream-compose, which the 25.08 SDK no longer has
+    local v
+    v="$(flatpak-builder --version 2>/dev/null | awk '{print $2}')"
+    [ -n "$v" ] && [ "$(printf '%s\n1.4\n' "$v" | sort -V | head -1)" = "1.4" ]
+}
+if command -v flatpak-builder >/dev/null && new_enough; then
     BUILDER=(flatpak-builder)
 else
     # (in its sandbox, "user" Flatpaks would be looked for in its own data folder: point it at yours)

@@ -7,11 +7,24 @@
 #   - Actions tab → "Build (Windows, Mac, Linux)" → Run workflow: a test build. The files, a screenshot of
 #     FreeShape running on the Mac and the logs go on a "Test builds" DRAFT release instead — drafts are only
 #     visible to you (Releases page), never to the public. Each test run replaces the previous test files.
+#   - Run workflow with "Release" set (e.g. v3.0.0): builds from the chosen branch and attaches to that published
+#     release instead, replacing its files — to redo a release's downloads after a failed build (re-running the
+#     failed job would use the workflow as it was at the release). "Platforms: linux" redoes just the Linux files.
 # (The file is still called mac.yml because it started as the Mac build.)
 name: Build (Windows, Mac, Linux)
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Attach to this published release (e.g. v3.0.0) instead of the Test builds draft"
+        required: false
+        default: ""
+      platforms:
+        description: "Which to build"
+        type: choice
+        options: [all, linux]
+        default: all
   release:
     types: [published]
 
@@ -24,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Make sure the "Test builds" draft exists
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.release == ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -36,6 +49,7 @@ jobs:
   # ------------------------------------------------------------------ Windows: installer
   windows:
     needs: prepare
+    if: github.event_name == 'release' || inputs.platforms != 'linux'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -83,12 +97,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then TAG="${{ github.event.release.tag_name }}"; else TAG=test-builds; fi
+          TAG="${{ github.event.release.tag_name || inputs.release || 'test-builds' }}"
           gh release upload "$TAG" dist/FreeShape-Setup-*.exe dist/FreeShape-portable-*.zip --clobber
 
   # ------------------------------------------------------------------ Mac: .dmg (Apple Silicon)
   mac:
     needs: prepare
+    if: github.event_name == 'release' || inputs.platforms != 'linux'
     runs-on: macos-latest      # GitHub's current Mac (Apple Silicon)
     timeout-minutes: 60
     steps:
@@ -129,8 +144,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            gh release upload "${{ github.event.release.tag_name }}" dist/*.dmg --clobber
+          TAG="${{ github.event.release.tag_name || inputs.release || 'test-builds' }}"
+          if [ "$TAG" != test-builds ]; then
+            gh release upload "$TAG" dist/*.dmg --clobber
           else
             files=""
             for f in dist/*.dmg mac-screenshot.png app-log.txt build-log.txt test-results.txt; do [ -f "$f" ] && files="$files $f"; done
@@ -164,8 +180,12 @@ jobs:
         run: SKIP_PYINSTALLER=1 PYTHON=python bash packaging/linux/build_deb.sh
       - name: Build the Flatpak (.flatpak), from the same AppImage
         run: |
+          # flatpak-builder from the Flatpak team's own archive: Ubuntu 22.04's (1.2) runs appstream-compose, which
+          # the 25.08 SDK no longer has; 1.4 uses the SDK's appstreamcli
+          sudo add-apt-repository -y ppa:flatpak/stable
           sudo apt-get update -q
           sudo apt-get install -y -q flatpak flatpak-builder
+          flatpak-builder --version
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
           bash packaging/flatpak/build_flatpak.sh dist/*.AppImage
@@ -180,5 +200,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then TAG="${{ github.event.release.tag_name }}"; else TAG=test-builds; fi
+          TAG="${{ github.event.release.tag_name || inputs.release || 'test-builds' }}"
           gh release upload "$TAG" dist/*.AppImage dist/*.deb dist/*.flatpak --clobber
