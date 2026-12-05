@@ -58,6 +58,49 @@ def apply(mode: str):
     globals().update(DARK if MODE == "dark" else LIGHT)
 
 
+def palette():
+    """A Qt palette in the theme's colours. The stylesheet colours FreeShape's own widgets — and sets every widget's
+    text colour — but Qt's file dialogs, message boxes and tooltips take their backgrounds from the palette. Left as
+    the system's, a dark desktop theme put FreeShape's dark text on dark file lists (#103), and FreeShape's dark theme
+    on a light desktop the reverse."""
+    from PySide6.QtGui import QColor, QPalette
+    g = globals()
+    p = QPalette()
+    for role, c in ((QPalette.Window, g["PANEL_ALT"]), (QPalette.WindowText, g["TEXT"]), (QPalette.Base, g["INPUT"]),
+                    (QPalette.AlternateBase, g["PANEL_ALT"]), (QPalette.Text, g["TEXT"]), (QPalette.Button, g["PANEL"]),
+                    (QPalette.ButtonText, g["TEXT"]), (QPalette.ToolTipBase, g["PANEL"]), (QPalette.ToolTipText, g["TEXT"]),
+                    (QPalette.PlaceholderText, g["TEXT_MUTED"]), (QPalette.Highlight, g["ACCENT"]),
+                    (QPalette.HighlightedText, "#ffffff"), (QPalette.Link, g["ACCENT"]), (QPalette.BrightText, g["ERROR"]),
+                    (QPalette.Light, g["PANEL"]), (QPalette.Midlight, g["BORDER"]), (QPalette.Mid, g["BORDER"]),
+                    (QPalette.Dark, g["TEXT_MUTED"]), (QPalette.Shadow, "#000000")):
+        p.setColor(role, QColor(c))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, QColor(g["TEXT_MUTED"]))
+    return p
+
+
+_SYSTEM_ICON_THEME = None
+
+
+def match_icon_theme(mode: str):
+    """Use the light or dark variant of the desktop's icon theme to match FreeShape's: Qt's file dialogs draw their
+    buttons (Back, Up, New folder …) with it, and on a dark desktop Breeze Dark's pale glyphs all but vanish on
+    FreeShape's light panels (#103). Only a variant that's installed is used ("breeze" / "breeze-dark")."""
+    import os
+    from PySide6.QtGui import QIcon
+    global _SYSTEM_ICON_THEME
+    if _SYSTEM_ICON_THEME is None:
+        _SYSTEM_ICON_THEME = QIcon.themeName() or ""
+    name = _SYSTEM_ICON_THEME
+    if not name:
+        return
+    base = name[:-5] if name.lower().endswith("-dark") else name
+    want = base + "-dark" if mode == "dark" else base
+    if want != QIcon.themeName() and any(os.path.isdir(os.path.join(p, want)) for p in QIcon.themeSearchPaths()
+                                         if not p.startswith(":")):
+        QIcon.setThemeName(want)
+
+
 def adapt(css: str) -> str:
     """Translate an inline stylesheet written with light colours to the current theme."""
     if MODE != "dark" or not css:

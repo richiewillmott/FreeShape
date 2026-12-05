@@ -50,6 +50,13 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="3.0.0" date="2026-12-05">
+      <description>
+        <p>Stress and heat simulation of parts, STL meshes imported as solids, redrawn icons, and readable file
+        dialogs on dark desktops.</p>
+      </description>
+      <url type="details">https://github.com/richiewillmott/FreeShape/releases/tag/v3.0.0</url>
+    </release>
     <release version="2.9.0" date="2026-12-04">
       <url type="details">https://github.com/richiewillmott/FreeShape/releases/tag/v2.9.0</url>
     </release>

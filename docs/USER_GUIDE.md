@@ -4,7 +4,7 @@ How everything works, in detail. Back to the [README](../README.md).
 
 ## Home page
 
-FreeShape opens on a home page: start a new Part Studio or Assembly, open a file, import a STEP, or click one of
+FreeShape opens on a home page: start a new Part Studio or Assembly, open a file, import a STEP or STL, or click one of
 your **recent** projects — each card shows a picture of the model, where it's saved, when you last had it open and
 its size. Search the list, right-click a card to show it in its folder or remove it, or drag files onto the window.
 The **⌂ Home** button at the top goes back to it (and back to your work again).
@@ -276,7 +276,7 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   Onshape's *subtract complement*). *Keep tools* leaves the tools (for Union: the parts stay and the union is a new
   part). *Offset the tools* grows them (or, with the arrow, shrinks them) before Subtract or Intersect — all their
   faces or the ones you pick — for a clearance round a part.
-- **Import STEP / BREP** and **Export STEP / STL / BREP** (whole studio, or selected parts from the Parts list).
+- **Import STEP / BREP / STL** and **Export STEP / STL / BREP** (whole studio, or selected parts from the Parts list).
   STL asks for the resolution: Coarse, Medium, Fine or Custom (the largest distance from the true surface, and the
   largest angle between neighbouring facets).
 
@@ -342,6 +342,12 @@ hundreds of parts. An imported STEP is kept in the `.fshape` as exact geometry (
 names and colours), so opening the file later doesn't translate the STEP again. Read STEP files and their 3D view
 are also cached on your computer (`%LOCALAPPDATA%\FreeShape\step_cache` on Windows, `~/.cache/FreeShape/step_cache`
 elsewhere; oldest entries go past 3 GB; safe to delete), so a big model opens quickly the second time.
+
+**STL meshes** — Import (or drag in) an `.stl` and each separate body in it becomes a **solid part** you can model on:
+fillet it, cut it, sketch on its faces. Flat areas are merged back into single faces; curved ones stay made of
+the mesh's triangles, so they can't be filleted as one round face. A body whose mesh has holes in it comes in as a
+surface. Meshes over 200,000 triangles are refused: simplify them first (Decimate in Blender, or MeshLab). An STL
+goes into a Part Studio; to use it in an assembly, insert that part.
 
 **Derived parts** — a part brought in from another Part Studio uses the copy saved in your file while the source
 file hasn't changed since, so the source isn't loaded and rebuilt each time; edit the source (or open it in a tab)
@@ -427,6 +433,54 @@ material use, weight and cost, and exports the layout to DXF.
 The flat is exact: each bend uses *angle × (radius + K × thickness)* of sheet. Not yet: rolled / conical sheet,
 and cuts that cross a bend (they're left out of the flat).
 
+## Simulation
+
+**Simulation** (the beam-on-a-wall button on the Part Studio toolbar) shows how a part stresses and bends under load —
+a linear static analysis, run on your computer.
+
+1. Pick the **Fixed faces** (shown green) — where the part is bolted, glued or clamped.
+2. Pick **Force on faces** (red) and type the total force in newtons, then which way it pushes (down, up, along X or Y,
+   or square into the faces); and / or pick **Pressure on faces** (purple) and type it in MPa (1 MPa = 1 N/mm² = 10 bar).
+3. Choose the **Material** and click **Run**. It runs in the background, so you can keep turning the view; click
+   Cancel to stop it.
+
+The part is then drawn coloured by **von Mises stress** (or **Deflection**), with the colour key in the panel and
+the bending exaggerated so you can see it (untick *Exaggerate* for true scale). The panel gives the largest stress and
+deflection and the **safety factor** — the material's yield strength over the largest stress: under 1 the part
+yields, under 1.5 it's marginal. **Mesh** sets how finely the part is divided: Fine is more accurate round small
+holes and fillets, and slower.
+
+The setup is saved with the Part Studio and its faces follow the model, so change the design and click Run again.
+The largest stress is often right at the edge of a fixed face: a perfectly rigid support is sharper than any real
+bolt or clamp, and that peak grows as the mesh gets finer, so judge the part by the stress a little away from it.
+A part imported from **STL** is slower to simulate (about three times the elements): each little flat facet of its
+curves is a face the mesh has to follow, and a round hole is many faces to pick — pick its large flat faces instead.
+It's one part at a time, one material, small deflections and stresses below yield. Materials are taken as the same
+in every direction, so a 3D-printed part is weaker across its layers than the results say — leave a good margin.
+
+### Heat
+
+Switch the panel to **Heat** to see how hot a part runs — a heatsink, an enclosure, a motor mount.
+
+1. Pick the faces the heat goes into (**Heat in**, orange) and type the power in watts — a chip's power, a motor's
+   losses.
+2. If something holds part of it at a fixed temperature (a water-cooled plate), pick those faces under **Held at a
+   temperature** (blue). Faces sitting on something that barely conducts (a circuit board) go under **Insulated**
+   (grey).
+3. Every other face is cooled by the air. Choose the **Cooling** — still air, a slow or strong fan, water — which
+   sets the convection coefficient beside it (type your own if you know it), the **Finish**, which sets how much heat
+   the surface radiates (anodised or painted radiates well, bare shiny metal hardly at all), and the **Air**
+   temperature. Then **Run**.
+
+The part is coloured by temperature, and the panel gives the hottest point, the average temperature of the heated
+faces and the **thermal resistance** in °C/W — the temperature rise of the heated faces per watt, as heatsink data
+sheets quote it, so you can compare designs directly.
+
+It's the settled temperature (how hot it ends up, not how fast it gets there). The cooling coefficients are typical
+values, and real ones depend on the fin spacing, orientation and air speed. Radiation is worked out as though every
+surface sees the room: between closely spaced fins the surfaces mostly see each other, so a finned heatsink in still
+air will run a little hotter than shown — leave a margin.
+
 ## Drawings
 
 Click **+** → **Create Drawing…** (or Document → New Drawing, or right-click a part → *Create drawing…*). Pick
@@ -497,6 +551,8 @@ This is a capable hobby/prototyping tool, not a replacement for Onshape:
 - Sub-assemblies are rigid (no flexible sub-assemblies yet), and there are no mate limits.
 - Sheet metal has no rolled / conical sheet, and cuts that cross a bend are left out of the flat pattern.
 - Drawings have no broken views, angle dimensions, hole tables, GD&T or multiple sheets yet.
+- Simulation is linear static on one part: no assemblies, contact, vibration (modal) or large deflections yet;
+  heat is steady state only, with no thermal expansion stress yet.
 - The installers aren't code-signed yet, so Windows and macOS warn the first time you run them.
 - **No real-time collaboration, branching or cloud storage** (it is deliberately local).
 - **Reference tracking is geometric**: after an upstream edit, later features re-find their faces, edges and

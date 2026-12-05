@@ -68,6 +68,9 @@ class Document:
         # configuration table: {"rows": [{"name", "vars": {name: expr}, "suppress": [fid]}], "active": index}
         self.configs: dict = {"rows": [], "active": 0}
         self.named_views: dict = {}               # name -> {"target", "R", "scale", "perspective"} (View ▸ Named views)
+        # the Simulation panel's setup: {"material", "mesh", "fixed": [face refs], "force": {"faces", "value",
+        # "direction"}, "pressure": {"faces", "value"}} — face refs as features keep them, found again after edits
+        self.simulation: dict = {}
         self.units = "mm"                         # what lengths are shown and typed in: mm cm m in ft
         self.derived_fallback: dict = {}          # derived feature id -> saved copy of its parts (from the file)
         self.plugin_fallback: dict = {}           # plugin feature id -> saved copy of what it made (from the file)
@@ -130,7 +133,8 @@ class Document:
         return json.dumps({"features": feats, "rollback": self.rollback,
                            "overrides": self.part_overrides, "hidden": sorted(self.hidden_parts),
                            "hidden_features": sorted(self.hidden_features), "folders": self.folders,
-                           "configs": self.configs, "plane_sizes": self.plane_sizes})
+                           "configs": self.configs, "plane_sizes": self.plane_sizes,
+                           "simulation": self.simulation})
 
     def _restore(self, snap: str):
         d = json.loads(snap)
@@ -149,6 +153,7 @@ class Document:
         self.folders = d.get("folders", {})
         self.configs = d.get("configs", {"rows": [], "active": 0})
         self.plane_sizes = dict(d.get("plane_sizes", {}))
+        self.simulation = d.get("simulation", {})
 
     def checkpoint(self):
         """Call before any user-visible change."""
@@ -706,7 +711,8 @@ class Document:
                            "hidden_features": sorted(self.hidden_features), "folders": self.folders,
                            "configs": self.configs, "versions": self.versions, "plane_sizes": self.plane_sizes,
                            "named_views": self.named_views, "units": self.units,
-                           "version_blobs": self.version_blobs, "part_aliases": self.part_aliases}, indent=1)
+                           "version_blobs": self.version_blobs, "part_aliases": self.part_aliases,
+                           "simulation": self.simulation}, indent=1)
 
     def save(self, path=None, version=True):
         """Write the file. Unless version=False (autosave), a save also records an automatic version when the
@@ -804,6 +810,7 @@ class Document:
         doc.versions = d.get("versions", [])
         doc.version_blobs = d.get("version_blobs", {})
         doc.part_aliases = dict(d.get("part_aliases", {}))
+        doc.simulation = d.get("simulation", {}) if isinstance(d.get("simulation"), dict) else {}
         doc.path = path
         nums = [int("".join(c for c in f["id"] if c.isdigit()) or 0) for f in doc.features]
         doc._counter = max(nums + [0])

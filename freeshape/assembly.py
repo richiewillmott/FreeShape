@@ -584,32 +584,36 @@ class AssemblyDoc:
 
     def auto_explode(self):
         """Move every part out from the fixed one(s). Screws and bolts from the library come out towards their
-        heads; other parts go along whichever main axis they sit out on. Parts going the same way are spaced in
-        order (washer, then nut further out), so stacks come apart readably."""
+        heads. Other parts come off the face of a fixed part they sit on — gears on a plate lift straight up,
+        clear of their shafts — and otherwise go along whichever main axis they sit out on. Parts going the same
+        way are spaced in order where they would hit (washer, then nut further out), so stacks come apart
+        readably, while parts side by side lift together."""
         insts = [i for i in self.visible_instances() if i["id"] in self.parts]
         if len(insts) < 2:
             raise K.KernelError("Insert at least two parts first")
         base = [i for i in insts if i.get("fixed")] or [max(insts, key=lambda i: K.volume(self.world_shape(i["id"])))]
-        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
-        for i in base:
-            a, b = K.bbox(self.world_shape(i["id"]))
-            lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+        boxes = [tuple(np.asarray(v, float) for v in K.bbox(self.world_shape(i["id"]))) for i in base]
+        lo = np.min([a for a, _b in boxes], axis=0)
+        hi = np.max([b for _a, b in boxes], axis=0)
         C = (lo + hi) / 2
         alo, ahi = self.bounds()
         size = float(np.linalg.norm(ahi - alo)) or 50.0
-        blo, bhi = lo, hi
+        tol = 1e-6 * size
         groups = {}
         for inst in insts:
             if inst in base:
                 continue
             a, b = K.bbox(self.world_shape(inst["id"]))
+            a, b = np.asarray(a, float), np.asarray(b, float)
             c = (a + b) / 2
             src = inst["source"]
             if src.get("kind") == "std" and src.get("family") in ("iso4762", "iso10642", "iso4017"):
                 v = self.T(inst["id"])[:3, :3] @ np.array([0, 0, 1.0])          # towards the head
             else:
-                v = c - C
-            if np.linalg.norm(v) < 1e-6 * size:
+                v = self._off_face(c, boxes, tol)
+                if v is None:
+                    v = c - C
+            if np.linalg.norm(v) < tol:
                 v = np.array([0, 0, 1.0])
             ax = int(np.argmax(np.abs(v)))
             sgn = 1.0 if v[ax] >= 0 else -1.0
@@ -617,19 +621,51 @@ class AssemblyDoc:
         self.checkpoint()
         steps = []
         gap = size * 0.12
+
+        def side(ax, sgn, a, b):
+            """(near, far) of a box along the direction: its side facing the base, and its outside."""
+            return (float(a[ax]), float(b[ax])) if sgn > 0 else (float(-b[ax]), float(-a[ax]))
+
+        def overlaps(ax, a, b, a2, b2):
+            """Do two boxes overlap across the direction (would one hit the other moving along it)?"""
+            return all(a[k] < b2[k] - tol and a2[k] < b[k] - tol for k in range(3) if k != ax)
         for (ax, sgn), items in groups.items():
             d = np.zeros(3)
             d[ax] = sgn
-            edge = float(bhi[ax] if sgn > 0 else -blo[ax])          # the base's outside face, that way
+            placed = []                     # (box, far side, far side once moved) of the parts already out
             for _pos, iid, a, b in sorted(items, key=lambda t: t[0]):   # nearest the base first
-                near = float(a[ax] if sgn > 0 else -b[ax])         # the part's side facing the base
-                far = float(b[ax] if sgn > 0 else -a[ax])
-                dist = max(edge + gap - near, gap)                 # clear the base (and the part before it)
+                near, far = side(ax, sgn, a, b)
+                # clear the fixed parts in the way (a shaft it sits on, the plate under it) and the parts already
+                # moved out from between it and the base (a nut goes beyond its washer — but a gear meshing beside
+                # another, level with it, lifts with it); nothing in the way: just clear the base
+                walls = [side(ax, sgn, a2, b2)[1] for a2, b2 in boxes if overlaps(ax, a, b, a2, b2)]
+                walls += [f for (a2, b2), f2, f in placed if overlaps(ax, a, b, a2, b2) and f2 <= near + tol]
+                edge = max(walls) if walls else side(ax, sgn, lo, hi)[1]
+                dist = max(edge + gap - near, gap)
                 steps.append({"ids": [iid], "dir": d.tolist(), "dist": dist})
-                edge = far + dist                                  # the next one goes beyond this one
+                placed.append(((a, b), far, far + dist))
         self.explode = {"steps": steps, "amount": 1.0}
         self.notify()
         return len(steps)
+
+    @staticmethod
+    def _off_face(c, boxes, tol):
+        """The way a part centred at c comes off a fixed part it sits on: out of the one face of a fixed part's box
+        that c lies beyond (inside the box's span the other two ways) — the nearest such face. None if c sits
+        off no single face (beyond a corner or an edge of every box, or inside them)."""
+        best = None
+        for lo, hi in boxes:
+            out = [(k, c[k] - hi[k]) if c[k] > hi[k] + tol else (k, lo[k] - c[k]) if c[k] < lo[k] - tol else None
+                   for k in range(3)]
+            beyond = [o for o in out if o is not None]
+            if len(beyond) != 1:
+                continue
+            k, dist = beyond[0]
+            if best is None or dist < best[0]:
+                v = np.zeros(3)
+                v[k] = 1.0 if c[k] > hi[k] else -1.0
+                best = (dist, v)
+        return None if best is None else best[1]
 
     def visible_instances(self):
         return [i for i in self.instances if not i.get("hidden") and i["id"] in self.parts]

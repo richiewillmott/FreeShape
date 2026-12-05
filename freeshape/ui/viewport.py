@@ -193,6 +193,11 @@ class Viewport(QOpenGLWidget):
         # its edges in red, as Onshape does: [(polyline, (r, g, b), width)]. Not picked.
         self.outlines = []
         self.face_colors = {}     # part id -> {face index: (r, g, b)}
+        # simulation results: {"verts", "normals" (n, 3) float32, "tris" (m, 3) uint32, "colors" (n, 3) float32,
+        # "edges" (k, 2, 3) float32 segments} drawn shaded with a colour per vertex
+        self.sim_view = None
+        # a panel's own colour for the picks in one of its boxes: {box key: (r, g, b)} (else the selection colour)
+        self.overlay_colors = {}
         self.section = None       # K.Plane when the section view is on (material on the -normal side is kept)
         self._section_cache_key = None
         self._section_meshes = {}
@@ -979,6 +984,40 @@ class Viewport(QOpenGLWidget):
         GL.glDisableClientState(GL.GL_NORMAL_ARRAY)
         GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
 
+    def _draw_sim_view(self):
+        """Simulation results: the (deformed) part coloured by stress or deflection, with its face edges."""
+        v = self.sim_view
+        if not len(v["tris"]):
+            return
+        GL.glEnable(GL.GL_LIGHTING)
+        GL.glEnable(GL.GL_COLOR_MATERIAL)
+        GL.glColorMaterial(GL.GL_FRONT_AND_BACK, GL.GL_AMBIENT_AND_DIFFUSE)
+        GL.glMaterialfv(GL.GL_FRONT_AND_BACK, GL.GL_SPECULAR, (0.15, 0.15, 0.15, 1))
+        self._use_shiny(False)
+        GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+        GL.glPolygonOffset(1.0, 1.0)
+        GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
+        GL.glEnableClientState(GL.GL_NORMAL_ARRAY)
+        GL.glEnableClientState(GL.GL_COLOR_ARRAY)
+        GL.glVertexPointer(3, GL.GL_FLOAT, 0, v["verts"])
+        GL.glNormalPointer(GL.GL_FLOAT, 0, v["normals"])
+        GL.glColorPointer(3, GL.GL_FLOAT, 0, v["colors"])
+        GL.glDrawElements(GL.GL_TRIANGLES, v["tris"].size, GL.GL_UNSIGNED_INT, v["tris"])
+        GL.glDisableClientState(GL.GL_COLOR_ARRAY)
+        GL.glDisableClientState(GL.GL_NORMAL_ARRAY)
+        GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
+        GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
+        GL.glDisable(GL.GL_LIGHTING)
+        e = v.get("edges")
+        if e is not None and len(e):
+            GL.glLineWidth(1.2)
+            GL.glColor3f(0.12, 0.13, 0.15)
+            GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
+            GL.glVertexPointer(3, GL.GL_FLOAT, 0, e)
+            GL.glDrawArrays(GL.GL_LINES, 0, len(e) * 2)
+            GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
+            GL.glLineWidth(1.4)
+
     def _draw_polyline(self, pts, closed=False):
         if len(pts) < 2:
             return
@@ -1294,12 +1333,16 @@ class Viewport(QOpenGLWidget):
                 GL.glDisable(GL.GL_LINE_STIPPLE)
         GL.glDepthRange(0, 1)
 
+        if self.sim_view is not None:
+            self._draw_sim_view()
+
         # ---- dialog selections (drawn on top of the preview)
         if self.overlays:
             GL.glDepthRange(0, 0.998)
             for key, (kind, g) in self.overlays:
                 hov = self.hover is not None and self.hover.kind == "overlay" and self.hover.key == key
-                col = theme.HOVER if hov else theme.SELECT
+                own = self.overlay_colors.get(key[0]) if isinstance(key, tuple) and self.overlay_colors else None
+                col = theme.HOVER if hov else own or theme.SELECT
                 if kind == "mesh":
                     GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
                     GL.glPolygonOffset(-1.0, -1.0)

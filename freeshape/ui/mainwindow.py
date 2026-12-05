@@ -127,8 +127,9 @@ class MainWindow(QMainWindow):
         self.docs = {}              # tab key -> Document
         self._views = {}            # tab key -> saved camera state
         self._studio_counter = 0
-        self.mode = "idle"          # idle | dialog | sketch
+        self.mode = "idle"          # idle | dialog | sketch | simulation
         self.dialog = None
+        self.sim_panel = None       # the Simulation panel while it's open (mode "simulation")
         self.sketcher = None
         self.sk_ctx = None
         self.sketch_waiting_for_plane = False
@@ -349,8 +350,8 @@ class MainWindow(QMainWindow):
         self._add_action(m, "Save", self.save, "Ctrl+S")
         self._add_action(m, "Save as…", self.save_as, "Ctrl+Shift+S")
         m.addSeparator()
-        self._add_action(m, "Import STEP / BREP (new tab)…", self.import_step)
-        self._add_action(m, "Import STEP / BREP into this tab…", lambda: self.import_step(into_current=True))
+        self._add_action(m, "Import STEP / BREP / STL (new tab)…", self.import_step)
+        self._add_action(m, "Import STEP / BREP / STL into this tab…", lambda: self.import_step(into_current=True))
         self._add_action(m, "Export STEP…", lambda: self.export(None, "step"))
         self._add_action(m, "Export STL…", lambda: self.export(None, "stl"))
         self._add_action(m, "Export BREP…", lambda: self.export(None, "brep"))
@@ -596,7 +597,8 @@ class MainWindow(QMainWindow):
               "link reference copy other studio"),
             C("configs", "Configurations", "Sizes or versions of this Part Studio from a table of variable values.",
               self.edit_configs, "configuration family table sizes variants"),
-            C("import", "Import STEP", "Open a STEP file in a new tab.", lambda: self.import_step(), "open file",
+            C("import", "Import STEP / STL", "Open a STEP, BREP or STL file in a new tab.", lambda: self.import_step(),
+              "open file mesh stl",
               "File"),
             C("export", "Export", "Export the model as STEP or STL.", lambda: self.export(None, None),
               "save stl step", "File"),
@@ -808,6 +810,10 @@ class MainWindow(QMainWindow):
         self.btn_flat = self._tb(h, "flat", "Flat pattern — show sheet metal parts unfolded", self.toggle_flat,
                                  checkable=True)
         h.addWidget(_sep())
+        self.btn_sim = self._tb(h, "simulation", "Simulation — stress and deflection of a part under load, or how hot "
+                                "it runs with heat going in (a heatsink)", lambda: self.toggle_simulation(),
+                                checkable=True)
+        h.addWidget(_sep())
         # the Part Studio itself: variables, configurations, linked parts, history, plugins
         self._tb_group(h, [("variable", "Variable — a #name for any dimension: a length, angle, number or text, or "
                             "measured from the model (it follows the model)", F_("measure_value")),
@@ -833,7 +839,7 @@ class MainWindow(QMainWindow):
         self.config_box.hide()
         h.addWidget(self.config_box)
         h.addWidget(_sep())
-        self._tb(h, "import", "Import STEP (opens in a new tab)", lambda: self.import_step())
+        self._tb(h, "import", "Import STEP / STL (opens in a new tab)", lambda: self.import_step())
         self._tb(h, "export", "Export STEP / STL / BREP", lambda: self.export(None, None))
         h.addStretch(1)
         self.btn_section = self._tb(h, "section", "Section view (Ctrl+Shift+X) — select a face or plane first to cut there",
@@ -1354,6 +1360,9 @@ class MainWindow(QMainWindow):
             self.dialog.schedule_preview()
         elif self.mode == "sketch" and self.sk_ctx and self.sketcher:
             self._sketch_changed(True)
+        elif self.mode == "simulation" and self.sim_panel is not None:
+            self.sim_panel.model_changed()
+            self._show_state(self.doc.state)
         self._update_feature_hl()
         self.btn_undo.setEnabled(self.doc.can_undo())
         self.btn_redo.setEnabled(self.doc.can_redo())
@@ -1412,9 +1421,12 @@ class MainWindow(QMainWindow):
         if self.is_asm:
             self.asm.show_scene()
             return
+        hidden = set(self.doc.hidden_parts)
+        if self.mode == "simulation" and self.sim_panel is not None:
+            hidden |= self.sim_panel.hidden_parts()          # its results are drawn in its place
         parts = [(p.id, self._flat_or_folded(state, p), p.color,
                   None if self._flat_on(state, p) else p.face_colors)
-                 for p in state.parts.values() if p.id not in self.doc.hidden_parts]
+                 for p in state.parts.values() if p.id not in hidden]
         sketches = []
         for fid, sr in state.sketches.items():
             if fid in self.doc.hidden_features and fid != active_sketch and fid not in also_show:
@@ -1430,6 +1442,8 @@ class MainWindow(QMainWindow):
     def start_feature(self, ftype, edit_fid=None):
         if self.is_asm or self.is_dwg:
             return
+        if self.mode == "simulation":
+            self.close_simulation()            # editing the model: the setup is kept, Run again afterwards
         if ftype == "derived":
             self._derived_dialog(edit_fid)
             return
@@ -1578,6 +1592,8 @@ class MainWindow(QMainWindow):
 
     def edit_feature(self, fid):
         f = self.doc.feature(fid)
+        if f is not None and self.mode == "simulation":
+            self.close_simulation()            # editing the model: the setup is kept, Run again afterwards
         if f is None or self.mode != "idle":
             return
         from .. import plugins as _plugins
@@ -1595,6 +1611,8 @@ class MainWindow(QMainWindow):
 
     # ================================================================== sketch mode
     def start_sketch(self, edit_fid=None):
+        if self.mode == "simulation" and not self.is_asm and not self.is_dwg:
+            self.close_simulation()            # (as start_feature)
         if self.mode != "idle" or self.is_asm or self.is_dwg:
             return
         extra, base = [], None
@@ -2204,6 +2222,8 @@ class MainWindow(QMainWindow):
         from . import icons as ICONS
         theme.apply(mode)
         ICONS.set_ink(theme.ICON_INK)
+        QApplication.instance().setPalette(theme.palette())    # file dialogs, message boxes follow the theme (#103)
+        theme.match_icon_theme(theme.MODE)                     # … and their buttons' icons
         self.setStyleSheet(theme.stylesheet())
         self._adapt_tree(self, include_root=False)
         for b in self.findChildren(QToolButton):
@@ -2312,21 +2332,21 @@ class MainWindow(QMainWindow):
             self.new_doc()
 
     def open_any(self, path):
-        """Open a FreeShape document, or import a STEP file — whatever the file is."""
+        """Open a FreeShape document, or import a STEP / BREP / STL file — whatever the file is."""
         if not os.path.exists(path):
             QMessageBox.information(self, APP_NAME, f"“{os.path.basename(path)}” can't be found — it may have "
                                     "been moved or deleted.")
             return
         ext = os.path.splitext(path)[1].lower()
-        if ext in (".step", ".stp", ".brep", ".brp"):
+        if ext in (".step", ".stp", ".brep", ".brp", ".stl"):
             if self.mode != "idle":
                 self._leave_modes()
             self.import_step_file(path)
         elif ext in (".fshape", ".fcad", ".fasm", ".fdwg"):
             self.open_file(path)
         else:
-            QMessageBox.information(self, APP_NAME, "FreeShape opens .fshape, .fasm and .fdwg documents, STEP files "
-                                    "and BREP files.")
+            QMessageBox.information(self, APP_NAME, "FreeShape opens .fshape, .fasm and .fdwg documents, and STEP, "
+                                    "BREP and STL files.")
             return
         self.show_workspace()
 
@@ -2569,6 +2589,62 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.status.showMessage(f"Couldn't unfold {p.name}: {e}", 6000)
             return p.shape
+
+    # ------------------------------------------------------------------ simulation
+    def toggle_simulation(self, kind=None):
+        """Open the Simulation panel (in `kind`, "stress" or "heat", else as it was left), switch it to the other
+        kind, or close it when it's already showing that kind."""
+        if self.mode == "simulation" and self.sim_panel is not None:
+            if kind is None or kind == self.sim_panel.kind:
+                self.close_simulation()
+            else:
+                self.sim_panel.set_kind(kind)
+            return
+        if self.is_asm or self.is_dwg or self.doc is None:
+            self._sync_sim_buttons()
+            return
+        if self.mode != "idle":
+            self._leave_modes()
+        try:
+            import gmsh  # noqa: F401
+            import skfem  # noqa: F401
+        except ImportError:
+            self._sync_sim_buttons()
+            QMessageBox.information(self, APP_NAME, "Simulation needs the gmsh, scipy and scikit-fem packages, "
+                                    "which this copy of FreeShape doesn't have.\n\npip install gmsh scipy scikit-fem")
+            return
+        from .simulation_ui import SimulationPanel
+        self.mode = "simulation"
+        self.viewport.feature_hl = self.viewport.feature_sel = None
+        self.viewport.clear_selection()
+        self.sim_panel = SimulationPanel(self)
+        self._adapt_tree(self.sim_panel)
+        self.sim_panel.closed.connect(self.close_simulation)
+        self.viewport.pick_handler = self.sim_panel.handle_pick
+        if kind is not None:
+            self.sim_panel.set_kind(kind)
+        self._sync_sim_buttons()
+        self.measure.hide()
+
+    def _sync_sim_buttons(self):
+        """The Simulation toolbar button shows whether the panel is open."""
+        self.btn_sim.setChecked(self.mode == "simulation" and self.sim_panel is not None)
+
+    def close_simulation(self):
+        panel, self.sim_panel = self.sim_panel, None
+        if panel is not None:
+            panel.shutdown()
+            panel.hide()
+            panel.deleteLater()
+        if self.mode == "simulation":
+            self.mode = "idle"
+        vp = self.viewport
+        vp.pick_handler = None
+        vp.select_filter = None
+        self._sync_sim_buttons()
+        if self.doc is not None and not self.is_asm and not self.is_dwg:
+            self._show_state(self.doc.state)
+        vp.update()
 
     def toggle_flat(self, *_):
         self._flat_view = not getattr(self, "_flat_view", False)
@@ -3514,6 +3590,8 @@ class MainWindow(QMainWindow):
             self.cancel_dialog()
         elif self.mode == "sketch":
             self.cancel_sketch()
+        elif self.mode == "simulation":
+            self.close_simulation()
 
     # ------------------------------------------------------------------ tabs
     # ------------------------------------------------------------------ units
@@ -4222,8 +4300,9 @@ class MainWindow(QMainWindow):
     def open_dialog(self):
         self._leave_modes()
         path, _ = filedlg.getOpenFileName(
-            self, "Open", "", "FreeShape documents, STEP and BREP files (*.fshape *.fasm *.fdwg *.fcad *.step *.stp *.brep *.brp);;"
+            self, "Open", "", "FreeShape documents, STEP, BREP and STL files (*.fshape *.fasm *.fdwg *.fcad *.step *.stp *.brep *.brp *.stl);;"
             "Part Studios (*.fshape *.fcad);;Assemblies (*.fasm);;Drawings (*.fdwg);;STEP files (*.step *.stp);;BREP files (*.brep *.brp);;"
+            "STL meshes (*.stl);;"
             "All files (*)")
         if path:
             self.open_any(path)
@@ -4328,43 +4407,62 @@ class MainWindow(QMainWindow):
     def import_step(self, into_current=False):
         if self.mode != "idle":
             self._leave_modes()
-        path, _ = filedlg.getOpenFileName(self, "Import", "", "STEP or BREP files (*.step *.stp *.brep *.brp);;"
-                                              "STEP files (*.step *.stp);;BREP files (*.brep *.brp);;All files (*)")
+        path, _ = filedlg.getOpenFileName(self, "Import", "", "STEP, BREP or STL files (*.step *.stp *.brep *.brp *.stl);;"
+                                              "STEP files (*.step *.stp);;BREP files (*.brep *.brp);;"
+                                              "STL meshes (*.stl);;All files (*)")
         if path:
             self.import_step_file(path, into_current)
 
     def import_step_file(self, path, into_current=False):
+        """Import a STEP, BREP or STL file as an Import feature (in a new tab, or into this one). An STL mesh is
+        turned into solids once and kept as exact geometry, as a STEP is."""
         from .progress import ImportProgress, read_step_in_background
-        if into_current and self.is_asm:
-            n = self.asm.insert_step(path)
-            self.status.showMessage(f"Inserted {n} part(s) from {os.path.basename(path)}", 5000)
-            return
         fname = os.path.basename(path)
-        with open(path, "rb") as fh:
-            raw = fh.read()
+        stl = fname.lower().endswith(".stl")
+        if into_current and self.is_asm:
+            if stl:
+                QMessageBox.information(self, APP_NAME, "An STL mesh goes into a Part Studio: import it there (it "
+                                        "becomes a solid part), then insert that part into the assembly.")
+                return
+            n = self.asm.insert_step(path)
+            self.status.showMessage(f"Inserted {n} part(s) from {fname}", 5000)
+            return
+        if not stl:
+            with open(path, "rb") as fh:
+                raw = fh.read()
         prog = ImportProgress(self, f"Importing {fname}")
         try:
-            if not F.is_brep_name(fname) and not read_step_in_background(raw, prog, self):
-                self.status.showMessage("Import cancelled", 5000)
-                return
-            params = {"data": base64.b64encode(raw).decode(), "filename": fname}
-            if not F.is_brep_name(fname):
-                # keep the parts as exact geometry, so opening the file never translates the STEP again
+            if stl:
                 try:
-                    items = K._STEP_CACHE.get(K.step_cache_key(raw))
-                    if items is None:
-                        import tempfile
-                        with tempfile.NamedTemporaryFile(suffix=".step", delete=False) as tmp:
-                            tmp.write(raw)
-                        try:
-                            items = K.import_step_with_colors(tmp.name)
-                        finally:
-                            os.unlink(tmp.name)
-                    b64, meta = K.pack_import(items)
-                    K.adopt_import(K.step_cache_key(raw), b64)
-                    params = {"brep": b64, "meta": meta, "filename": fname}
-                except Exception:
-                    pass                       # keep the STEP itself; it still opens, just more slowly
+                    items = K.import_stl(path, prog.stage)
+                except Exception as e:
+                    prog.close()
+                    QMessageBox.warning(self, APP_NAME, f"Couldn't import {fname}:\n{e}")
+                    return
+                b64, meta = K.pack_import(items)
+                params = {"brep": b64, "meta": meta, "filename": fname}
+            else:
+                if not F.is_brep_name(fname) and not read_step_in_background(raw, prog, self):
+                    self.status.showMessage("Import cancelled", 5000)
+                    return
+                params = {"data": base64.b64encode(raw).decode(), "filename": fname}
+                if not F.is_brep_name(fname):
+                    # keep the parts as exact geometry, so opening the file never translates the STEP again
+                    try:
+                        items = K._STEP_CACHE.get(K.step_cache_key(raw))
+                        if items is None:
+                            import tempfile
+                            with tempfile.NamedTemporaryFile(suffix=".step", delete=False) as tmp:
+                                tmp.write(raw)
+                            try:
+                                items = K.import_step_with_colors(tmp.name)
+                            finally:
+                                os.unlink(tmp.name)
+                        b64, meta = K.pack_import(items)
+                        K.adopt_import(K.step_cache_key(raw), b64)
+                        params = {"brep": b64, "meta": meta, "filename": fname}
+                    except Exception:
+                        pass                       # keep the STEP itself; it still opens, just more slowly
             if into_current:
                 doc = self.doc
             else:

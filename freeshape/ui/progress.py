@@ -61,6 +61,9 @@ class ImportProgress:
         self._pump()
 
     def close(self):
+        if getattr(self, "_closed", False):          # safe to call twice (e.g. before a message, then in finally)
+            return
+        self._closed = True
         self.d.reset()
         self.d.hide()
         self.d.deleteLater()

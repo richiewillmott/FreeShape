@@ -36,8 +36,20 @@ ezdxf — DXF export
   Licence: MIT
   https://github.com/mozman/ezdxf
 
+Gmsh — the mesher for simulation
+  Licence: GNU General Public License v2 or later (compatible with FreeShape's GPL v3)
+  https://gmsh.info  ·  https://gitlab.onelab.info/gmsh/gmsh
+
+SciPy — sparse solvers for simulation
+  Licence: BSD 3-Clause
+  https://scipy.org
+
+scikit-fem — finite elements for simulation
+  Licence: BSD 3-Clause
+  https://github.com/kinnala/scikit-fem
+
 PyInstaller (used to build FreeShape.exe)
   Licence: GPL v2 with a bootloader exception (allows distributing the built program under any licence)
   https://pyinstaller.org
 
-The full texts of the GNU LGPL v2.1 and v3 are available at https://www.gnu.org/licenses/.
+The full texts of the GNU GPL v2 and the GNU LGPL v2.1 and v3 are available at https://www.gnu.org/licenses/.

@@ -3,9 +3,9 @@
 **Parametric CAD that works like Onshape, but free, offline and yours.** Windows, Mac and Linux. No cloud, no
 account, no public-by-default designs.
 
-![FreeShape demo: change a number and the part rebuilds, surfaces that turn into a solid, a gear assembly with an exploded view, and a 2D drawing](docs/images/freeshape_demo.gif)
+![FreeShape demo: change a number and the part rebuilds, sketch lines that become surfaces and then a solid, a gear train that turns and explodes, stress and heat simulation, and a 2D drawing](docs/images/freeshape_demo.gif)
 
-**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new](CHANGES.md)
+**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.0](docs/releases/3.0.0.md)
 
 ## Why
 
@@ -15,52 +15,41 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 
 ## What you can do
 
-- **Part Studios** — constrained sketches (polygons, conics, splines, DXF and image import …); extrude, revolve,
-  sweep and loft as solids, surfaces or thin walls; fillets, chamfers, shell, draft, ribs, holes and real ISO threads;
-  surface tools (fill, thicken, enclose, offset); move or delete faces of imported parts; springs along a helix;
-  patterns, mirror, booleans, split; variables with units, and variables *measured from the model* that follow every
-  change.
+- **Part Studios** — constrained sketches (splines, conics, DXF and image import …); extrude, revolve, sweep and loft
+  as solids, surfaces or thin walls; fillets, chamfers, shell, draft, ribs, holes and real ISO threads; surface tools;
+  patterns, mirror, booleans; variables with units, including ones *measured from the model*.
 - **Assemblies** — Onshape-style mates, sub-assemblies, gear / rack / screw relations, a standard parts library
   (ISO screws, nuts, bearings), exploded views, interference check and bill of materials.
 - **Drawings** — projected, section and detail views, dimensions that follow the model, parts lists and balloons;
   export **PDF** or **DXF with real AutoCAD dimensions**.
-- **Sheet metal** — flanges, hems, jogs and tabs, exact flat patterns with bend lines, and nesting on stock
-  sheets for laser cutting.
-- **Configurations, derived parts and version history** — many sizes from one table, and a readable *what
-  changed* between any two versions, shown in 3D.
-- **Import and export** — STEP (with colours, fast even with hundreds of parts), STL for 3D printing, BREP;
-  pictures (PNG) with a transparent background.
-- **Plugins and scripts** — ready-made Gridfinity bins, timing pulleys, gears, Lighten pockets, laser-cut boxes and
-  batch export, or write your own in Python ([PLUGINS.md](PLUGINS.md)); export any project as a Python script that
-  builds it again.
+- **Sheet metal** — flanges, hems, jogs and tabs, exact flat patterns with bend lines, and nesting for laser cutting.
+- **Simulation** — stress, deflection and safety factor under load; temperatures and a heatsink's °C/W.
+- **Configurations, derived parts and version history** — many sizes from one table, and a readable *what changed*
+  between any two versions, shown in 3D.
+- **Import and export** — STEP (with colours), STL both ways (meshes come in as solids you can model on), BREP, and
+  PNG pictures with a transparent background.
+- **Plugins and scripts** — Gridfinity bins, timing pulleys, gears, laser-cut boxes and more, or write your own in
+  Python ([PLUGINS.md](PLUGINS.md)).
 
 | Part Studio | Assemblies | Drawings | Sheet metal |
 |---|---|---|---|
-| ![](docs/screenshot.png) | ![](docs/images/assembly.png) | ![](docs/images/drawing.png) | ![](docs/images/sheet_metal.png) |
+| ![A part in the Part Studio](docs/screenshot.png) | ![A gear assembly](docs/images/assembly.png) | ![A 2D drawing with dimensions](docs/images/drawing.png) | ![A sheet metal part and its flat pattern](docs/images/sheet_metal.png) |
 
-## New in 2.9
+## New in 3.0: simulation
 
-- **Extrude along any direction** — an edge, axis, flat face or plane — with a starting offset and a second end that
-  has its own arrow.
-- **Holes from any number of sketches**, each flipped as you like, starting where they go into the part — and nut
-  pockets (hex or square) for captive nuts.
-- **Loft to a point**, and *Normal to profile* start / end conditions.
-- **Fillet without tangent propagation**, **Boolean offset** (a clearance round what you subtract), **Face split**.
-- **Mate connectors placed as in Onshape** — every place on a face shown under the mouse, and their axes realigned to
-  an edge, axis, face or plane.
-- **Selection boxes as Onshape's**, and the mouse wheel to change a number box's value.
+Check a design before you make it. Pick the faces that are held and the faces that are pushed — or where the heat
+goes in and how the part is cooled — and click Run. The answer is coloured on the part, worked out on your own
+computer: no upload, no paid plan.
 
-### New in 2.8
+| **Stress** — will it hold? | **Heat** — how hot will it run? |
+|---|---|
+| ![Stress simulation: an aluminium bracket held by its bolt hole, 400 N on its base, coloured by von Mises stress with a safety factor of 2.1](docs/images/simulation_stress.png) | ![Heat simulation: a finned aluminium heatsink with 15 W into its pad, in still air, coloured by temperature, 3.71 °C/W](docs/images/simulation_heat.png) |
+| Von Mises stress and deflection under forces and pressures, and a **safety factor** against the material's yield. | Watts in, faces held at a temperature or insulated, cooled by air or water and radiation — with a heatsink's **°C/W**. |
 
-- **Save image** — the 3D view as a PNG with a transparent background, up to three times as sharp as the screen.
-- **Named views** can be used in drawings, and shared by every file on your computer.
-- **Parts list in sections** — solids, compounds, surfaces and curves, each with an eye to hide or show them all.
-- **Sketch patterns with a live preview** — any number of curves, lines included, in one or two directions; and box
-  selection in more sketch tools.
-- **More to pick as an axis** — round faces and mate connectors, as well as edges and sketch lines.
-- **Update notice** — FreeShape tells you when there's a newer release; whether to get it is up to you.
-
-Release notes: [2.9.0](docs/releases/2.9.0.md), [2.8.1](docs/releases/2.8.1.md), [2.8.0](docs/releases/2.8.0.md), [2.7.0](docs/releases/2.7.0.md). Full history in [CHANGES.md](CHANGES.md).
+Also in 3.0: **STL meshes as solids**, **every icon redrawn** in one clean isometric style, a **Flatpak** for
+Bazzite, Fedora Silverblue, SteamOS and Mint, and readable Open / Save dialogs on dark desktops.
+[Release notes](docs/releases/3.0.0.md) · [how to use simulation](docs/USER_GUIDE.md#simulation) · full history in
+[CHANGES.md](CHANGES.md).
 
 ## Install
 
@@ -71,15 +60,14 @@ Grab the file for your system from the [latest release](https://github.com/richi
 | **Windows** | `FreeShape-Setup-<version>.exe` (or the portable zip) | SmartScreen warning: **More info → Run anyway** |
 | **Mac** (Apple Silicon) | `FreeShape-<version>-mac-arm64.dmg` | Drag to Applications, then right-click → **Open** |
 | **Linux** | `FreeShape-<version>-x86_64.AppImage` | `chmod +x` it and run; or `am -i freeshape` |
-| **Debian / Ubuntu** | `freeshape_<version>_amd64.deb` | `sudo apt install ./freeshape_<version>_amd64.deb`, then FreeShape is in your app menu |
-| **Flatpak** (Bazzite, Fedora Silverblue, SteamOS, Mint …) | `FreeShape-<version>-x86_64.flatpak` | `flatpak install --user FreeShape-<version>-x86_64.flatpak` (or double-click it) — FreeShape in your app menu, and its files with their own icons, opening in it |
+| **Debian / Ubuntu** | `freeshape_<version>_amd64.deb` | `sudo apt install ./freeshape_<version>_amd64.deb` |
+| **Flatpak** (Bazzite, Silverblue, SteamOS, Mint …) | `FreeShape-<version>-x86_64.flatpak` | `flatpak install --user FreeShape-<version>-x86_64.flatpak`, or double-click it |
 
-The Flatpak is attached to each release (it isn't on Flathub). Update by installing the next release's file the same
-way; `flatpak uninstall io.github.richiewillmott.FreeShape` removes it.
-
-The installers aren't code-signed yet, hence the warnings. If the AppImage says FUSE is missing, run it with
-`--appimage-extract-and-run` or install `libfuse2`. To run from source or build it yourself, see
-[BUILDING.md](BUILDING.md).
+- The installers aren't code-signed yet, hence the warnings.
+- The Flatpak isn't on Flathub: update by installing the next release's file the same way, and remove it with
+  `flatpak uninstall io.github.richiewillmott.FreeShape`.
+- If the AppImage says FUSE is missing, run it with `--appimage-extract-and-run` or install `libfuse2`.
+- To run from source or build it yourself, see [BUILDING.md](BUILDING.md).
 
 When it starts, FreeShape asks GitHub whether there's a newer release and shows a notice if so; nothing is downloaded
 or installed, and *Help* turns it off.
@@ -97,9 +85,14 @@ progress against Onshape is tracked in [FEATURE_PARITY.md](FEATURE_PARITY.md).
 ## Honest limits
 
 FreeShape is a capable tool for hobby, prototyping and small-business work, not a drop-in Onshape replacement:
-no FeatureScript (Python plugins and scripts instead), no flexible sub-assemblies or mate limits yet, no real-time
-collaboration or cloud (on purpose), and references are re-found by geometry, so a drastic upstream change can
-occasionally make a later feature need re-picking (it turns red rather than using the wrong edge). The full list is in the [user guide](docs/USER_GUIDE.md#honest-limits).
+
+- no FeatureScript (Python plugins and scripts instead), and no flexible sub-assemblies or mate limits yet;
+- simulation is one part at a time, linear static stress and steady heat — no assemblies, contact or vibration yet;
+- no real-time collaboration or cloud (on purpose);
+- references are re-found by geometry, so a drastic upstream change can occasionally make a later feature need
+  re-picking (it turns red rather than using the wrong edge).
+
+The full list is in the [user guide](docs/USER_GUIDE.md#honest-limits).
 
 ## Licence
 

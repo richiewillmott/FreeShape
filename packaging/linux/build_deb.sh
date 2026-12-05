@@ -5,7 +5,8 @@
 #   with this script.
 # Needs: Python 3.10-3.13 with FreeShape's requirements and PyInstaller (python3 -m pip install -r requirements.txt
 #   pyinstaller), and dpkg-deb. SKIP_PYINSTALLER=1 reuses SOURCE_DIR/build/linux-dist (made by build_appimage.sh).
-# Like the AppImage, the package uses the system's own OpenGL / X11 / Wayland libraries (listed in Depends), and
+# Like the AppImage, the package uses the system's own OpenGL / X11 / Wayland libraries (listed in Depends, with
+# those simulation's mesher gmsh needs: GLU, a few X helpers, OpenMP), and
 # runs on systems at least as new as the one it was built on.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -119,7 +120,7 @@ Maintainer: Richard Willmott <richiewillmott@users.noreply.github.com>
 Homepage: https://github.com/richiewillmott/FreeShape
 Depends: libgl1, libegl1, libopengl0, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4,
  libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libfontconfig1, libdbus-1-3,
- libstdc++6
+ libstdc++6, libglu1-mesa, libxrender1, libxcursor1, libxfixes3, libxext6, libxft2, libxinerama1, libgomp1
 Description: free, offline, Onshape-style parametric CAD
  FreeShape is parametric CAD that works like Onshape but runs on your own
  computer: constrained sketches, extrude, revolve, sweep and loft, fillets and

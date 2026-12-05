@@ -1,11 +1,34 @@
 # FreeShape revisions
 
-## Unreleased
+## 3.0.0
 
+**FreeShape 3.0: simulation.** Stress and heat analysis of your parts, on your own computer — what Onshape keeps for
+its paid plans. Plus STL meshes as solids, redrawn icons and a Flatpak.
+
+- **Stress simulation** — stress and deflection of a part under load, run on your computer (in Onshape this needs a paid
+  plan). Fix faces, put a force or a pressure on others, pick one of 13 materials (steels, aluminium, copper, titanium,
+  brass, PLA, PETG, ABS, nylon …) and Run: the part is coloured by von Mises stress or deflection, with the
+  bending exaggerated, the largest stress and deflection, and a safety factor. Quadratic elements, checked
+  against beam theory. The setup is saved with the Part Studio and follows the model through edits.
+- **Heat simulation** — switch the Simulation panel to *Heat*: put watts into faces, hold others at a temperature
+  or insulate them, choose the cooling (still air, fans, water) and the surface finish, and see how hot the part
+  runs, with the thermal resistance in °C/W as heatsink data sheets give it. Steady state, with convection and
+  radiation; checked against textbook conduction, fin and radiation answers. Copper added to the materials.
+- **Import STL meshes as solids.** *Import STEP / BREP / STL*, Open or dragging a file in: each separate body in the
+  mesh becomes a solid part you can fillet, cut and sketch on, with flat areas merged back into single faces (curved
+  ones stay faceted). Inside-out meshes are turned the right way; a mesh with holes comes in as a surface. Kept in the
+  `.fshape` as exact geometry, like an imported STEP.
+- **Redrawn icons** — every toolbar icon redrawn in one style: solids in true isometric, pale faces, and blue only
+  on what the tool makes or changes. The sketch constraint tools are drawn rather than typed (no more blank Fix
+  icon where a font lacked ⚓), and pages and the accent colour follow the dark theme.
 - **FreeShape as a Flatpak:** each release now has `FreeShape-<version>-x86_64.flatpak` —
   `flatpak install --user` it (or double-click it) on Bazzite, Fedora Silverblue, SteamOS, Mint and any other system
   with Flatpak. It puts FreeShape in the app menu, and `.fshape`, `.fasm` and `.fdwg` files show their own icons and
   open in it. (Attached to the release, not on Flathub.)
+- **Open / Save dialogs readable on a dark desktop** ([#103](https://github.com/richiewillmott/FreeShape/issues/103)):
+  with a dark system theme (KDE on Wayland, say) the file lists had dark text on a dark background and the Back /
+  Up / New folder buttons all but vanished. FreeShape's dialogs now take its own light or dark colours, and the
+  matching light or dark variant of the desktop's icon theme.
 - **Hidden parts are left out of automatic choices.** A new Extrude, Revolve or Sweep that touches a part you've hidden
   no longer switches to Add and merges into it (where the new material then stayed hidden): it looks only at the
   parts you can see ([#96](https://github.com/richiewillmott/FreeShape/issues/96)). Picking Add yourself still merges
@@ -28,6 +51,10 @@
   solid, which cuts with its faces) can be a Split tool — click it in the parts list, so a surface inside the part,
   or a hidden one, can be used. A one-face surface cuts right through unless *Trim to face boundaries* is ticked;
   with *Keep tools* off it is used up.
+- **Auto explode lifts parts off what they sit on.** Parts on a fixed plate — gears on their shafts, say — now come
+  straight up off it, clear of the shafts they're on, instead of sliding out sideways whenever they sat nearer the
+  plate's end than its top. Parts side by side (meshing gears too) lift together rather than in a staircase; a stack
+  still comes apart in order, washer then nut.
 
 ## 2.9.0
 

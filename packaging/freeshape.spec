@@ -48,7 +48,18 @@ try:
 except Exception:
     pass
 
+# Simulation: gmsh's native library goes beside the app's own files, where gmsh.py looks for it (next to the module),
+# with scikit-fem and the parts of SciPy it uses (sparse solvers, graph search for STL bodies)
+try:
+    import gmsh as _gmsh
+    if getattr(_gmsh, "libpath", None) and os.path.exists(_gmsh.libpath):
+        binaries.append((_gmsh.libpath, "."))
+except Exception as _e:                    # build without simulation rather than not at all, but say so
+    print("WARNING: gmsh not found, the build will have no simulation:", _e)
+
 hidden = collect_submodules("freeshape")
+hidden += ["gmsh", "scipy.sparse.linalg", "scipy.sparse.csgraph", "scipy.sparse.linalg._dsolve", "scipy.special"]
+hidden += collect_submodules("skfem", filter=lambda n: not n.startswith("skfem.io"))   # (io: optional file formats)
 # DXF import into sketches reads files (explodes blocks and polylines): all of ezdxf's core, not its add-ons
 hidden += collect_submodules("ezdxf", filter=lambda name: not name.startswith("ezdxf.addons"))
 if sys.platform.startswith("linux"):

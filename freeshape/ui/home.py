@@ -200,7 +200,7 @@ class HomePage(QWidget):
         for text, sig, primary, ic_name in (("New Part Studio", self.newStudio, True, "part"),
                                             ("New Assembly", self.newAssembly, False, "assembly"),
                                             ("Open…", self.openDialog, False, None),
-                                            ("Import STEP…", self.importStep, False, "import")):
+                                            ("Import STEP / STL…", self.importStep, False, "import")):
             b = QPushButton(text)
             b.setObjectName("homePrimary" if primary else "homeButton")
             if ic_name and not primary:

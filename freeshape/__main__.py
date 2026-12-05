@@ -5,6 +5,7 @@ import sys
 
 def _deps_ok():
     import importlib.util
+    # (simulation's gmsh, scipy and scikit-fem are optional: without them the Simulation button says what's missing)
     return all(importlib.util.find_spec(m) is not None for m in ("OCP", "PySide6", "OpenGL", "numpy", "ezdxf"))
 
 
@@ -23,12 +24,36 @@ def _self_test(out_path):
         assets = os.path.join(os.path.dirname(os.path.abspath(K.__file__)), "assets", "freeshape.ico")
         ok = abs(K.volume(box) - 6000) < 1e-6 and len(m.tris) > 0 and os.path.exists(assets)
         msg = "OK" if ok else "FAILED: wrong result"
+        if ok:
+            msg = _simulation_self_test()
     except Exception as e:
         import traceback
         msg = "FAILED: " + "".join(traceback.format_exception(e))
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(msg)
     return 0 if msg == "OK" else 1
+
+
+def _simulation_self_test():
+    """Simulation works in this build (gmsh's library found, SciPy and scikit-fem bundled): a small cantilever
+    against beam theory, and heat along a bar against ΔT = PL / kA. "OK", or what went wrong."""
+    from freeshape import api as fs, kernel as K, simulation as sim, sim_worker  # noqa: F401
+    from freeshape.ui import simulation_ui  # noqa: F401
+    beam = fs.box(100, 10, 10)
+    cs = [K.face_info(f)["c"] for f in K.faces(beam)]
+    end0 = [i for i, c in enumerate(cs) if abs(c[0]) < 1e-6]
+    end1 = [i for i, c in enumerate(cs) if abs(c[0] - 100) < 1e-6]
+    r = sim.run(beam, sim.Setup(supports=end0, loads=[sim.Load(faces=end1, force=(0, 0, -100))], mesh_size=5))
+    want = 100 * 100 ** 3 / (3 * 210000 * 10 * 1000 / 12)
+    if abs(r.max_displacement - want) > 0.1 * want:
+        return f"FAILED: simulation gave {r.max_displacement:.4g} mm, beam theory {want:.4g} mm"
+    sides = [i for i in range(len(cs)) if i not in end0 + end1]
+    h = sim.run_heat(beam, sim.HeatSetup(heat_faces=end1, power=10, fixed_faces=end0, fixed_temp=20, insulated=sides,
+                                         mesh_size=5))
+    want = 20 + 10 * 0.1 / (167 * 1e-4)
+    if abs(h.max_temperature - want) > 0.5:
+        return f"FAILED: heat simulation gave {h.max_temperature:.4g} °C, expected {want:.4g} °C"
+    return "OK"
 
 
 def _snapshot(w, path):
@@ -91,6 +116,10 @@ def main():
     if len(sys.argv) >= 6 and sys.argv[1] == "--hlr-worker":
         from .hlr_worker import run as hlr_run
         hlr_run(*sys.argv[2:6])
+        return
+    if len(sys.argv) >= 3 and sys.argv[1] == "--sim-worker":
+        from .sim_worker import run as sim_run
+        sim_run(sys.argv[2])
         return
     if len(sys.argv) >= 3 and sys.argv[1] == "--blend-worker":
         from .blend_worker import serve

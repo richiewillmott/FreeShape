@@ -2843,6 +2843,108 @@ def import_brep(path):
     return sols if sols else [shp]
 
 
+STL_MAX_TRIANGLES = 200_000     # more than this makes a solid too heavy to model with: simplify the mesh first
+
+
+def import_stl(path, progress=None):
+    """Read an STL mesh as parts: each separate closed body becomes a solid (flat areas merged back into single
+    faces, curved ones stay faceted), and a body with holes in its mesh comes in as a surface.
+    Returns [(shape, name, colour, face colours)], like import_step_with_colors."""
+    import os
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeShapeOnMesh, BRepBuilderAPI_MakeSolid
+    from OCP.Poly import Poly_Triangle, Poly_Triangulation
+    from OCP.RWStl import RWStl
+    from OCP.ShapeFix import ShapeFix_Shell, ShapeFix_Solid
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    from OCP.TopoDS import TopoDS_Shell
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    say = progress or (lambda *_: None)
+    say("Reading the mesh")
+    tri = RWStl.ReadFile_s(str(path))
+    if tri is None or tri.NbTriangles() == 0:
+        raise KernelError(f"Could not read {os.path.basename(str(path))} as an STL file (or it has no triangles)")
+    m = tri.NbTriangles()
+    if m > STL_MAX_TRIANGLES:
+        raise KernelError(f"This mesh has {m:,} triangles — too many to turn into a solid (the limit is "
+                          f"{STL_MAX_TRIANGLES:,}). Simplify it first, e.g. Decimate in Blender or MeshLab.")
+    pts = np.array([[q.X(), q.Y(), q.Z()] for q in (tri.Node(i) for i in range(1, tri.NbNodes() + 1))])
+    tris = np.array([tri.Triangle(i).Get() for i in range(1, m + 1)], dtype=np.int64) - 1
+    area2 = np.linalg.norm(np.cross(pts[tris[:, 1]] - pts[tris[:, 0]], pts[tris[:, 2]] - pts[tris[:, 0]]), axis=1)
+    tris = tris[(area2 > 1e-12) & (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])]
+    if not len(tris):
+        raise KernelError("The STL file has no triangles with any area")
+
+    # separate bodies: triangles joined through shared corners
+    n = len(pts)
+    a = np.concatenate([tris[:, 0], tris[:, 1], tris[:, 2]])
+    b = np.concatenate([tris[:, 1], tris[:, 2], tris[:, 0]])
+    _, label = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(n, n)), directed=False)
+    body_of = label[tris[:, 0]]
+    bodies = [tris[body_of == k] for k in np.unique(body_of)]
+    bodies.sort(key=len, reverse=True)
+
+    stem = os.path.splitext(os.path.basename(str(path)))[0]
+    out = []
+    for k, bt in enumerate(bodies):
+        say(f"Building body {k + 1} of {len(bodies)}" if len(bodies) > 1 else "Building the solid")
+        used = np.unique(bt)
+        remap = np.full(n, -1, dtype=np.int64)
+        remap[used] = np.arange(len(used))
+        local = remap[bt]
+        pt = Poly_Triangulation(len(used), len(local), False)
+        for i, p in enumerate(pts[used], 1):
+            pt.SetNode(i, gp_Pnt(float(p[0]), float(p[1]), float(p[2])))
+        for i, (x, y, z) in enumerate(local + 1, 1):
+            pt.SetTriangle(i, Poly_Triangle(int(x), int(y), int(z)))
+        mk = BRepBuilderAPI_MakeShapeOnMesh(pt)
+        mk.Build()
+        builder = BRep_Builder()
+        shell = TopoDS_Shell()
+        builder.MakeShell(shell)
+        for f in faces(mk.Shape()):
+            builder.Add(shell, f)
+
+        # closed: every edge in exactly two triangles; consistent: each directed edge once (its twin runs back)
+        und = np.sort(np.stack([np.concatenate([local[:, 0], local[:, 1], local[:, 2]]),
+                                np.concatenate([local[:, 1], local[:, 2], local[:, 0]])], axis=1), axis=1)
+        _, counts = np.unique(und, axis=0, return_counts=True)
+        closed = bool(np.all(counts == 2))
+        directed = np.stack([np.concatenate([local[:, 0], local[:, 1], local[:, 2]]),
+                             np.concatenate([local[:, 1], local[:, 2], local[:, 0]])], axis=1)
+        consistent = len(np.unique(directed, axis=0)) == len(directed)
+
+        shape = None
+        if closed:
+            if consistent:
+                shell.Closed(True)
+                solid = BRepBuilderAPI_MakeSolid(shell).Solid()
+                g = GProp_GProps()
+                BRepGProp.VolumeProperties_s(solid, g)
+                if g.Mass() < 0:                                # triangles wound inwards
+                    solid = solid.Reversed()
+                if is_valid(solid):
+                    shape = solid
+            if shape is None:                                   # the slow, careful way
+                fx = ShapeFix_Shell(shell)
+                fx.Perform()
+                fs = ShapeFix_Solid(BRepBuilderAPI_MakeSolid(fx.Shell()).Solid())
+                fs.Perform()
+                shape = fs.Solid()
+        else:
+            shape = shell                                       # open mesh: a surface body
+        say("Merging flat areas")
+        u = ShapeUpgrade_UnifySameDomain(shape, True, True, False)
+        u.Build()
+        merged = u.Shape()
+        if not merged.IsNull() and (not closed or is_valid(merged)):
+            shape = merged
+        name = stem if len(bodies) == 1 else f"{stem} {k + 1}"
+        out.append((shape, name, None, {}))
+    return out
+
+
 def import_step(path):
     r = STEPControl_Reader()
     if r.ReadFile(str(path)) != IFSelect_RetDone:
