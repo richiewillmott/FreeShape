@@ -764,24 +764,101 @@ def mirror(sk: Sketch, ids, axis_line: str):
 
 
 def linear_pattern(sk: Sketch, ids, direction, count: int, spacing: float, direction2=None, count2: int = 1,
-                   spacing2: float = 0.0):
-    """Copies along a direction; with a second direction, a grid (every step one way with every step the other)."""
+                   spacing2: float = 0.0, along=None, along2=None):
+    """Copies along a direction; with a second direction, a grid (every step one way with every step the other).
+
+    The pattern stays live: a construction line from the first selected item's first point gives the direction
+    and the step (its length is dimensioned), and every copied point is held one step further along it by a
+    "pattern" constraint. Turn or re-dimension the line — or delete its dimension and dimension between two
+    copies instead — and every copy follows; the counts can be changed later (set_pattern_counts).
+    along / along2: a sketch line the direction was taken from (the pattern line is kept parallel to it)."""
     ents = _geometry(sk, ids)
-    count = int(count)
-    if count < 2:
+    count, count2 = int(count), int(count2)
+    if count < 1 or count2 < 1:
+        raise ValueError("Count must be at least 1")
+    if count * count2 < 2:
         raise ValueError("Count must be at least 2")
+    pat = {"source": list(ents), "count": count, "count2": 1}
+    line = _pattern_line(sk, ents, direction, spacing, along)
+    if direction2 is not None:
+        line2 = _pattern_line(sk, ents, direction2, spacing2, along2)
+        sk.entities[line2]["pattern_of"] = line
+        pat.update(line2=line2, count2=count2)
+    sk.entities[line]["pattern"] = pat
+    new = _build_pattern(sk, line)
+    sk.solve()
+    return new
+
+
+def _pattern_line(sk: Sketch, ents, direction, spacing, along=None):
+    """The construction line that drives one direction of a pattern: from the first point of the first item,
+    one step long, its length dimensioned."""
     d = np.asarray(direction, float)
     d = d / max(np.linalg.norm(d), 1e-12)
-    d2, count2 = np.zeros(2), int(count2)
-    if direction2 is not None:
-        d2 = np.asarray(direction2, float)
-        d2 = d2 / max(np.linalg.norm(d2), 1e-12)
-    if count2 < 1:
-        raise ValueError("Second count must be at least 1")
+    if abs(float(spacing)) < 1e-9:
+        raise ValueError("Spacing can't be zero")
+    anchor = sk.entity_points(ents[0])[0]
+    line = sk.add_line(anchor, sk.add_point(*(sk.P(anchor) + d * float(spacing))), construction=True)
+    sk.add_constraint("distance", line, value=abs(float(spacing)))
+    if along in sk.entities and sk.entities[along]["type"] == "line":
+        sk.add_constraint("parallel", line, along)
+    return line
+
+
+def pattern_lines(sk: Sketch):
+    """{line id: pattern} for every live linear pattern in the sketch (keyed by its first direction line)."""
+    return {k: e["pattern"] for k, e in sk.entities.items() if e["type"] == "line" and isinstance(e.get("pattern"), dict)}
+
+
+def _build_pattern(sk: Sketch, line):
+    """Make a pattern's copies from its source as it is now, each point tied to its original."""
+    pat = sk.entities[line]["pattern"]
+    src = [e for e in pat["source"] if e in sk.entities]
+    if not src:
+        pat["copies"] = []
+        return []
+    line2 = pat.get("line2") if pat.get("line2") in sk.entities else None
+    n1, n2 = int(pat.get("count", 1)), int(pat.get("count2", 1)) if line2 else 1
+
+    def step(lid):
+        e = sk.entities[lid]
+        return sk.P(e["p2"]) - sk.P(e["p1"])
+    v1 = step(line)
+    v2 = step(line2) if line2 else np.zeros(2)
+    lines = [line] + ([line2] if line2 else [])
     new = []
-    for off in [d * spacing * i + d2 * spacing2 * j for j in range(count2) for i in range(count) if i or j]:
-        _, emap = _copy(sk, ents, lambda p, off=off: p + off, copy_cons=SHAPE_CONS_LIN)
-        new += list(emap.values())
+    for j in range(n2):
+        for i in range(n1):
+            if not (i or j):
+                continue
+            off = v1 * i + v2 * j
+            pmap, emap = _copy(sk, src, lambda p, off=off: p + off)
+            for old, cp in pmap.items():
+                sk.add_constraint("pattern", old, cp, *lines, value=[i, j])
+            for old, cp in emap.items():
+                if sk.entities[cp]["type"] in ("circle", "ellipse", "ellipse_arc"):
+                    sk.add_constraint("equal", old, cp)        # the radius isn't a point: keep it the same
+            new += list(emap.values())
+    pat["copies"] = new
+    return new
+
+
+def set_pattern_counts(sk: Sketch, line, count=None, count2=None):
+    """Change how many copies a live linear pattern has (1 in a direction drops that direction's copies).
+    The old copies are replaced by new ones made from the source as it is now."""
+    e = sk.entities.get(line)
+    if e is None or not isinstance(e.get("pattern"), dict):
+        raise ValueError("That isn't a sketch pattern")
+    pat = e["pattern"]
+    n1 = int(pat.get("count", 1) if count is None else count)
+    n2 = int(pat.get("count2", 1) if count2 is None else count2)
+    if n1 < 1 or n2 < 1:
+        raise ValueError("Count must be at least 1")
+    old = [c for c in pat.get("copies", []) if c in sk.entities]
+    if old:
+        sk.delete(old)
+    pat.update(count=n1, count2=n2)
+    new = _build_pattern(sk, line)
     sk.solve()
     return new
 

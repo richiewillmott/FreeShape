@@ -1,5 +1,37 @@
 # FreeShape revisions
 
+## Unreleased
+
+- **Thread: angle, starts, print fit and lead-in** (#105) — the Thread feature now has a *Thread angle* (60° ISO,
+  55° BSP/Whitworth or your own), a *Number of starts* for multi-start threads (each start one pitch apart, so a
+  2-start thread screws on twice as fast), *Print fit* presets for 3D-printed threads (Close 0.1 mm, Normal
+  0.15 mm, Loose 0.25 mm per part, or Custom), and a *Lead-in chamfer at open ends*: a 45° bevel to the minor
+  diameter on shafts and a countersink to the major diameter on holes, so the first turn isn't a thin sliver. The
+  note in the dialog gives the coarsest layer height that prints the thread cleanly. Threads in existing files are
+  unchanged (60°, one start, their own clearance, no chamfer).
+- **Live sketch patterns** (#99) — a sketch linear pattern now stays editable. A dimensioned construction line
+  from the first item gives its direction and spacing, and every copy is tied to it: turn the line, constrain it
+  (horizontal, parallel to an edge …) or change its length and the copies follow — or delete that length and
+  dimension between two copies instead. The count shows as **×N** at the end of each direction's line: click it to
+  change it (1 drops that direction). Changing the original changes every copy. Picking a line for the direction
+  keeps the pattern parallel to it.
+- **The feature you're making shows in the feature list** (#98) — in bold, where it will go, while its dialog (or a
+  new sketch) is open, renamed as you type; the parts it would make appear in Parts in italics. Cancel and both go
+  back.
+- **Transform → Translate by line** (#97) — one box takes either a line (move by its length and direction) or the
+  point to move from; only a point opens a second box, which takes points only, for where to move to.
+- **Sketch regions keep their features through sketch edits** — a region picked for an Extrude (or any feature) is
+  now found again by the sketch curves around its outside, which keep their ids when the sketch changes. Go back to
+  the sketch and draw holes in it, and they go through the Extrude, as in Onshape. Before, regions were found by
+  position and size only: a big hole made the Extrude take the hole's disc instead, two holes made it fail with
+  "Missing sketch region", and several small ones made it extrude one tiny disc. Changes to the outline itself —
+  a notch cut into an edge, filleted corners, a tab — are followed too: the region whose outside still runs along
+  all of its old curves is the one. A line drawn right across it keeps the whole area: its pieces are joined back
+  into one face, so the part stays as it was (pick one piece again if you want only that). Regions picked in older
+  files are still found by position until picked again.
+- **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
+  over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
+
 ## 3.0.0
 
 **FreeShape 3.0: simulation.** Stress and heat analysis of your parts, on your own computer — what Onshape keeps for

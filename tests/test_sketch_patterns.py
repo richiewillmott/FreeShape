@@ -198,17 +198,18 @@ def test_real_enter_key_goes_on_to_the_second_direction():
     start()
     enter()
     enter(Qt.Key_Enter)
-    assert s._pat_step() == "second" and s._editor is None and len(s.sk.entities) == 3 * n
+    # (each direction also adds its construction line, which drives the live pattern)
+    assert s._pat_step() == "second" and s._editor is None and len(s.sk.entities) == 3 * n + 1
     s._linear_prompt(vp, list(ids), np.array([0.0, 1.0]), 100.0, np.zeros(2))
     enter()
     enter()
-    assert s.tool == "select" and len(s.sk.entities) == 6 * n
+    assert s.tool == "select" and len(s.sk.entities) == 6 * n + 2
     s.undo()
     assert len(s.sk.entities) == n
     start()                                                     # a real click away: the box's value is kept
     QTest.mouseClick(vp, Qt.LeftButton, Qt.NoModifier, vp.rect().center())
     app.processEvents()
-    assert s._pat_step() == "second" and len(s.sk.entities) == 3 * n
+    assert s._pat_step() == "second" and len(s.sk.entities) == 3 * n + 1
     QTest.keyClick(vp, Qt.Key_Return)
     assert s.tool == "select" and s.cursor() == Qt.ArrowCursor
     w.close()

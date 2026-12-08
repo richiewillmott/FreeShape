@@ -51,6 +51,28 @@ SQUARE_NUT = {"M2": (4.0, 1.2), "M2.5": (5.0, 1.6), "M3": (5.5, 1.8), "M4": (7.0
               "M6": (10.0, 3.2), "M8": (13.0, 4.0), "M10": (17.0, 5.0), "M12": (19.0, 6.0)}
 NUT_TYPES = [("none", "None"), ("hex", "Hex nut"), ("square", "Square nut")]
 
+# Thread feature: flank angle (included, degrees) and radial room for printed threads (mm per part)
+THREAD_PROFILES = [("iso", "60° ISO / UN"), ("bsp", "55° BSP / Whitworth"), ("custom", "Custom angle")]
+THREAD_PROFILE_ANGLE = {"iso": 60.0, "bsp": 55.0}
+THREAD_FITS = [("none", "Exact size"), ("close", "Close (0.1 mm)"), ("normal", "Normal (0.15 mm)"),
+               ("loose", "Loose (0.25 mm)"), ("custom", "Custom")]
+THREAD_FIT_CLEARANCE = {"none": 0.0, "close": 0.1, "normal": 0.15, "loose": 0.25}
+
+
+def thread_angle(p):
+    """Included flank angle a Thread feature's params ask for (60° for threads from before the option)."""
+    prof = p.get("profile", "iso")
+    return float(p.get("angle", 60.0)) if prof == "custom" else THREAD_PROFILE_ANGLE.get(prof, 60.0)
+
+
+def thread_clearance(p):
+    """Radial clearance (mm) a Thread feature's params ask for. Threads from before the presets have
+    no "fit" and keep their own clearance number."""
+    fit = p.get("fit", "custom")
+    if fit in THREAD_FIT_CLEARANCE:
+        return THREAD_FIT_CLEARANCE[fit]
+    return float(p.get("clearance", 0) or 0)
+
 
 def hole_centres(sketch):
     """Hole positions in a sketch: its points and the centres of its circles.
@@ -586,9 +608,130 @@ def build_plane(state, p):
     raise K.KernelError("Unknown plane type")
 
 
-def region_signature(face):
+def region_signature(face, outer=None):
+    """What identifies a sketch region: where it is and how big, and — when known — `outer`, the ids of the sketch
+    curves its outside boundary runs along. Curve ids survive edits to the sketch, so a region keeps being found
+    after holes are drawn inside it or it is resized, as in Onshape."""
     info = K.face_info(face)
-    return {"c": info["c"], "area": info["area"], "loops": K.face_loops(face), "edges": len(K.edges(face))}
+    sig = {"c": info["c"], "area": info["area"], "loops": K.face_loops(face), "edges": len(K.edges(face))}
+    if outer:
+        sig["outer"] = outer
+        lo, hi = K.bbox(face)
+        sig["box"] = [[float(x) for x in lo], [float(x) for x in hi]]      # where it was, for a later split
+    return sig
+
+
+def _split_pieces(r, pairs):
+    """The region of ref r after a line was drawn across it: the regions that each run along some of its old
+    outline curves, lie where it was, and between them run along all of those curves with about its area (less
+    for any holes drawn at the same time). Nearest first, so a neighbour that merely shares an edge is left out.
+    None if no such set."""
+    want = set(r["outer"])
+    box = r.get("box")
+    pad = 0.0
+    if box:
+        lo, hi = np.asarray(box[0], float), np.asarray(box[1], float)
+        pad = 0.02 * float(np.linalg.norm(hi - lo)) + 1e-6
+    cands = []
+    for f, info in pairs:
+        o = set(info.get("outer") or ())
+        if not (o & want):
+            continue
+        c = np.asarray(info["c"], float)
+        if box and (np.any(c < lo - pad) or np.any(c > hi + pad)):
+            continue
+        cands.append((float(np.linalg.norm(c - np.asarray(r["c"], float))), f, info))
+    cands.sort(key=lambda t: t[0])
+    got, area, covered = [], 0.0, set()
+    for _d, f, info in cands:
+        if area + info["area"] > r["area"] * 1.02 + 1e-9:
+            continue
+        got.append(f)
+        area += info["area"]
+        covered |= set(info["outer"])
+        if want <= covered:
+            break
+    return got if len(got) > 1 and want <= covered else None
+
+
+def _joined(faces_):
+    """Pieces of a split region as the one face they make together (the line across it dropped), or None."""
+    try:
+        sh = faces_[0]
+        for q in faces_[1:]:
+            sh = K.fuse(sh, q)
+        fs = K.faces(K.clean(sh))
+        total = sum(K.face_info(q)["area"] for q in faces_)
+        if len(fs) == 1 and abs(K.face_info(fs[0])["area"] - total) < 1e-6 * max(total, 1.0):
+            return fs[0]
+    except Exception:
+        pass
+    return None
+
+
+def region_outers(sk, plane, regions):
+    """For each region face: the sorted ids of the sketch curves its outer boundary runs along, or None when an
+    edge of it can't be put down to one curve (text outlines, say)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepTools import BRepTools
+    owners, starts, ends = [], [], []
+    for eid, e in sk.entities.items():
+        if e.get("construction") or e["type"] in ("point", "image", "text"):
+            continue
+        try:
+            pts = np.asarray(sk.polyline(eid, 64), float).reshape(-1, 2)
+        except (KeyError, IndexError, ValueError):
+            continue
+        if len(pts) < 2:
+            continue
+        starts.append(pts[:-1])
+        ends.append(pts[1:])
+        owners += [eid] * (len(pts) - 1)
+    if not owners or not regions:
+        return [None] * len(regions)
+    A, B = np.vstack(starts), np.vstack(ends)
+    AB = B - A
+    L2 = np.maximum((AB * AB).sum(axis=1), 1e-18)
+    lo = np.minimum(A, B).min(axis=0)
+    size = float(np.ptp(np.vstack([A, B]), axis=0).max()) or 1.0
+    # a curve's polyline is within about 1/1000 of the sketch's size of the curve (64 steps round a circle as big
+    # as the sketch); an edge's midpoint is matched to the nearest curve within twice that
+    tol = 2e-3 * size + 1e-6
+    # a grid of cells, each listing the polyline segments that pass near it: each lookup checks only those
+    n = max(1, min(256, int(math.sqrt(len(owners))) * 2))
+    cell = size / n + 1e-12
+    grid: dict = {}
+    c0 = np.floor((np.minimum(A, B) - tol - lo) / cell).astype(int)
+    c1 = np.floor((np.maximum(A, B) + tol - lo) / cell).astype(int)
+    for i in range(len(owners)):
+        for gx in range(c0[i, 0], c1[i, 0] + 1):
+            for gy in range(c0[i, 1], c1[i, 1] + 1):
+                grid.setdefault((gx, gy), []).append(i)
+    out = []
+    for face in regions:
+        ids = set()
+        try:
+            for e in K.edges(BRepTools.OuterWire_s(face)):
+                ad = BRepAdaptor_Curve(e)
+                mid = ad.Value((ad.FirstParameter() + ad.LastParameter()) / 2)
+                uv = np.asarray(plane.to_local(np.array([mid.X(), mid.Y(), mid.Z()])), float)
+                g = np.floor((uv - lo) / cell).astype(int)
+                near = grid.get((int(g[0]), int(g[1])))
+                if not near:
+                    raise ValueError
+                near = np.asarray(near)
+                a, ab = A[near], AB[near]
+                t = np.clip(((uv - a) * ab).sum(axis=1) / L2[near], 0.0, 1.0)
+                d = np.linalg.norm(a + ab * t[:, None] - uv, axis=1)
+                k = int(np.argmin(d))
+                if d[k] > tol:
+                    raise ValueError
+                ids.add(owners[near[k]])
+        except (ValueError, IndexError):
+            out.append(None)
+            continue
+        out.append(sorted(ids) or None)
+    return out
 
 
 def _region_score(info, r, bb):
@@ -609,8 +752,30 @@ def resolve_regions(state: ModelState, refs):
         sk = state.sketches.get(r["sketch"])
         if sk is None:
             raise K.KernelError("Missing sketch")
+        pairs = list(zip(sk.regions, sk.region_info))
+        if r.get("outer"):
+            # the region whose outside runs along the same sketch curves — found however much it changed inside
+            # (holes drawn in it) or in size; only if no region (or several) has that boundary does position decide
+            same = [(f, info) for f, info in pairs if info.get("outer") == r["outer"]]
+            if not same:
+                # its outline was changed — a notch cut into it, its corners filleted, a tab added: the region
+                # whose outside still runs along every one of those curves (and some new ones)
+                want = set(r["outer"])
+                same = [(f, info) for f, info in pairs if info.get("outer") and want <= set(info["outer"])]
+            if len(same) == 1:
+                out.append(same[0][0])
+                continue
+            if same:
+                pairs = same
+            else:
+                # a line drawn across it: keep all of it — its pieces, joined back into one face
+                pieces = _split_pieces(r, pairs)
+                whole = _joined(pieces) if pieces else None
+                if whole is not None:
+                    out.append(whole)
+                    continue
         best, best_s = None, 1e9
-        for f, info in zip(sk.regions, sk.region_info):
+        for f, info in pairs:
             s = _region_score(info, r, sk.bb)
             if s < best_s:
                 best, best_s = f, s
@@ -625,7 +790,10 @@ def region_ref(state_or_result, sketch_fid, face):
     sr = state_or_result
     if isinstance(sr, ModelState):
         sr = sr.sketches.get(sketch_fid)
-    ref = {"sketch": sketch_fid, **region_signature(face)}
+    info = None
+    if sr is not None:
+        info = next((dict(i) for f, i in zip(sr.regions, sr.region_info) if f.IsSame(face)), None)
+    ref = {"sketch": sketch_fid, **(info or region_signature(face))}
     if sr is not None and sr.bb is not None:
         ref["bb"] = [list(map(float, sr.bb[0])), list(map(float, sr.bb[1]))]
     return ref
@@ -887,7 +1055,9 @@ def run_sketch(state, f):
                 raise K.KernelError(f"Sketch text {e['expr']} is empty")
     regions = K.sketch_regions(plane, sk.curves())
     bb = K.bbox(K.compound(regions)) if regions else None
-    state.sketches[f["id"]] = SketchResult(plane, sk, regions, [region_signature(r) for r in regions], bb)
+    outers = region_outers(sk, plane, regions)
+    state.sketches[f["id"]] = SketchResult(plane, sk, regions,
+                                           [region_signature(r, o) for r, o in zip(regions, outers)], bb)
 
 
 def _profiles(state, p):
@@ -2203,18 +2373,24 @@ def thread_spec(state, p, face):
 
 
 def run_thread(state, f):
-    """Real (modelled) ISO threads on round faces: tap a hole, or thread a shaft."""
+    """Real (modelled) threads on round faces: tap a hole, or thread a shaft."""
     p = f["params"]
     groups = _group_by_part(state, p.get("faces", []), "face")
     if not groups:
         raise K.KernelError("Select round faces (holes or shafts) to thread")
     left = bool(p.get("left_hand"))
-    clearance = float(p.get("clearance", 0) or 0)
+    clearance = thread_clearance(p)
+    angle = thread_angle(p)
+    starts = int(round(float(p.get("starts", 1) or 1)))
+    if not 1 <= starts <= 8:
+        raise K.KernelError("Number of starts must be 1 to 8")
+    lead_in = bool(p.get("lead_in", False))      # threads from before the option have none
     for pid, fs in groups.items():
         specs = [thread_spec(state, p, face) for face in fs]
         part = state.parts[pid]
         shape = part.shape
         taps = []                  # internal threads, cut together at the end
+        chamfers = []              # lead-in rings for the open ends, cut once every thread is made
         for sp in specs:
             P, ax, p0 = sp["pitch"], sp["axis"], sp["p0"]
             z0, z1 = sp["zmin"], sp["zmax"]
@@ -2234,16 +2410,29 @@ def run_thread(state, f):
                 else:
                     z0 = max(z0, z1 - L)
                     open_lo = False
+            depth = K.thread_depth(P, angle)
             if sp["internal"]:
-                core = sp["r"] + 0.002 if abs(sp["r"] - (sp["major"] / 2 - K.THREAD_H * P)) < 0.01 * P else sp["r"]
+                core = sp["r"] + 0.002 if abs(sp["r"] - (sp["major"] / 2 - depth)) < 0.01 * P else sp["r"]
                 taps.append((p0, ax, sp["major"], P, z0, z1,
-                             dict(core_r=core, extend=(open_lo, open_hi), left=left, clearance=clearance)))
+                             dict(core_r=core, extend=(open_lo, open_hi), left=left, clearance=clearance,
+                                  angle=angle, starts=starts)))
+                rmaj = sp["major"] / 2 + clearance
+                rmin = max(rmaj - depth, core)
             else:
                 if abs(sp["major"] / 2 - sp["r"]) > 0.25 * P:
                     raise K.KernelError(f"Shaft Ø{2 * sp['r']:.4g} doesn't suit {sp['size']} — pick the size or use Custom")
-                shape = K.external_thread(shape, p0, ax, sp["r"], P, z0, z1, left=left, clearance=clearance)
+                shape = K.external_thread(shape, p0, ax, sp["r"], P, z0, z1, left=left, clearance=clearance,
+                                          angle=angle, starts=starts)
+                rmaj = sp["r"] - clearance
+                rmin = rmaj - depth
+            if lead_in:
+                for z_end, out, is_open in ((z0, -1, open_lo), (z1, +1, open_hi)):
+                    if is_open:
+                        chamfers.append(K.lead_in_tool(p0, ax, rmin, rmaj, z_end, out, sp["internal"], P))
         if taps:
             shape = K.cut_internal_threads(shape, taps)
+        for tool in chamfers:
+            shape = K.cut(shape, tool, check=True)
         # threads can leave a solid OpenCascade flags as invalid (later fillets would then fail at any size):
         # check and repair each solid on its own
         pieces = [K.heal(sol) for sol in K.solids(shape)] or [shape]
@@ -2950,7 +3139,8 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "measure_value": dict(_MV.DEFAULTS, entities=[]),
         "derived": {"uid": "", "path": "", "studio_name": "", "parts": ["*"], "config": None},
         "thread": {"faces": [], "size": "auto", "major": 6.0, "pitch": 1.0, "length_mode": "full", "length": 10.0,
-                   "left_hand": False, "clearance": 0.0},
+                   "left_hand": False, "profile": "iso", "angle": 60.0, "starts": 1, "fit": "none",
+                   "clearance": 0.15, "lead_in": True},
         "hole": {"sketch": None, "points": [], "flip_points": [], "standard": "clearance", "size": "M4",
                  "fit": "normal", "diameter": 5.0,
                  "model_thread": False, "thread_clearance": 0.0, "left_hand": False,

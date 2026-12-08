@@ -51,7 +51,7 @@ CONSTRAINT_LABELS = {
     "equal": "Equal", "tangent": "Tangent", "concentric": "Concentric", "midpoint": "Midpoint", "arc_midpoint": "Arc midpoint",
     "fix": "Fix", "symmetric": "Symmetric", "distance": "Distance", "hdistance": "Horizontal distance",
     "vdistance": "Vertical distance", "radius": "Radius", "diameter": "Diameter", "angle": "Angle",
-    "normal": "Normal",
+    "normal": "Normal", "pattern": "Pattern",
 }
 
 
@@ -642,6 +642,21 @@ class Sketch:
                 w = pt(g, b) - pt(g, a)
                 return [(d[0] * m[1] - d[1] * m[0]) / L, (w @ d) / L]
             return f, pkeys(a, b, l1, l2)
+        if t == "pattern":
+            # a pattern copy's point sits i steps along the pattern's direction line (and j along its second one)
+            # from the point it was copied from: refs (point, copy, line[, line2]), value [i, j]
+            a, b, l1 = R[0], R[1], R[2]
+            e1 = ents[l1]
+            e2 = ents[R[3]] if len(R) > 3 else None
+            i, j = (v[0], v[1]) if isinstance(v, (list, tuple)) else (v, 0)
+
+            def f(g):
+                off = i * (pt(g, e1["p2"]) - pt(g, e1["p1"]))
+                if e2 is not None:
+                    off = off + j * (pt(g, e2["p2"]) - pt(g, e2["p1"]))
+                return list(pt(g, b) - pt(g, a) - off)
+            keys = pkeys(a, b, e1["p1"], e1["p2"]) + (pkeys(e2["p1"], e2["p2"]) if e2 is not None else [])
+            return f, keys
         if t == "fix":
             p = R[0]
             x0, y0 = v if isinstance(v, (list, tuple)) else (0, 0)

@@ -256,7 +256,9 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
                     it.setData(ROLE_RELATED, on)
         self.viewport().update()
 
-    def populate(self, doc, editing_id=None):
+    def populate(self, doc, editing_id=None, pending=None):
+        """pending: (feature, index) of a feature that is being made (its dialog or sketch is open) — shown in
+        bold where it will go, as Onshape does, though it isn't in the document until it's confirmed."""
         self.blockSignals(True)
         self._editing = editing_id
         self.clear()
@@ -307,7 +309,12 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             if f["id"] == editing_id and f.get("folder"):
                 forced.add(f["folder"])
         prev_folder = None
+        new_at = None
+        if pending is not None:
+            new_at = min(max(int(pending[1]), 0), len(feats))
         for i, f in enumerate(feats):
+            if i == new_at:
+                self._add_pending(pending[0])
             if i == active:
                 self._add_rollback()
             fo = f.get("folder") if f.get("folder") in folders else None
@@ -354,12 +361,35 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             self.addItem(it)
             if fo and not (folders[fo].get("open", True) or fo in forced or flt):
                 it.setHidden(True)
+        if new_at is not None and new_at >= len(feats):
+            self._add_pending(pending[0])
         if active >= len(doc.features):
             self._add_rollback()
         self._related &= {f["id"] for f in doc.features} | {f"std:{n}" for n in STD_PLANES}
         if self._related:
             self._apply_related()
         self.blockSignals(False)
+
+    def _add_pending(self, f):
+        """The row of the feature being made: bold, like one being edited, but not yet a real row (it can't be
+        dragged, picked or opened until it's confirmed)."""
+        bold = QFont()
+        bold.setBold(True)
+        it = QListWidgetItem(icon(f["type"]), f.get("name") or f["type"].title())
+        it.setData(ROLE_KIND, "pending")
+        it.setData(ROLE_ID, f.get("id"))
+        it.setData(ROLE_EDITING, True)
+        it.setFont(bold)
+        it.setFlags(Qt.ItemIsEnabled)
+        it.setToolTip("Being made — confirm (✓) to add it, or cancel")
+        self.addItem(it)
+
+    def set_pending_name(self, name):
+        """Follow a rename typed in the dialog of the feature being made."""
+        for i in range(self.count()):
+            it = self.item(i)
+            if it.data(ROLE_KIND) == "pending" and name and it.text() != name:
+                it.setText(name)
 
     def _add_folder(self, doc, fo, info, members, force_open):
         open_ = bool(info.get("open", True)) or force_open
@@ -667,11 +697,15 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
                 it.setData(ROLE_RELATED, on)
         self._mark_headings()
 
-    def populate(self, doc):
+    def populate(self, doc, state=None, made=()):
+        """state: the model to list (default the document's); while a feature is being made, its preview, so
+        the parts it makes show up straight away. made: ids of those new parts (shown in italics)."""
         self.blockSignals(True)
         self.clear()
+        state = doc.state if state is None else state
+        made = set(made)
         groups = {k: [] for k, _ in self.KINDS}
-        for p in doc.state.parts.values():
+        for p in state.parts.values():
             groups[part_kind(p)].append(p)
         headed = sum(bool(g) for g in groups.values()) > 1       # a list of one kind needs no heading
         for kind, title in self.KINDS:
@@ -692,9 +726,14 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
                 if p.id in doc.hidden_parts:
                     it.setForeground(QColor("#9aa3ae"))
                     it.setToolTip("Hidden")
+                if p.id in made:
+                    font = QFont()
+                    font.setItalic(True)
+                    it.setFont(font)
+                    it.setToolTip("Being made by the feature you're editing")
                 self.addItem(it)
         self._apply_closed()
-        self.mark_related(self._related & set(doc.state.parts))
+        self.mark_related(self._related & set(state.parts))
         self.blockSignals(False)
 
     def _ctx(self, pos):

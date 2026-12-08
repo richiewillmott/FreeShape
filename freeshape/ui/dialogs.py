@@ -819,6 +819,22 @@ def _second(p):
     return bool(p.get("second")) and p.get("end") not in ("symmetric", "through")
 
 
+def _thread_info(p):
+    """The Thread dialog's note: what it makes, and how fine to print it when the pitch is known."""
+    text = "Real thread geometry. Holes get an internal thread, shafts an external one."
+    size = p.get("size", "auto")
+    try:                           # either can be a #variable expression while editing: then just skip the hint
+        pitch = float(p.get("pitch")) if size == "custom" else K.ISO_PITCH.get(size)
+        starts = max(1, int(round(float(p.get("starts", 1) or 1))))
+    except (TypeError, ValueError):
+        pitch, starts = None, 1
+    if pitch:
+        if starts > 1:
+            text += f" It advances {starts * pitch:.3g} mm per turn."
+        text += f" To 3D print it cleanly, use layers no thicker than about {pitch / 6:.2g} mm."
+    return text
+
+
 _UP_TO_FIELDS = [
     _sel("upto_face", "Face or plane to go up to", {"face", "plane"}, multi=False,
          visible=lambda p: p.get("end") == "up_to_face"),
@@ -1114,14 +1130,18 @@ SCHEMAS = {
         _num("dy", "Move Y", visible=lambda p: _mt(p) == "xyz"),
         _num("dz", "Move Z", visible=lambda p: _mt(p) == "xyz"),
         _sel("axis_sel", "Line, direction or axis (edge, sketch line or round face)",
-             {"axis"}, multi=False, visible=lambda p: _mt(p) in ("line", "distance", "rotate")
+             {"axis"}, multi=False, visible=lambda p: _mt(p) in ("distance", "rotate")
              or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
-        {"t": "info", "key": "_info", "text": lambda p: "Pick a line (moves by its length), or two points" if _mt(p) == "line"
-         else ""},
+        # Translate by line (#97): one box takes a line — moved by its length — or the point to move from; only
+        # once that's a point does a second box ask for the point to move to
+        _sel("line_sel", "Line, or point to move from (edge, sketch line or vertex)", {"axis", "vertex"},
+             multi=False, visible=lambda p: _mt(p) == "line"),
+        _sel("line_to_sel", "Point to move to", {"vertex"}, multi=False,
+             visible=lambda p: _mt(p) == "line" and bool(p.get("from_point"))),
         _num("distance", "Distance", visible=lambda p: _mt(p) == "distance"),
         _sel("from_sel", "Point to move from (vertex or sketch point)", {"vertex"}, multi=False,
-             visible=lambda p: _mt(p) in ("points", "line")),
-        _sel("to_sel", "Point to move to", {"vertex"}, multi=False, visible=lambda p: _mt(p) in ("points", "line")),
+             visible=lambda p: _mt(p) == "points"),
+        _sel("to_sel", "Point to move to", {"vertex"}, multi=False, visible=lambda p: _mt(p) == "points"),
         _num("rotate", "Rotate", unit="deg",
              visible=lambda p: _mt(p) == "rotate" or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
         _choice("axis_std", "…or world axis / mate connector", _axis_options,
@@ -1159,11 +1179,14 @@ SCHEMAS = {
         _num("pitch", "Pitch", visible=lambda p: p.get("size") == "custom", minimum=1e-3),
         _choice("length_mode", "Length", [("full", "Whole face"), ("length", "Set length")]),
         _num("length", "Thread length", visible=lambda p: p.get("length_mode") == "length", minimum=1e-3),
+        _choice("profile", "Thread angle", F.THREAD_PROFILES),
+        _num("angle", "Angle", unit="deg", visible=lambda p: p.get("profile") == "custom", minimum=20),
+        dict(_num("starts", "Number of starts", unit="", minimum=1), int=True),
         _check("left_hand", "Left-hand thread"),
-        _num("clearance", "Print clearance"),
-        {"t": "info", "key": "_info", "text": lambda p: "Real ISO metric thread geometry. Holes get an internal "
-                                                       "thread, shafts an external one. For 3D printing, add "
-                                                       "about 0.1–0.2 mm clearance."},
+        _choice("fit", "Print fit", F.THREAD_FITS),
+        _num("clearance", "Clearance", visible=lambda p: p.get("fit", "custom") == "custom", minimum=0),
+        _check("lead_in", "Lead-in chamfer at open ends"),
+        {"t": "info", "key": "_info", "text": lambda p: _thread_info(p)},
     ],
     "thicken": [
         _sel("items", "Surfaces and faces to thicken", {"face", "part"}),
@@ -1402,6 +1425,13 @@ def params_to_fields(ftype, p):
         f["axis_sel"] = [("axis", a)] if a and a.get("kind") not in ("std", "mate_connector") else []
         for key, fk in (("from_point", "from_sel"), ("to_point", "to_sel"), ("about", "about_sel")):
             f[fk] = [("vertex", p[key])] if p.get(key) else []
+        f["line_sel"], f["line_to_sel"] = [], []
+        if p.get("type") == "line":
+            if f["axis_sel"]:
+                f["line_sel"] = list(f["axis_sel"])
+            elif p.get("from_point"):
+                f["line_sel"] = [("vertex", p["from_point"])]
+                f["line_to_sel"] = [("vertex", p["to_point"])] if p.get("to_point") else []
     if ftype == "mate_connector":
         on = p.get("on") or {}
         f["on_sel"] = [(on["kind"], on["ref"])] if on.get("kind") else []
@@ -1524,6 +1554,15 @@ def fields_to_params(ftype, fields, p):
             if fk in fields:
                 s_ = fields.get(fk) or []
                 p[key] = s_[0][1] if s_ else None
+        if p.get("type") == "line" and "line_sel" in fields:
+            first, to = fields.get("line_sel") or [], fields.get("line_to_sel") or []
+            if first and first[0][0] == "axis":
+                p["axis"], p["axis_std"] = first[0][1], ""
+                p["from_point"] = p["to_point"] = None
+            else:
+                p["axis"] = None
+                p["from_point"] = first[0][1] if first else None
+                p["to_point"] = to[0][1] if first and to else None
     if ftype == "mate_connector":
         sel = fields.get("on_sel", [])
         new_on = {"kind": sel[0][0], "ref": sel[0][1]} if sel else None
@@ -2475,16 +2514,19 @@ class FeatureDialog(_ResizableFrame):
         self.schedule_preview()
 
     def _line_or_points(self, snd):
-        """Transform, Translate by line: a line or two points — picking one lets go of the other."""
+        """Transform, Translate by line: the first box takes a line or a point. A point opens the box for the point to
+        move to (and goes on to it); a line needs nothing more, so that box empties."""
         if self.ftype != "move" or _mt(self.feature["params"]) != "line":
             return
-        line, a, b = (self.fields[k] for k in ("axis_sel", "from_sel", "to_sel"))
-        if snd is line and line.items:
-            a.items, b.items = [], []
-        elif snd in (a, b) and snd.items:
-            line.items = []
-            if snd is a and not b.items:
-                QTimer.singleShot(0, lambda: self.activate(b))
+        first, to = self.fields.get("line_sel"), self.fields.get("line_to_sel")
+        if first is None or to is None or snd is not first:
+            return
+        if first.items and first.items[0][0] == "vertex":
+            if not to.items:
+                QTimer.singleShot(0, lambda: (self._sync_visibility(), self.activate(to)))
+        elif to.items:
+            to.items = []
+            to.refresh(self.main.doc) if hasattr(to, "refresh") else None
 
     def _auto_direction(self, which=1):
         """Like Onshape: for an "Up to …" end, point the arrow the way that reaches what it goes up to (for the

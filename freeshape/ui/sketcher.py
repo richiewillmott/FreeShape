@@ -727,6 +727,10 @@ class Sketcher:
                 self._box = None
                 return True
             hid = h[1]
+            if str(hid).startswith("pat:"):         # a pattern's "×N": change the count
+                self._drag = None
+                self.edit_pattern_count(vp, hid)
+                return True
             if hid not in self.selection:
                 self.selection.append(hid)
                 self._drag = {"id": hid, "kind": h[0], "start": self.uv(vp, x, y), "pushed": False, "toggle": False}
@@ -1009,6 +1013,9 @@ class Sketcher:
                          set_rho, minimum=1e-6)
             return
         h = self.hit(vp, x, y, kinds=("constraint",))
+        if h and str(h[1]).startswith("pat:"):
+            self.edit_pattern_count(vp, h[1])
+            return
         if h:
             c = self._constraint(h[1])
             if c and c["type"] in DIMENSIONS:
@@ -2118,7 +2125,7 @@ class Sketcher:
             line = self._line_direction(h[1], uv, sel) if h and h[0] == "entity" else None
             if line is not None:
                 d, anchor = line
-                self._linear_prompt(vp, sel, d, self._pattern_spacing(vp, sel, d), anchor)
+                self._linear_prompt(vp, sel, d, self._pattern_spacing(vp, sel, d), anchor, along=h[1])
             else:
                 pat["start"] = at
                 vp.status_text = self.hint()
@@ -2155,8 +2162,9 @@ class Sketcher:
                                                     lambda v: (vals.update(angle=v), run()), base=base,
                                                     allow_negative=True, done=done))
 
-    def _linear_prompt(self, vp, sel, d, spacing, anchor):
-        """Ask for the count and spacing along d, then offer a second direction (or finish, if this was it)."""
+    def _linear_prompt(self, vp, sel, d, spacing, anchor, along=None):
+        """Ask for the count and spacing along d, then offer a second direction (or finish, if this was it).
+        along: the sketch line d was taken from, if it was clicked (the pattern stays parallel to it)."""
         pat, second = self._pat, self._pat["step"] == "second"
         first = pat.get("first")
         vals = {"count": 2 if second else 3, "spacing": spacing}
@@ -2167,13 +2175,13 @@ class Sketcher:
         def run():
             if second:
                 OPS.linear_pattern(self.sk, sel, first["d"], first["count"], first["spacing"],
-                                   d, vals["count"], vals["spacing"])
+                                   d, vals["count"], vals["spacing"], along=first.get("along"), along2=along)
             else:
-                OPS.linear_pattern(self.sk, sel, d, vals["count"], vals["spacing"])
+                OPS.linear_pattern(self.sk, sel, d, vals["count"], vals["spacing"], along=along)
 
         def then_second(base):
             self._pat.update(step="second", start=None, base=base, after=self.sk.to_dict(),
-                             first={"d": d, **vals})
+                             first={"d": d, "along": along, **vals})
             vp.status_text = self.hint()
 
         def clicked_away():                  # keeps what the box showed, and still offers the second direction
@@ -2454,6 +2462,51 @@ class Sketcher:
         from .varcomplete import attach
         attach(ed, lambda: self.variables, lambda: self.variable_kinds)
         return ed
+
+    def edit_pattern_count(self, vp, label_id):
+        """Change a live linear pattern's count in one direction (its "×N" label, label_id "pat:<line>:<1|2>")."""
+        _, lid, which = label_id.split(":")
+        pat = OPS.pattern_lines(self.sk).get(lid)
+        if pat is None:
+            return
+        line = lid if which == "1" else pat.get("line2")
+        if line not in self.sk.entities:
+            return
+        key = "count" if which == "1" else "count2"
+        at = self.sk.P(self.sk.entities[line]["p2"])
+
+        def apply(v):
+            OPS.set_pattern_counts(self.sk, lid, **{key: int(v)})
+        self._prompt(vp, at, "Number of instances" + (" in the second direction" if which == "2" else ""),
+                     int(pat.get(key, 1)), apply, minimum=1, integer=True)
+
+    def _draw_pattern_counts(self, vp, p, fm):
+        """Each live linear pattern's count, "×N", just past the end of its direction line(s). Double-click one
+        to change it (1 drops that direction's copies)."""
+        sk = self.sk
+        for lid, pat in OPS.pattern_lines(sk).items():
+            for which, line, n in (("1", lid, pat.get("count", 1)), ("2", pat.get("line2"), pat.get("count2", 1))):
+                e = sk.entities.get(line)
+                if e is None:
+                    continue
+                a = np.asarray(self.scr(vp, sk.P(e["p1"])), float)
+                b = np.asarray(self.scr(vp, sk.P(e["p2"])), float)
+                d = b - a
+                L = float(np.linalg.norm(d))
+                u = d / L if L > 1e-6 else np.array([1.0, 0.0])
+                text = f"×{int(n)}"
+                w = fm.horizontalAdvance(text) + 12
+                c = b + u * (w / 2 + 8)
+                r = QRectF(c[0] - w / 2, c[1] - 9, w, 18)
+                rid = f"pat:{lid}:{which}"
+                lit = rid == self.hover or rid in self.selection
+                p.setPen(QPen(QColor(theme.ACCENT), 1))
+                p.setBrush(QColor("#fff4dc" if lit else "white"))
+                p.drawRoundedRect(r, 4, 4)
+                p.setPen(QColor(theme.ACCENT))
+                p.drawText(r, Qt.AlignCenter, text)
+                p.setBrush(Qt.NoBrush)
+                self._dim_rects[rid] = r
 
     def edit_dimension(self, vp, c):
         self._close_editor()
@@ -3096,6 +3149,10 @@ class Sketcher:
                 self._draw_dimension(vp, p, c, fm)
             except (KeyError, IndexError, ValueError):
                 continue
+        try:
+            self._draw_pattern_counts(vp, p, fm)
+        except (KeyError, IndexError, ValueError):
+            pass
         # ---- the dimension being placed, following the mouse
         if self.tool == "dimension" and self.dim_first is not None and self.cursor_uv is not None \
                 and self._editor is None and (self.dim_second is not None or not getattr(self, "_dim_over_item", False)):
@@ -3117,7 +3174,7 @@ class Sketcher:
             slots = {}
             for c in sk.constraints:
                 t = c["type"]
-                if t in DIMENSIONS or t in ("coincident", "point_on", "normal_at"):
+                if t in DIMENSIONS or t in ("coincident", "point_on", "normal_at", "pattern"):
                     continue
                 for ref in c["refs"][:2]:
                     anchor = self._anchor_screen(vp, ref)

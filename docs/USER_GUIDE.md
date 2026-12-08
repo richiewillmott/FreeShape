@@ -91,7 +91,7 @@ The table follows the sketch toolbar from left to right; tools that share a ▾ 
 | Offset / slot | `O` (offset) | offset: click a line, arc or circle to offset its whole connected outline; type the distance (negative = inside). Slot: click the two end centres, type the width |
 | Mirror | | select geometry, then click the line to mirror about — the copy stays linked to the original |
 | Transform / Copy | | select geometry, then click the point to turn about; type the move along X, along Y and the angle. Copy leaves the original where it was |
-| Linear / circular pattern | | click or box-select what to repeat, then click empty space or press `Enter` (not needed if it was selected first). The copies show as a dashed preview while you place them. Circular: click the centre, type the count and angle. Linear: click a line for the direction (copies go towards where you click), or two points — from where, to where; type the count and spacing. Then do the same for a second direction, or press `Enter` for none. A label beside the mouse says what the next click does. The centre and points snap to the sketch; `Esc` goes back a step |
+| Linear / circular pattern | | click or box-select what to repeat, then click empty space or press `Enter` (not needed if it was selected first). The copies show as a dashed preview while you place them. Circular: click the centre, type the count and angle. Linear: click a line for the direction (copies go towards where you click), or two points — from where, to where; type the count and spacing. Then do the same for a second direction, or press `Enter` for none. A label beside the mouse says what the next click does. The centre and points snap to the sketch; `Esc` goes back a step. A linear pattern stays **live**: a dimensioned construction line from the first item gives its direction and spacing, and every copy follows it — turn the line, constrain it (horizontal, parallel …) or change its length; or delete that length and dimension between two copies instead. The count shows as **×N** at the end of the line: click it to change it (1 drops that direction's copies). Changing the original changes every copy |
 | Use (project) / Intersect | `U` (use) | use: project part edges into the sketch (edges seen side-on, like a cylinder's rim, become straight lines). Intersect: click part faces that cut through the sketch plane; where they cross it comes in as fixed construction geometry |
 | Trim / split / extend | `M` (trim), `X` (extend) | trim: removes a line segment up to its intersections. Split: click a line or arc where it should be cut in two; the halves stay in line and keep its constraints. Extend: click near the end of a line or arc to lengthen it to the next curve; the new end stays on that curve |
 | Delete | `Del` | deletes what's selected |
@@ -231,7 +231,11 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
 - **Thread** — real, modelled ISO metric threads (M1.6–M24, coarse pitch) on any round face: pick a hole to tap
   it (internal thread) or a shaft to thread it (external). The size is detected from the diameter (a Ø5 hole →
   M6, a Ø6 shaft → M6), or choose it, or set a custom diameter and pitch. Whole face or a set length, left-hand,
-  and a *print clearance* for 3D-printed threads (0.1–0.2 mm usually works). Tapped holes can also be modelled
+  a 60° (ISO), 55° (BSP/Whitworth) or custom thread angle, and several *starts* (a 2-start thread screws on twice as
+  fast — handy for lids). For 3D printing, *Print fit* gives the thread room to turn: Close 0.1 mm, Normal
+  0.15 mm, Loose 0.25 mm (on each part) or your own figure, and the note says how fine the layers should be.
+  *Lead-in chamfer* (on by default) bevels each open end at 45° — down to the minor diameter on a shaft, a
+  countersink out to the major diameter on a hole — so the thread starts cleanly. Tapped holes can also be modelled
   straight from the Hole feature (*Model the thread*). Real threads take a few seconds to build, so plain tapped
   holes (sized for the tap drill) stay the default — like Onshape.
 - **Sweep** — a profile along a path (connected sketch curves or part edges), e.g. pipes and handles.
@@ -247,7 +251,7 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   keeping both sides or just the side each arrow points to. *Trim to face boundaries*: a face cuts only as far as it
   goes. *Keep tools* off: a surface whose faces did the cutting is used up. **Face** split divides the picked faces
   where the tools cross them; the part stays one part.
-- **Transform** — Onshape's types: *Translate by line* (by the line's own length, or between two points), *by distance*, *by XYZ*,
+- **Transform** — Onshape's types: *Translate by line* (pick a line to move by its length and direction, or a point — then a second box asks for the point to move to), *by distance*, *by XYZ*,
   *Transform by mate connectors* (one onto the other; the arrow button lands it the other way up), *Rotate*, *Copy
   in place*, *Scale* (about a point or the origin), and *Translate from point to point*. Tick *Keep the original*
   to make copies. A sheet metal part moved, turned or copied stays sheet metal (flanges and the flat pattern
@@ -281,7 +285,9 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   STL asks for the resolution: Coarse, Medium, Fine or Custom (the largest distance from the true surface, and the
   largest angle between neighbouring facets).
 
-**Feature list** — the eyes beside the origin, the planes and sketches hide and show them. Double-click to edit any
+**Feature list** — the eyes beside the origin, the planes and sketches hide and show them. A feature or sketch you're
+making shows in the list (in bold) where it will go, and the parts it makes appear in Parts in italics, before you
+confirm it. Double-click to edit any
 feature; the model rolls back while you edit and everything
 after it regenerates when you accept. Right-click for rename, suppress, roll to here, hide/show, delete, and
 **Add to new folder** to group features that sit next to each other (collapse a folder with its arrow; right-click
@@ -556,12 +562,15 @@ This is a capable hobby/prototyping tool, not a replacement for Onshape:
   heat is steady state only, with no thermal expansion stress yet.
 - The installers aren't code-signed yet, so Windows and macOS warn the first time you run them.
 - **No real-time collaboration, branching or cloud storage** (it is deliberately local).
-- **Reference tracking is geometric**: after an upstream edit, later features re-find their faces, edges and
-  regions by position, shape and where they sit in the part (an inside or outside corner, which way the faces
+- **Face and edge tracking is geometric**: after an upstream edit, later features re-find their faces and edges
+  by position, shape and where they sit in the part (an inside or outside corner, which way the faces
   meet). That handles resizing and most edits well, and a reference whose edge or face is gone turns red rather
   than moving to another one; but a drastic topology change can still make a later feature lose its reference
   (you re-pick it). Edges and faces picked before 2.5 don't carry that extra check until they're re-picked.
-  Onshape's persistent naming is more robust here.
+  Onshape's persistent naming is more robust here. Sketch regions are tracked like Onshape's, by the sketch
+  curves around their outside: draw holes in a sketch after extruding it and they go through; notch or fillet its
+  outline and the feature follows; draw a line right across it and the whole area is still used (pick one piece
+  again if you want only that). Regions picked in older files are found by position until picked again.
 - Exported Python scripts refer to picked faces and edges by the same geometric fingerprint (labelled in plain
   English), not by readable selectors, so they are best edited through their variables at the top.
 - The sketch solver is a numerical least-squares solver: it is fine for typical sketches (tens of entities),

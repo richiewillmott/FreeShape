@@ -178,27 +178,48 @@ def test_a_transform_reopened_keeps_its_mate_connector_axis():
 
 
 def test_translate_by_line_takes_a_line_or_points_not_both():
+    """#97: one box takes a line or the point to move from; only a point opens a second box, for a point only."""
     app, w, vp, post = _window()
     w.start_feature("move")
     d = w.dialog
     d._set("type", "line")
-    shown = [k for k in ("axis_sel", "from_sel", "to_sel") if d._field_shown(d.fields[k])]
-    assert shown == ["axis_sel", "from_sel", "to_sel"]
+    boxes = ("axis_sel", "from_sel", "to_sel", "line_sel", "line_to_sel")
+    shown = lambda: [k for k in boxes if d._field_shown(d.fields[k])]          # noqa: E731
+    assert shown() == ["line_sel"]
+    assert d.fields["line_sel"].want == {"axis", "vertex"} and d.fields["line_to_sel"].want == {"vertex"}
     shape = vp.part_shapes[post]
     straight = next(i for i, e in enumerate(K.edges(shape)) if K.edge_line(e) is not None)
-    d.activate(d.fields["axis_sel"])
+    d.activate(d.fields["line_sel"])
     d.handle_pick(Pick("edge", (post, straight)))
-    assert d.feature["params"]["axis"]["kind"] == "edge"
-    d.activate(d.fields["from_sel"])
-    d.handle_pick(Pick("vertex", (post, 0)))
     app.processEvents()
-    assert d.fields["axis_sel"].items == [] and d.active_field is d.fields["to_sel"]
+    assert d.feature["params"]["axis"]["kind"] == "edge" and shown() == ["line_sel"]
+    d.activate(d.fields["line_sel"])
+    d.handle_pick(Pick("vertex", (post, 0)))                                  # a point instead of the line
+    app.processEvents()
+    p = d.feature["params"]
+    assert p["from_point"] and p["axis"] is None
+    assert shown() == ["line_sel", "line_to_sel"] and d.active_field is d.fields["line_to_sel"]
+    d.handle_pick(Pick("edge", (post, straight)))                             # the second box takes points only
+    assert not d.fields["line_to_sel"].items
     d.handle_pick(Pick("vertex", (post, 1)))
-    assert d.feature["params"]["from_point"] and d.feature["params"]["to_point"]
-    d.activate(d.fields["axis_sel"])
-    d.handle_pick(Pick("edge", (post, straight)))
-    assert not d.fields["from_sel"].items and d.feature["params"]["from_point"] is None
+    assert p["from_point"] and p["to_point"]
+    d.activate(d.fields["line_sel"])
+    d.handle_pick(Pick("edge", (post, straight)))                             # back to a line: the point goes
+    app.processEvents()
+    assert not d.fields["line_to_sel"].items and p["from_point"] is None and p["to_point"] is None
+    assert shown() == ["line_sel"]
     w.cancel_dialog()
+
+
+def test_translate_by_line_from_an_older_file_shows_in_the_new_boxes():
+    from freeshape.ui.dialogs import params_to_fields
+    a, b = {"part": "P1", "v": 0}, {"part": "P1", "v": 1}
+    f = params_to_fields("move", {"type": "line", "axis": {"kind": "std", "name": "Z"}, "from_point": a,
+                                  "to_point": b})
+    assert f["line_sel"] == [("vertex", a)] and f["line_to_sel"] == [("vertex", b)]
+    line = {"kind": "edge", "edge": {"part": "P1"}}
+    f = params_to_fields("move", {"type": "line", "axis": line})
+    assert f["line_sel"] == [("axis", line)] and f["line_to_sel"] == []
 
 
 def test_a_face_still_picks_as_itself_where_faces_are_wanted():

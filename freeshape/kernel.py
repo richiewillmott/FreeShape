@@ -3534,6 +3534,18 @@ ISO_PITCH = {"M1.6": 0.35, "M2": 0.4, "M2.5": 0.45, "M3": 0.5, "M4": 0.7, "M5": 
 THREAD_H = 0.5413   # thread depth (5H/8) as a fraction of the pitch, ISO 68-1
 
 
+def thread_depth(pitch, angle=60.0):
+    """Depth of a thread with this included flank angle (degrees). The profile keeps the ISO
+    proportions — crest flat P/8, root gap P/4 — so 60° is the ISO 68-1 depth and 55° about the
+    Whitworth/BSP depth. A wider angle gives a shallower thread, a narrower one a deeper thread."""
+    angle = float(angle)
+    if not 20.0 <= angle <= 120.0:
+        raise KernelError("Thread angle must be between 20° and 120°")
+    if abs(angle - 60.0) < 1e-9:
+        return THREAD_H * float(pitch)
+    return 0.3125 * float(pitch) / math.tan(math.radians(angle / 2))
+
+
 def _frame(origin, axis):
     """Transform from the local Z-up thread frame to world (origin, axis)."""
     t = gp_Trsf()
@@ -3610,51 +3622,85 @@ def _local_cylinder(r, z0, z1):
 _ROD_CACHE: dict = {}     # same rod (radii, pitch, ends, hand) -> its solid; holes in a part are usually alike
 
 
-def _threaded_rod(rmin, rmaj, pitch, a, b, left=False):
-    """An ISO threaded rod about +Z (see _build_threaded_rod). Building one is the slow part of a Thread
+def _threaded_rod(rmin, rmaj, pitch, a, b, left=False, angle=60.0, starts=1):
+    """A threaded rod about +Z (see _build_threaded_rod). Building one is the slow part of a Thread
     feature, so identical rods (four tapped holes of one size, or the same thread on the next rebuild)
     are built once and reused. The result is only ever copied/transformed, never changed."""
-    key = tuple(round(float(x), 9) for x in (rmin, rmaj, pitch, a, b)) + (bool(left),)
+    key = tuple(round(float(x), 9) for x in (rmin, rmaj, pitch, a, b, angle)) + (bool(left), int(starts))
     hit = _ROD_CACHE.get(key)
     if hit is None:
-        hit = _build_threaded_rod(rmin, rmaj, pitch, a, b, left)
+        hit = _build_threaded_rod(rmin, rmaj, pitch, a, b, left, angle, starts)
         if len(_ROD_CACHE) > 64:
             _ROD_CACHE.pop(next(iter(_ROD_CACHE)))
         _ROD_CACHE[key] = hit
     return hit
 
 
-def _build_threaded_rod(rmin, rmaj, pitch, a, b, left=False):
-    """An ISO threaded rod about +Z from z=a to z=b (core at rmin, crests at rmaj).
-    The tooth's base sits a little inside the core (flanks extended at the ISO 30° angle) — with the
+def _build_threaded_rod(rmin, rmaj, pitch, a, b, left=False, angle=60.0, starts=1):
+    """A threaded rod about +Z from z=a to z=b (core at rmin, crests at rmaj), with ISO proportions
+    (crest flat P/8) and this included flank angle. `starts` teeth sit one pitch apart, each winding
+    with a lead of starts × pitch (a multi-start thread screws in that many times faster).
+    Each tooth's base sits a little inside the core (flanks extended at the flank angle) — with the
     exact-helix tooth that joins reliably and about 3× faster than a base lying exactly on the core."""
     P = float(pitch)
+    n = int(starts)
+    if n < 1:
+        raise KernelError("A thread needs at least one start")
     if rmaj - rmin < 1e-3:
         raise KernelError("Thread is too shallow")
     if b - a <= 1e-6:
         raise KernelError("Thread length must be positive")
+    lead = n * P
     eps = 0.05 * P
-    w_in = 0.75 * P + 2 * eps * math.tan(math.radians(30))
-    start = a - 2 * P
-    turns = int(math.ceil((b + 2 * P - start) / P))
-    tooth = _tooth(rmin - eps, rmaj, w_in, 0.125 * P, P, start, turns, left)
-    # the core must reach well past both ends of the tooth (its end turns are about a pitch wide):
+    w_in = 0.75 * P + 2 * eps * math.tan(math.radians(float(angle) / 2))
+    start = a - 2 * lead
+    turns = int(math.ceil((b + 2 * lead - start) / lead))
+    # the core must reach well past both ends of every tooth (its end turns are about a lead wide):
     # a tooth end poking out of the core's flat end makes the join subtly broken
-    rod = fuse(_local_cylinder(rmin, start - 1.5 * P, start + turns * P + 1.5 * P), tooth, check=True, single=True)
+    rod = _local_cylinder(rmin, start - 1.5 * lead, start + turns * lead + (n - 1) * P + 1.5 * lead)
+    for k in range(n):
+        tooth = _tooth(rmin - eps, rmaj, w_in, 0.125 * P, lead, start + k * P, turns, left)
+        rod = fuse(rod, tooth, check=True, single=True)
     return common(rod, _local_cylinder(rmaj + 0.1 * P, a, b), check=True)
 
 
-def threaded_plugs(origin, axis, major, pitch, z0, z1, core_r=None, extend=(True, True), left=False, clearance=0.0):
-    """Solids that, cut from a part, leave an ISO internal (tapped) thread along `axis` between
+def threaded_plugs(origin, axis, major, pitch, z0, z1, core_r=None, extend=(True, True), left=False, clearance=0.0,
+                   angle=60.0, starts=1):
+    """Solids that, cut from a part, leave an internal (tapped) thread along `axis` between
     distances z0 and z1 from `origin`. `extend` says whether each end opens into air (the thread then
     runs out cleanly past it). core_r: radius of an existing hole the thread is cut into.
-    clearance: extra radial room (mm), e.g. for 3D-printed threads."""
+    clearance: extra radial room (mm), e.g. for 3D-printed threads. angle: included flank angle;
+    starts: number of thread starts."""
     P = float(pitch)
     rmaj = major / 2 + clearance
-    rmin = max(rmaj - THREAD_H * P, core_r or 0.0)
-    a = z0 - (2 * P if extend[0] else 0.0)
-    b = z1 + (2 * P if extend[1] else 0.0)
-    return [BRepBuilderAPI_Transform(_threaded_rod(rmin, rmaj, P, a, b, left), _frame(origin, axis), True).Shape()]
+    rmin = max(rmaj - thread_depth(P, angle), core_r or 0.0)
+    run = 2 * P * max(1, int(starts))
+    a = z0 - (run if extend[0] else 0.0)
+    b = z1 + (run if extend[1] else 0.0)
+    rod = _threaded_rod(rmin, rmaj, P, a, b, left, angle, starts)
+    return [BRepBuilderAPI_Transform(rod, _frame(origin, axis), True).Shape()]
+
+
+def lead_in_tool(origin, axis, rmin, rmaj, z_end, outward, internal, pitch):
+    """A ring that, cut from a thread's open end, leaves a 45° lead-in chamfer so the first turn
+    starts cleanly instead of as a thin sliver. External threads are chamfered from the minor
+    diameter at the end face; internal ones get a countersink out to the major diameter.
+    z_end: the end along `axis` from `origin`; outward: +1 if the air beyond it is at larger z."""
+    s = 1.0 if outward > 0 else -1.0
+    ext = 0.2 * float(pitch)                   # reach a little past the end face, into the air
+    if internal:
+        lo = rmin - 0.05 * pitch
+        pts = [(rmaj, z_end), (rmaj + ext, z_end + s * ext), (lo, z_end + s * ext),
+               (lo, z_end - s * (rmaj - lo))]
+    else:
+        hi = rmaj + 0.1 * pitch
+        pts = [(rmin, z_end), (rmin, z_end + s * ext), (hi, z_end + s * ext), (hi, z_end - s * (hi - rmin))]
+    mw = BRepBuilderAPI_MakeWire()
+    for (r0, h0), (r1, h1) in zip(pts, pts[1:] + pts[:1]):
+        mw.Add(BRepBuilderAPI_MakeEdge(gp_Pnt(r0, 0, h0), gp_Pnt(r1, 0, h1)).Edge())
+    face = BRepBuilderAPI_MakeFace(mw.Wire(), True).Face()
+    ring = BRepPrimAPI_MakeRevol(face, gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))).Shape()
+    return BRepBuilderAPI_Transform(ring, _frame(origin, axis), True).Shape()
 
 
 def cut_internal_threads(shape, jobs):
@@ -3691,15 +3737,16 @@ def cut_internal_thread(shape, origin, axis, major, pitch, z0, z1, **kw):
     return shape
 
 
-def external_thread(shape, origin, axis, shaft_r, pitch, z0, z1, left=False, clearance=0.0):
-    """Thread a round shaft: the plain section between z0 and z1 is replaced by an ISO threaded rod
+def external_thread(shape, origin, axis, shaft_r, pitch, z0, z1, left=False, clearance=0.0, angle=60.0, starts=1):
+    """Thread a round shaft: the plain section between z0 and z1 is replaced by a threaded rod
     whose crests sit on the shaft's surface (less any clearance)."""
     P = float(pitch)
     rmaj = shaft_r - clearance
     T = _frame(origin, axis)
     sleeve = BRepBuilderAPI_Transform(_local_cylinder(shaft_r + 0.1 * P, z0, z1), T, True).Shape()
     n0 = len(faces(shape))
-    rod = BRepBuilderAPI_Transform(_threaded_rod(rmaj - THREAD_H * P, rmaj, P, z0, z1, left), T, True).Shape()
+    rod = _threaded_rod(rmaj - thread_depth(P, angle), rmaj, P, z0, z1, left, angle, starts)
+    rod = BRepBuilderAPI_Transform(rod, T, True).Shape()
     lo, hi = bbox(shape)
     slo, shi = bbox(sleeve)
     if np.all(lo >= slo - 1e-6) and np.all(hi <= shi + 1e-6):

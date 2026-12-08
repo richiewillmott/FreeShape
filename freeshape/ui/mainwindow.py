@@ -1395,8 +1395,16 @@ class MainWindow(QMainWindow):
             editing = self.dialog.feature["id"]
         if self.mode == "sketch" and self.sk_ctx and not self.sk_ctx["is_new"]:
             editing = self.sk_ctx["feature"]["id"]
-        self.left.features.populate(self.doc, editing)
-        self.left.parts.populate(self.doc)
+        # a feature or sketch being made shows in the list where it will go, and the parts it makes in Parts (#98)
+        pending = None
+        if self.mode == "dialog" and self.dialog and self.dialog.is_new:
+            pending = (self.dialog.feature, self.dialog.index)
+        if self.mode == "sketch" and self.sk_ctx and self.sk_ctx["is_new"]:
+            pending = (self.sk_ctx["feature"], self.sk_ctx["index"])
+        self.left.features.populate(self.doc, editing, pending)
+        state, made = getattr(self, "_preview_parts", None) or (None, ())
+        self.left.parts.populate(self.doc, state, made)
+        self.left.parts_header.setText(f"Parts ({len((state or self.doc.state).parts)})")
         self._sync_planes_action()
 
     def _planes_for(self, state):
@@ -1484,6 +1492,13 @@ class MainWindow(QMainWindow):
         if base is not None:
             self.viewport.see_through = {pid for pid, pt in st.parts.items()
                                          if pid not in base.parts or not pt.shape.IsSame(base.parts[pid].shape)}
+        if self.dialog is not None and getattr(self.dialog, "is_new", False):
+            # Parts lists what the new feature would make, as the view shows it (#98)
+            made = {pid for pid in st.parts if base is None or pid not in base.parts}
+            self._preview_parts = (st, made)
+            self.left.parts.populate(self.doc, st, made)
+            self.left.parts_header.setText(f"Parts ({len(st.parts)})")
+            self.left.features.set_pending_name(feature.get("name"))
         p = feature["params"]
         # sketches a feature uses stay visible while it is being edited
         show = {r["sketch"] for r in p.get("regions", [])}
@@ -1534,6 +1549,7 @@ class MainWindow(QMainWindow):
             self.dialog.deleteLater()
         self.dialog = None
         self.mode = "idle"
+        self._preview_parts = None
         vp = self.viewport
         vp.pick_handler = None
         vp.select_filter = None
