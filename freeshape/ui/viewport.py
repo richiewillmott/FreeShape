@@ -245,6 +245,7 @@ class Viewport(QOpenGLWidget):
         self.drag_handler = None  # assemblies: object with press(x, y, e) -> bool, move(x, y, e), release(x, y, e)
         self._part_drag = False
         self.orbit_mode = "cursor"     # what right-drag rotates about: cursor | centre | origin
+        self.turntable = False         # View > Keep Z up: rotate about world Z, no rolling over
         self.nav_style = navstyles.DEFAULT   # mouse style (View > Mouse style)
         self.zoom_speed = 1.0                # View > Zoom speed
         self._nav = None                     # what the current drag does: orbit / pan / zoom / None
@@ -2374,7 +2375,10 @@ class Viewport(QOpenGLWidget):
             if self._nav is not None:
                 if self._nav == "orbit":
                     if self._moved:
-                        self.cam.orbit(dx, dy, self._pivot)
+                        if self.turntable:
+                            self.cam.orbit_turntable(dx, dy, self._pivot)
+                        else:
+                            self.cam.orbit(dx, dy, self._pivot)
                         self._orbiting = True
                 elif self._nav == "pan":
                     self.cam.pan(dx, dy)
@@ -2729,11 +2733,16 @@ class Viewport(QOpenGLWidget):
         deg = self.ARROW_STEP_DEG if deg is None else deg
         R = self._anim[1][1] if self._anim else self.cam.R
         Rr, Ru, Rb = R[0], R[1], R[2]
+        pivot = np.zeros(3) if self.orbit_mode == "origin" else self.orbit_pivot(-1e6, -1e6)
+        if self.turntable:              # View > Keep Z up: turn about Z, level the view, stop at straight down/up
+            from .camera import turntable_frame
+            Rn = turntable_frame(R, math.radians(deg) * sign_h, -math.radians(deg) * sign_v)
+            self.rotate_view_about(Rn[2], Rn[1], pivot, duration=0.15)
+            return
         if sign_h:
             M = rot_axis(Ru, math.radians(deg) * sign_h)
         else:
             M = rot_axis(Rr, math.radians(deg) * sign_v)
-        pivot = np.zeros(3) if self.orbit_mode == "origin" else self.orbit_pivot(-1e6, -1e6)
         self.rotate_view_about(M @ Rb, M @ Ru, pivot, duration=0.15)
 
     def keyPressEvent(self, e):
