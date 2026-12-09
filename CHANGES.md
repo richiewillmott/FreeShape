@@ -54,6 +54,11 @@
   you click, up to where other curves cross it, as it does for lines: a circle becomes an arc, an arc leaves one or
   two pieces. The pieces keep the centre, an arc's own end points (so a trimmed fillet stays joined to its lines)
   and the radius dimension.
+- **Enclose fills the spaces inside parts** (#101) — pick solid parts and Enclose makes a solid of every space
+  they close off, each a part of its own: a hollow part's voids, the space between a case's bottom and its lid, or a
+  pocket closed off by a plane across it. The parts themselves stay as they are (before, picking a hollow part gave
+  it back with its void filled). *Keep the surfaces* is now *Keep tools*, as elsewhere. Enclose features in
+  existing files are unchanged.
 - **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
   over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
 

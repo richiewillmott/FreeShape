@@ -192,7 +192,9 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
 - **Thicken** — turn surfaces or faces into solids: along the normal, the other way, both ways equally or two
   thicknesses. Neighbouring flat faces are joined into one wall with filled corners.
 - **Enclose** — pick surfaces, faces and planes (they may cross each other) and get the solid they close off;
-  the surfaces are used up unless *Keep the surfaces* is ticked.
+  the surfaces are used up unless *Keep tools* is ticked. Pick solid parts and you get the spaces inside them,
+  each a part of its own: a hollow part's voids, the space between a case's bottom and its lid, or a pocket closed
+  off by a plane across it — the parts themselves stay as they are.
 - **Fill** (in the surface ▾) — a surface patch over a closed loop of edges and sketch curves: an open end of a surface body, a
   hole, a sketched outline. *Position* just meets the surfaces around it; *Tangent* meets a surface body's edges
   smoothly. Pick points it must pass through to shape it. *Add* sews it into the surface it closes (fill all the

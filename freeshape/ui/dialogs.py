@@ -1269,8 +1269,10 @@ SCHEMAS = {
         _scope_field(),
     ],
     "enclose": [
-        _sel("items", "Surfaces, faces and planes that close off a space", {"face", "part", "plane"}),
-        _check("keep_tools", "Keep the surfaces"),
+        _sel("items", "Parts, surfaces, faces and planes that close off a space", {"face", "part", "plane"}),
+        {"t": "info", "key": "_info", "text": lambda p: "A solid part gives the spaces inside it." if p.get("voids")
+         else ""},
+        _check("keep_tools", "Keep tools"),
         _ops(),
         _scope_field(),
     ],
@@ -3438,10 +3440,17 @@ class FeatureDialog(_ResizableFrame):
         self.rejected.emit()
 
     def _stop_shift_filter(self):
-        if self._mc_on():
+        """Let go of the app-wide key filter and the view's hover signal (a closed dialog may live on until Qt
+        deletes it later: it mustn't keep listening meanwhile)."""
+        if self._mc_on() and not self.__dict__.get("_mc_stopped"):
+            self._mc_stopped = True
             try:
                 QApplication.instance().removeEventFilter(self)
             except Exception:
+                pass
+            try:
+                self.main.viewport.hoverChanged.disconnect(self._mc_hovered)
+            except (RuntimeError, TypeError):
                 pass
 
 

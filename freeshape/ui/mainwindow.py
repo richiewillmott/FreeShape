@@ -1545,6 +1545,9 @@ class MainWindow(QMainWindow):
 
     def _close_dialog(self):
         if self.dialog:
+            stop = getattr(self.dialog, "_stop_shift_filter", None)
+            if stop is not None:
+                stop()                                   # (its app-wide listeners go now, not when Qt deletes it)
             self.dialog.hide()
             self.dialog.deleteLater()
         self.dialog = None

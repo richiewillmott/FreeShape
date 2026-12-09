@@ -30,7 +30,7 @@ FILL_CONTINUITY = [("position", "Position (just meets them)"), ("tangent", "Tang
 
 DEFAULTS = {
     "thicken": {"items": [], "thickness": 2.0, "side": "one", "thickness2": 1.0, "op": "new", "scope": None},
-    "enclose": {"items": [], "keep_tools": False, "op": "new", "scope": None},
+    "enclose": {"items": [], "keep_tools": False, "voids": True, "op": "new", "scope": None},
     "rib": {"curves": [], "parts": [], "thickness": 2.0, "direction": "parallel", "flip": False},
     "delete_part": {"parts": []},
     "helix": {"base": [], "axis_std": "Z", "radius": 10.0, "mode": "turns_pitch", "turns": 5.0, "pitch": 3.0,
@@ -235,12 +235,22 @@ def enclose_solids(shapes):
 
 
 def run_enclose(state, f):
+    """The solids closed off by the picked surfaces, faces, planes and parts. Picking solid parts (#101) gives the
+    spaces they enclose — a hollow part's voids, or the space inside parts and surfaces that meet all round (a cup
+    and a plane across its rim) — each a solid of its own; the parts' own material is left out. (Enclose features
+    from before this, which have no "voids" setting, keep the parts' material in, as they did.)"""
     from . import features as F
     p = f["params"]
     picks = _surfaces(state, _pairs(p, "items"))
     if len(picks) < 1:
-        raise K.KernelError("Select the surfaces, faces or planes that close off a space")
+        raise K.KernelError("Select the parts, surfaces, faces or planes that close off a space")
     sols = enclose_solids([s for _k, _pid, s in picks])
+    material = [s for k, _pid, s in picks if k == "part" and K.solids(s)]
+    if material and p.get("voids", False):
+        sols = [s for s in sols if not any(K._point_in(m, K.interior_point_solid(s)) for m in material)]
+        if not sols:
+            raise K.KernelError("No space is closed off: pick a hollow part, or parts and surfaces that meet all "
+                                "the way round a space")
     if not p.get("keep_tools"):
         for kind, pid, shape in picks:
             if kind == "part" and not K.solids(shape):
