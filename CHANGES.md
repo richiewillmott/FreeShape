@@ -1,5 +1,21 @@
 # FreeShape revisions
 
+## Unreleased
+
+- **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a
+  profile along sketch curves, edges, faces and vertices: a library of standard sections (square, rectangular and
+  round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar, or a custom size) or your own
+  sketch profile; alignment at the profile origin, the centroid or nine points of the section, an angle with an optional reference, mirroring, *Lock profile faces*,
+  *Merge tangent segments*, miter / butt / coped butt / none corners with a flip arrow, per-corner overrides picked
+  on live corner markers, and *Limit frame ends*. **Frame trim** trims ordered groups of segments against one
+  another, or segments to a face or plane. **Gusset** adds triangle or rectangle plates at the edges where two
+  segments meet, centred or aligned. **End cap** closes segment ends with a matching, rectangular or round plate,
+  inside or on the end, with fillet or chamfer corners. **Tag profile** gives a sketch profile its standard,
+  description, alignment points and cut list columns. **Cut list** collects the segments, gussets and end caps
+  into a table (item, quantity, length, end angles, description, standard, your columns and overrides) that
+  follows the model: reorder and hide columns, copy it or export CSV, and click a row to select its parts. Frame
+  segments keep their cut list data through Transform, Mirror, patterns and booleans.
+
 ## 3.1.0
 
 **FreeShape 3.1: features that follow your edits.** Faces and edges are named after the sketch curves they came from,

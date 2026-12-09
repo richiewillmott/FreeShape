@@ -4,7 +4,7 @@ Generated from `freeshape/parity.py` — edit that file, then run `python -m fre
 
 Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): features are finished option by option, and any option more than one feature has is built **once** as a shared tool (below) and reused, so it behaves the same everywhere. Options not built yet are listed too.
 
-**Overall: 92%** of the listed options (partial counts half).
+**Overall: 93%** of the listed options (partial counts half).
 
 ✅ done · 🟡 partial · ⬜ to do
 
@@ -33,6 +33,12 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 | [Fill](#fill) | 58% |
 | [Constrained surface](#constrained-surface) | 75% |
 | [Rib](#rib) | 64% |
+| [Frame](#frame) | 100% |
+| [Frame trim](#frame-trim) | 100% |
+| [Gusset](#gusset) | 100% |
+| [End cap](#end-cap) | 100% |
+| [Tag profile](#tag-profile) | 100% |
+| [Cut list](#cut-list) | 75% |
 | [Helix](#helix) | 83% |
 | [Delete part](#delete-part) | 100% |
 | [Boolean](#boolean) | 100% |
@@ -319,6 +325,82 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 - ⬜ Extend profiles up to part — the lines must reach the part already
 - ⬜ Draft *(shared: Draft / taper)*
 
+### Frame
+
+100% · shared tools used: Axis / direction picking, Frame segment records, Opposite direction, Profile picking
+
+- ✅ Library profiles — EN sizes: square, rectangular and round tube, angle, UPN, IPE, HEA, HEB, flat, square and round bar — or a custom size of any of them
+- ✅ Sketch profile *(shared: Profile picking)* — a closed sketch region; Tag profile names it
+- ✅ Sketch curves, edges, faces and vertices as the path — straight and curved segments
+- ✅ Alignment — profile origin, centroid, the nine box points, a tagged profile's own points
+- ✅ Lock profile faces
+- ✅ Merge tangent segments
+- ✅ Angle and angle reference *(shared: Axis / direction picking)*
+- ✅ Mirror across Y axis
+- ✅ Default corner type: miter / butt / coped butt / none
+- ✅ Flip corner *(shared: Opposite direction)*
+- ✅ Corner overrides — click a corner box, then the corner markers on the path
+- ✅ Limit frame ends — a plane, face or part at the start and at the end
+- ✅ Segments named by profile and cut length *(shared: Frame segment records)*
+
+### Frame trim
+
+100% · shared tools used: Frame segment records, Numbered rows, Opposite direction
+
+- ✅ Ordered groups *(shared: Numbered rows)* — up to 8 groups; each is trimmed by the groups before it
+- ✅ Face: parts to trim, face or plane to trim to
+- ✅ Side to keep *(shared: Opposite direction)*
+- ✅ Trim to face boundaries
+- ✅ Keep all pieces / only the largest
+- ✅ Cut list follows the new length and end angle *(shared: Frame segment records)*
+
+### Gusset
+
+100% · shared tools used: Frame segment records, Opposite direction
+
+- ✅ Edges where two segments meet — straight edges between flat faces, as Onshape
+- ✅ Triangle / rectangle
+- ✅ Length and thickness
+- ✅ Centered / aligned
+- ✅ Alignment entity and flip *(shared: Opposite direction)* — a vertex, edge or face; none: an end of the edge
+- ✅ Offset
+- ✅ Listed in the cut list *(shared: Frame segment records)*
+
+### End cap
+
+100% · shared tools used: Frame segment records, Opposite direction
+
+- ✅ End faces — square and mitred ends
+- ✅ Match profile / rectangle / circle / internal
+- ✅ Thickness, outwards or into the segment *(shared: Opposite direction)* — into the segment shortens it
+- ✅ Offset, outwards or inwards *(shared: Opposite direction)*
+- ✅ Rectangle corners: sharp / fillet / chamfer
+- ✅ Internal: gap to the wall and distance from the end
+- ✅ Listed in the cut list *(shared: Frame segment records)*
+
+### Tag profile
+
+100% · shared tools used: Numbered rows, Profile picking
+
+- ✅ Sketch profile *(shared: Profile picking)*
+- ✅ Standard and description
+- ✅ Show default points
+- ✅ Additional alignment points — sketch points of the profile's sketch
+- ✅ Add column *(shared: Numbered rows)* — up to 6 columns
+
+### Cut list
+
+75% · shared tools used: Frame segment records, Numbered rows
+
+- ✅ Select all frames / picked frames
+- ✅ Item, quantity, length, end angles, description, standard *(shared: Frame segment records)*
+- ✅ Columns from tagged profiles
+- ✅ Column overrides *(shared: Numbered rows)* — up to 6; for all frames or picked ones
+- ✅ Move and hide columns — right-click a column in the table; kept in the feature
+- ✅ Copy table / export CSV
+- ⬜ Composite part per cut list — FreeShape has no composite parts; the table stands for it
+- ⬜ Table in drawings
+
 ### Helix
 
 83% · shared tools used: Axis / direction picking, Opposite direction
@@ -372,6 +454,8 @@ Each is built once and used by every feature listed under it. A tool marked *to 
   - ✅ Sweep: Faces and sketch regions
   - ✅ Sweep: Sketch curves and edges
   - ✅ Loft: Profiles in order
+  - ✅ Frame: Sketch profile
+  - ✅ Tag profile: Sketch profile
 - **Creation type** — Solid / Surface / Thin from the same profiles. `freeshape.body_options:profiles`
   - ✅ Extrude: Solid
   - ✅ Extrude: Surface
@@ -432,6 +516,11 @@ Each is built once and used by every feature listed under it. A tool marked *to 
   - ✅ Revolve: Opposite direction
   - ✅ Mate connector: Flip primary axis
   - ✅ Rib: Opposite direction
+  - ✅ Frame: Flip corner
+  - ✅ Frame trim: Side to keep
+  - ✅ Gusset: Alignment entity and flip
+  - ✅ End cap: Thickness, outwards or into the segment
+  - ✅ End cap: Offset, outwards or inwards
   - ✅ Helix: Opposite direction
 - **Draft / taper** — Lean faces by an angle about a neutral plane. `freeshape.body_options:taper`
   - ✅ Extrude: Draft
@@ -446,6 +535,7 @@ Each is built once and used by every feature listed under it. A tool marked *to 
   - ✅ Transform: Translate by line
   - ✅ Transform: Translate by distance
   - ✅ Transform: Rotate
+  - ✅ Frame: Angle and angle reference
   - ✅ Helix: Around an axis, circle edge or cylinder
 - **Tangent chains** — Pick one edge or face, get the smooth chain it belongs to (OpenCascade carries fillets, chamfers and drafts along it). `freeshape.kernel:fillet`
   - ✅ Fillet: Tangent propagation
@@ -479,6 +569,16 @@ Each is built once and used by every feature listed under it. A tool marked *to 
 - **Symmetric second end** — The other side is the first end mirrored over the sketch plane, whatever its end type. `freeshape.features:run_extrude`
   - ✅ Extrude: Second end: Symmetric (mirror of the first end, any type)
   - ✅ Revolve: Up to … mirrored both ways (symmetric)
+- **Frame segment records** — Each frame part's profile, cut length, end angles and axis, kept through trims, end caps, moves, mirrors and patterns. `freeshape.frames:carry`
+  - ✅ Frame: Segments named by profile and cut length
+  - ✅ Frame trim: Cut list follows the new length and end angle
+  - ✅ Gusset: Listed in the cut list
+  - ✅ End cap: Listed in the cut list
+  - ✅ Cut list: Item, quantity, length, end angles, description, standard
+- **Numbered rows** — + Add / − Remove rows of settings in a dialog (groups, columns, overrides). `freeshape.ui.dialogs:FeatureDialog`
+  - ✅ Frame trim: Ordered groups
+  - ✅ Tag profile: Add column
+  - ✅ Cut list: Column overrides
 - **Thicken** — A solid from a face or surface: one side, the other, centred or two thicknesses. `freeshape.more_features:thicken_shape`
   - ✅ Thicken: One side / other side / symmetric
   - ✅ Thicken: Two thicknesses

@@ -17,7 +17,8 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 
 - **Part Studios** — constrained sketches (splines, conics, DXF and image import …); extrude, revolve, sweep and loft
   as solids, surfaces or thin walls; fillets, chamfers, shell, draft, ribs, holes and real ISO threads; surface tools;
-  patterns, mirror, booleans; variables with units, including ones *measured from the model*.
+  patterns, mirror, booleans; frames from standard sections with trims, gussets, end caps and a cut list;
+  variables with units, including ones *measured from the model*.
 - **Assemblies** — Onshape-style mates, sub-assemblies, gear / rack / screw relations, a standard parts library
   (ISO screws, nuts, bearings), exploded views, interference check and bill of materials.
 - **Drawings** — projected, section and detail views, dimensions that follow the model, parts lists and balloons;

@@ -10,7 +10,7 @@ Delete the file to get the built-in icon back.
   `names.txt`) into a `built-in` folder, to see what each one is or to start from.
 - A plugin feature's icon is `plugin_<id>`, e.g. `plugin_gridfinity.svg`, `plugin_timing_pulley.svg`.
 
-**Part Studio features:** `boolean`, `bounding_box`, `chamfer`, `circular_pattern`, `compound`, `delete_face`, `delete_part`, `derived`, `draft`, `enclose`, `explode_part`, `extrude`, `fillet`, `helix`, `hole`, `import`, `linear_pattern`, `loft`, `measure_value`, `mirror`, `move`, `move_face`, `offset_surface`, `plane`, `revolve`, `rib`, `shell`, `sketch`, `sm_base`, `sm_convert`, `sm_flange`, `sm_hem`, `sm_jog`, `sm_tab`, `simulation`, `split`, `sweep`, `thicken`, `thread`, `variable`
+**Part Studio features:** `boolean`, `bounding_box`, `chamfer`, `circular_pattern`, `compound`, `cut_list`, `cut_list_table`, `delete_face`, `delete_part`, `derived`, `draft`, `enclose`, `end_cap`, `explode_part`, `extrude`, `fillet`, `frame`, `frame_trim`, `gusset`, `helix`, `hole`, `import`, `linear_pattern`, `loft`, `measure_value`, `mirror`, `move`, `move_face`, `offset_surface`, `plane`, `revolve`, `rib`, `shell`, `simulation`, `sketch`, `sm_base`, `sm_convert`, `sm_flange`, `sm_hem`, `sm_jog`, `sm_tab`, `split`, `sweep`, `tag_profile`, `thicken`, `thread`, `variable`
 
 **Sketch tools and constraints:** `arc3`, `arc_center`, `center_rect`, `circle`, `coincident`, `concentric`, `construction`, `dim`, `dimension`, `ellipse`, `equal`, `fix`, `hexagon`, `horizontal`, `line`, `midpoint`, `normal_to`, `offset`, `parallel`, `perpendicular`, `point`, `rect`, `sk_cpattern`, `sk_fillet`, `sk_lpattern`, `sk_mirror`, `sk_text`, `slot`, `spline`, `symmetric`, `tangent`, `trim`, `use`, `vertical`
 
