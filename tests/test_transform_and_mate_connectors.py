@@ -157,7 +157,8 @@ def test_dialogs_shift_steps_through_points_and_triads_show():
     w.start_feature("move")
     app.processEvents()
     t = w.dialog
-    assert t.widgets["from_mc"].count() == 2                              # "— choose —" and the connector
+    # "— choose —", the connector, and making a new one right there (#67)
+    assert [t.widgets["from_mc"].itemData(i) for i in range(t.widgets["from_mc"].count())] ==         ["", next(iter(w.doc.state.connectors)), "new"]
     w.cancel_dialog()
 
 

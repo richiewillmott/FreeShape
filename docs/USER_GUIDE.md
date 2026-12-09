@@ -261,7 +261,11 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   round-edge centres; a round face's axis at the middle or either end), the one a click would take drawn as the
   connector; a click puts it there. Hold **Shift** over a face to lock it while you move to a place; with nothing
   under the mouse, Shift steps to the next place. Flip it, turn it about Z, move it along its own axes, and **Align
-  Z / Align X** turn its main and secondary axes along an edge, axis, flat face or plane.
+  Z / Align X** turn its main and secondary axes along an edge, axis, flat face or plane. You don't need one made
+  beforehand: wherever a feature asks for a mate connector or an axis (Revolve, Circular pattern, Transform),
+  choose **New mate connector…** and pick a face, edge or vertex right there — it goes at the place nearest the
+  click, **Next point** (or Shift) moves it on, and the arrow flips its Z. It's kept in that feature, as Onshape's
+  implicit mate connectors are, and isn't listed for others.
 - **Plane** — offset, plane + point, line + angle, point + edge normal, three points, mid plane, curve + point or
   tangent; *Automatic* picks the type from your selection. Edges can be part edges or sketch curves, vertices part
   vertices or sketch points.

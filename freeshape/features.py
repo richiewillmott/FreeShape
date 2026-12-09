@@ -882,6 +882,9 @@ def resolve_axis(state: ModelState, ref):
         pl = resolve_plane(state, ref.get("plane") or {})
         return np.asarray(pl.origin, float), np.asarray(pl.normal, float)
     if kind == "mate_connector":               # its Z axis
+        if "inline" in ref:                    # one made in the feature's own dialog (#67)
+            fr = inline_connector(state, ref["inline"])
+            return np.asarray(fr["o"], float), np.asarray(fr["z"], float)
         fr = state.connectors.get(ref.get("fid"))
         if fr is None:
             raise K.KernelError("Missing axis: the mate connector is gone")
@@ -2819,6 +2822,15 @@ def run_mate_connector(state, f):
     state.connectors[f["id"]] = MC.build(state, f["params"])
 
 
+def inline_connector(state, mc):
+    """The frame of a mate connector made inside another feature's dialog (#67, Onshape's implicit mate
+    connector): mc is {"on": {"kind", "ref"}, "point": k, "flip": bool}, as a Mate connector feature's params."""
+    from . import mate_connectors as MC
+    if not mc or not mc.get("on"):
+        raise K.KernelError("Pick a face, edge or vertex for the new mate connector")
+    return MC.build(state, mc)
+
+
 MOVE_TYPES = [("line", "Translate by line"), ("distance", "Translate by distance"), ("xyz", "Translate by XYZ"),
               ("mates", "Transform by mate connectors"), ("rotate", "Rotate"), ("copy", "Copy in place"),
               ("scale", "Scale"), ("points", "Translate from point to point")]
@@ -2874,7 +2886,9 @@ def move_function(state, p):
         return lambda s_: K.transform(s_, (0, 0, 0), a, d, ang)
     if t == "mates":
         from . import mate_connectors as MC
-        fa, fb = state.connectors.get(p.get("from_mc")), state.connectors.get(p.get("to_mc"))
+        new = p.get("new_mc") or {}
+        fa, fb = [inline_connector(state, new.get(k)) if p.get(k) == "new" else state.connectors.get(p.get(k))
+                  for k in ("from_mc", "to_mc")]
         if fa is None or fb is None:
             raise K.KernelError("Choose the mate connector to move from and the one to move to (add them with "
                                 "Mate connector first)")

@@ -38,6 +38,11 @@
   notch drawn across a filleted edge now keeps the fillet on both pieces. Rebuilding is no slower (faster on big
   parts: a named edge is found straight away). Faces made by other features (fillet rounds, holes) and edges and
   faces picked in older files are still found by position, as before.
+- **New mate connector, right in the dialog** (#67) — wherever a feature asks for a mate connector or an axis
+  (Revolve and Circular pattern axes; Transform's rotate / distance axis and its two mate connectors), the list
+  now ends with *New mate connector…*: pick a face, edge or vertex and it goes at the place on it nearest the
+  click, drawn as a mate connector; *Next point* (or Shift) moves it on and the arrow flips its Z. It's kept in that
+  feature, like Onshape's implicit mate connectors, so you no longer have to add a Mate connector feature first.
 - **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
   over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
 

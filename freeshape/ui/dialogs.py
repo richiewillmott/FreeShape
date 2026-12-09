@@ -751,26 +751,92 @@ def _mt(p):
 
 
 def _connector_options(dlg):
-    """The Part Studio's mate connectors (made before this feature) to choose from."""
+    """The Part Studio's mate connectors (made before this feature) to choose from, then making a new one here."""
     out = [("", "— choose —")]
     for fid in getattr(dlg.base_state, "connectors", {}):
         f = dlg.doc.feature(fid)
         out.append((fid, f["name"] if f else fid))
-    return out
+    return out + [(NEW_MC, "New mate connector…")]
 
 
 def _axis_options(dlg):
-    """The world axes, then the Z axes of the Part Studio's mate connectors (made before this feature)."""
+    """The world axes, then the Z axes of the Part Studio's mate connectors (made before this feature), then a new
+    mate connector made here."""
     return [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")] + \
-        [(fid, f"{name} (Z axis)") for fid, name in _connector_options(dlg)[1:]]
+        [(fid, f"{name} (Z axis)") for fid, name in _connector_options(dlg)[1:-1]] + \
+        [(NEW_MC, "New mate connector… (its Z axis)")]
 
 
 def _axis_choice_ref(value, default=None):
-    """The axis a choice from _axis_options stands for ({} for none)."""
+    """The axis a choice from _axis_options stands for ({} for none; a new mate connector is filled in by
+    _new_mc_params)."""
     value = value or default
-    if not value:
+    if not value or value == NEW_MC:
         return {}
     return {"kind": "std", "name": value} if value in ("X", "Y", "Z") else {"kind": "mate_connector", "fid": value}
+
+
+# #67, Onshape's implicit mate connector: where a feature asks for a mate connector (or an axis, which a mate
+# connector's Z gives), "New mate connector…" makes one right there, on a face, edge or vertex picked in the
+# dialog. It belongs to the feature (params["new_mc"][choice key]) and isn't listed for other features.
+NEW_MC = "new"
+MC_SLOTS = {"revolve": ("axis_std",), "circular_pattern": ("axis_std",), "move": ("axis_std", "from_mc", "to_mc")}
+
+
+def _new_mc_fields(slot, shown=None):
+    """The pick box, place note, Next point button and Z flip of the new mate connector for choice `slot`."""
+    def vis(p):
+        return p.get(slot) == NEW_MC and (shown is None or shown(p))
+    return [
+        _sel(f"{slot}_mc_sel", "On a face, edge or vertex", {"face", "edge", "vertex"},
+             multi=False, visible=vis),
+        {"t": "info", "key": f"_{slot}_mc_info", "text": lambda p, dlg=None: _new_mc_info(p, dlg, slot),
+         "dialog": True, "visible": vis},
+        {"t": "button", "key": f"_{slot}_mc_next", "label": "Next point  (Shift)", "on": "_mc_next_point",
+         "args": (slot,), "visible": lambda p: vis(p) and bool(_new_mc(p, slot).get("on"))},
+        _flip(f"{slot}_mc_flip", "Flip its Z axis", inline=f"_{slot}_mc_next",
+              visible=lambda p: vis(p) and bool(_new_mc(p, slot).get("on"))),
+    ]
+
+
+def _new_mc(p, slot):
+    return (p.get("new_mc") or {}).get(slot) or {}
+
+
+def _new_mc_info(p, dlg, slot):
+    mc = _new_mc(p, slot)
+    if not mc.get("on"):
+        return "Click a face, edge or vertex: it goes at the place on it nearest the click."
+    names = [c["name"] for c in dlg._mc_candidates(slot=slot)] if dlg is not None else []
+    if not names:
+        return ""
+    k = int(mc.get("point", 0) or 0) % len(names)
+    more = " — Shift for the next point" if len(names) > 1 else ""
+    return f"At: {names[k]}  ({k + 1} of {len(names)}){more}"
+
+
+def _new_mc_params(ftype, fields, p):
+    """p["new_mc"] from the new mate connector boxes; an axis from a new mate connector points at it."""
+    new = {}
+    for slot in MC_SLOTS.get(ftype, ()):
+        if p.get(slot) != NEW_MC:
+            continue
+        cur = dict(_new_mc(p, slot))
+        sel = fields.get(f"{slot}_mc_sel")
+        if sel is not None:
+            on = {"kind": sel[0][0], "ref": sel[0][1]} if sel else None
+            if on != cur.get("on"):
+                cur["point"] = 0                     # a new face: start at its first place
+            cur["on"] = on
+        cur["flip"] = bool(p.get(f"{slot}_mc_flip"))
+        cur.setdefault("point", 0)
+        new[slot] = cur
+        if slot == "axis_std":
+            p["axis"] = {"kind": "mate_connector", "inline": cur} if cur.get("on") else {}
+    if new:
+        p["new_mc"] = new
+    else:
+        p.pop("new_mc", None)
 
 
 def _mc_info(p, dlg):
@@ -938,6 +1004,7 @@ SCHEMAS = {
         *_creation_fields("revolve"),
         _sel("axis_sel", "Revolve axis (sketch line, edge or round face)", {"axis"}, multi=False),
         _choice("axis_std", "…or world axis / mate connector", _axis_options),
+        *_new_mc_fields("axis_std"),
         _choice("end", "Revolve type", [("full", "Full"), ("one", "One direction"), ("symmetric", "Symmetric"),
                                         ("two", "Two directions")] + F.UP_TO_LABELS),
         _num("angle", "Revolve angle", unit="deg", visible=lambda p: p.get("end") in ("one", "symmetric", "two")),
@@ -1032,6 +1099,7 @@ SCHEMAS = {
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
         _sel("axis_sel", "Axis of pattern (edge, sketch line or round face)", {"axis"}, multi=False),
         _choice("axis_std", "…or world axis / mate connector", _axis_options),
+        *_new_mc_fields("axis_std"),
         _num("angle", "Angle", unit="deg"),
         _num("count", "Instance count", unit=""),
     ],
@@ -1147,8 +1215,12 @@ SCHEMAS = {
         _choice("axis_std", "…or world axis / mate connector", _axis_options,
                 visible=lambda p: _mt(p) in ("rotate", "distance")
                 or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
+        *_new_mc_fields("axis_std", lambda p: _mt(p) in ("rotate", "distance")
+                        or (_mt(p) == "xyz" and _isnum(p.get("rotate")) is not False)),
         _choice("from_mc", "Mate connector to move from", _connector_options, visible=lambda p: _mt(p) == "mates"),
+        *_new_mc_fields("from_mc", lambda p: _mt(p) == "mates"),
         _choice("to_mc", "Mate connector to move to", _connector_options, visible=lambda p: _mt(p) == "mates"),
+        *_new_mc_fields("to_mc", lambda p: _mt(p) == "mates"),
         _num("scale", "Scale", unit="", visible=lambda p: _mt(p) == "scale", minimum=1e-9),
         _sel("about_sel", "About this point (none: the origin)", {"vertex"}, multi=False,
              visible=lambda p: _mt(p) == "scale"),
@@ -1468,6 +1540,9 @@ def params_to_fields(ftype, p):
         f["tools"] = [("part", i) for i in p.get("tools", [])]
         f["targets"] = [("part", i) for i in p.get("targets", [])]
         f["offset_faces"] = [("face", r) for r in p.get("offset_faces", [])]
+    for slot in MC_SLOTS.get(ftype, ()):
+        on = _new_mc(p, slot).get("on") or {}
+        f[f"{slot}_mc_sel"] = [(on["kind"], on["ref"])] if on.get("kind") else []
     return f
 
 
@@ -1621,6 +1696,8 @@ def fields_to_params(ftype, fields, p):
         p["tools"] = [r for k, r in fields.get("tools", [])]
         p["targets"] = [r for k, r in fields.get("targets", [])]
         p["offset_faces"] = [r for k, r in fields.get("offset_faces", []) if k == "face"]
+    if ftype in MC_SLOTS:
+        _new_mc_params(ftype, fields, p)
 
 
 # ---------------------------------------------------------------------- the dialog
@@ -1735,7 +1812,8 @@ class FeatureDialog(_ResizableFrame):
             if is_new and self.ftype == "circular_pattern":
                 p_["axis"], p_["axis_std"] = {}, ""      # ask for an axis rather than quietly turn about world Z
             elif not is_new and ax.get("kind") in ("std", "mate_connector"):
-                p_["axis_std"] = ax.get("name") or ax.get("fid")      # show the one it was saved with
+                # show the one it was saved with (or the new mate connector made in it)
+                p_["axis_std"] = NEW_MC if "inline" in ax else (ax.get("name") or ax.get("fid"))
         self.schema = SCHEMAS.get(self.ftype, [])
         if self.ftype.startswith("plugin:"):
             from .. import plugins
@@ -1748,7 +1826,7 @@ class FeatureDialog(_ResizableFrame):
         self.active_field = None
         self._mc_hover = None                            # (the face / edge / vertex under the mouse, its places)
         self._mc_lock = False
-        if self.ftype == "mate_connector":                # Shift steps to the next point on the face
+        if self._mc_on():                                 # Shift steps to the next point on the face
             QApplication.instance().installEventFilter(self)
             main.viewport.hoverChanged.connect(self._mc_hovered)
         self._op_chosen = not is_new     # New / Add follow what the shape touches until you pick one yourself
@@ -1901,7 +1979,7 @@ class FeatureDialog(_ResizableFrame):
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
             b = QPushButton(spec["label"])
-            b.clicked.connect(lambda _=False, fn=spec["on"]: getattr(self, fn)())
+            b.clicked.connect(lambda _=False, fn=spec["on"], a=tuple(spec.get("args", ())): getattr(self, fn)(*a))
             h.addWidget(b)
             h.addStretch(1)
             self.widgets[spec["key"]] = b
@@ -2285,12 +2363,13 @@ class FeatureDialog(_ResizableFrame):
         if pick.kind == "overlay":
             key, i = pick.key
             if key == "_mc_point":                       # a click on one of the mate connector's places: go there
-                self.feature["params"]["point"] = i
+                self._mc_params(self._mc_slot())["point"] = i
+                self._mc_refresh_params()
                 self._sync_visibility()
                 self.schedule_preview()
                 return
             if key == "_mc_hover" and self._mc_hover:   # one of the places on the face under the mouse (or locked)
-                self._mc_place(self._mc_hover[0], i)
+                self._mc_place(self._mc_hover[0], i, self._mc_slot())
                 return
             fld = self.fields.get(key)
             act = self.active_field
@@ -2328,10 +2407,12 @@ class FeatureDialog(_ResizableFrame):
                 self.main.status.showMessage("That face has no axis: pick a round face, an edge or a sketch line.",
                                              8000)
             return
-        if self.ftype == "mate_connector" and fld.key == "on_sel" and item[0] in ("face", "edge", "vertex"):
+        if ((self.ftype == "mate_connector" and fld.key == "on_sel") or fld.key.endswith("_mc_sel")) \
+                and item[0] in ("face", "edge", "vertex"):
             # a click on a face: the mate connector goes at the place on it nearest the click (as Onshape)
             on = {"kind": item[0], "ref": item[1]}
-            self._mc_place(on, self._mc_nearest(self._mc_candidates(on), self.main.viewport.last_click))
+            slot = None if fld.key == "on_sel" else fld.key[:-len("_mc_sel")]
+            self._mc_place(on, self._mc_nearest(self._mc_candidates(on), self.main.viewport.last_click), slot)
             return
         if (pick.kind == "sketch_line" and fld.key == "curves" and self.ftype in ("extrude", "revolve", "sweep")
                 and item[0] == "path"):
@@ -2552,10 +2633,38 @@ class FeatureDialog(_ResizableFrame):
                 self._toggle_flip("flip2")
 
     # ------------------------------------------------------------------ mate connectors
-    def _mc_candidates(self, on=None):
+    def _mc_on(self):
+        """Does this dialog place mate connectors (a Mate connector feature, or a feature that can make one)?"""
+        return self.ftype == "mate_connector" or bool(MC_SLOTS.get(self.ftype))
+
+    def _mc_slot(self):
+        """Which new mate connector (#67) is being placed: the choice key of the one whose box is active (or the
+        only one shown), None for a Mate connector feature or when none is."""
+        if self.ftype == "mate_connector":
+            return None
+        af = self.active_field
+        if af is not None and af.key.endswith("_mc_sel"):
+            return af.key[:-len("_mc_sel")]
+        p = self.feature["params"]
+        shown = [sl for sl in MC_SLOTS.get(self.ftype, ()) if p.get(sl) == NEW_MC
+                 and self.fields.get(f"{sl}_mc_sel") is not None and self._field_shown(self.fields[f"{sl}_mc_sel"])]
+        return shown[0] if len(shown) == 1 else None
+
+    def _mc_params(self, slot=None):
+        """The settings of the mate connector being placed: the feature's own, or a new one's (#67)."""
+        p = self.feature["params"]
+        if slot is None:
+            return p
+        return p.setdefault("new_mc", {}).setdefault(slot, {"on": None, "point": 0})
+
+    def _mc_sel_key(self, slot=None):
+        return "on_sel" if slot is None else f"{slot}_mc_sel"
+
+    def _mc_candidates(self, on=None, slot=None):
         """The points the mate connector being edited can go at (cached per picked face / edge / vertex) — or those
         of `on` ({"kind", "ref"}), e.g. the face under the mouse."""
-        on = on if on is not None else self.feature["params"].get("on")
+        if on is None:
+            on = self.feature["params"].get("on") if slot is None else _new_mc(self.feature["params"], slot).get("on")
         if not on:
             return []
         key = json.dumps(on, sort_keys=True, default=str)
@@ -2581,9 +2690,13 @@ class FeatureDialog(_ResizableFrame):
                 item = None
             if item is not None and item[0] in ("face", "edge", "vertex"):
                 on = {"kind": item[0], "ref": item[1]}
-        if on == self.feature["params"].get("on"):
+        slot = self._mc_slot()
+        if self.ftype != "mate_connector" and slot is None:
+            on = None                                    # (no new mate connector being placed)
+        if on is not None and on == (self._mc_params(slot).get("on") if slot is None
+                                     else _new_mc(self.feature["params"], slot).get("on")):
             on = None                                    # (its places already show)
-        if self.active_field is not None and self.active_field.key != "on_sel":
+        if self.active_field is not None and self.active_field.key != self._mc_sel_key(slot):
             on = None                                    # (picking what to align an axis with: no places)
         old = self._mc_hover[0] if self._mc_hover else None
         if on == old:
@@ -2604,33 +2717,45 @@ class FeatureDialog(_ResizableFrame):
         S = self.main.viewport.cam.to_screen(np.array([c["o"] for c in cands], float))
         return int(np.argmin(np.hypot(S[:, 0] - xy[0], S[:, 1] - xy[1])))
 
-    def _mc_place(self, on, k):
-        """Put the mate connector on `on` at its place k."""
-        fld = self.fields.get("on_sel")
+    def _mc_place(self, on, k, slot=None):
+        """Put the mate connector (slot: the new one for that choice, #67) on `on` at its place k."""
+        fld = self.fields.get(self._mc_sel_key(slot))
         if fld is None:
             return
         fld.items = [(on["kind"], on["ref"])]
         self._fields_changed_by(fld)
-        self.feature["params"]["point"] = int(k)
+        self._mc_params(slot)["point"] = int(k)
+        self._mc_refresh_params()
         self._mc_hover = None
         self._sync_visibility()
         self.schedule_preview()
 
+    def _mc_refresh_params(self):
+        """Params from the boxes again (an axis made from a new mate connector follows its place)."""
+        if self.ftype in MC_SLOTS:
+            fields_to_params(self.ftype, {k_: f_.items for k_, f_ in self.fields.items()}, self.feature["params"])
+
     def _fields_changed_by(self, fld):
         fld.changed.emit()                               # (as a pick in the box would)
 
-    def _mc_next_point(self):
-        """Shift (or Next point): the next place on the same face / edge for the mate connector."""
-        n = len(self._mc_candidates())
+    def _mc_next_point(self, slot=None):
+        """Shift (or Next point): the next place on the same face / edge for the mate connector (slot: the new one
+        for that choice, #67)."""
+        if slot is None and self.ftype != "mate_connector":
+            slot = self._mc_slot()
+            if slot is None:
+                return
+        n = len(self._mc_candidates(slot=slot))
         if n < 2:
             return
-        p = self.feature["params"]
+        p = self._mc_params(slot)
         p["point"] = (int(p.get("point", 0) or 0) + 1) % n
+        self._mc_refresh_params()
         self._sync_visibility()
         self.schedule_preview()
 
     def eventFilter(self, obj, ev):
-        if self.ftype == "mate_connector" and ev.type() == QEvent.MouseMove and self._mc_hover \
+        if self._mc_on() and ev.type() == QEvent.MouseMove and self._mc_hover \
                 and obj is self.main.viewport:
             # the place nearest the mouse is the one a click takes: show it as a mate connector (#87)
             pos = ev.position()
@@ -2640,7 +2765,7 @@ class FeatureDialog(_ResizableFrame):
                 self._show_overlays()
         # Onshape moves a mate connector between the points of a face with Shift: a tap of Shift (not while
         # typing in a box) steps to the next one
-        if self.ftype == "mate_connector" and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Shift \
+        if self._mc_on() and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Shift \
                 and not ev.isAutoRepeat():
             fw = QApplication.focusWidget()
             if not isinstance(fw, (QLineEdit, QComboBox)) and not self.__dict__.get("_shift_seen"):
@@ -2657,7 +2782,7 @@ class FeatureDialog(_ResizableFrame):
                         pass
                 else:
                     self._mc_next_point()
-        if self.ftype == "mate_connector" and ev.type() == QEvent.KeyRelease and ev.key() == Qt.Key_Shift \
+        if self._mc_on() and ev.type() == QEvent.KeyRelease and ev.key() == Qt.Key_Shift \
                 and not ev.isAutoRepeat() and self._mc_lock:
             self._mc_lock = False
             QTimer.singleShot(0, lambda: self._mc_hovered(self.main.viewport.hover))
@@ -2850,6 +2975,8 @@ class FeatureDialog(_ResizableFrame):
             fk = {"axis_std": "axis_sel", "dir_std": "dir_sel", "dir2_std": "dir2_sel"}[key]
             if fk in self.fields:
                 self.fields[fk].items = []
+        if key in MC_SLOTS.get(self.ftype, ()) and value == NEW_MC and f"{key}_mc_sel" in self.fields:
+            QTimer.singleShot(0, lambda k_=key: self.activate(self.fields[f"{k_}_mc_sel"]))   # next click: its place
         fields = {k: f.items for k, f in self.fields.items()}
         fields_to_params(self.ftype, fields, p)
         self._sync_visibility()
@@ -2870,10 +2997,27 @@ class FeatureDialog(_ResizableFrame):
             if ref.get("kind") == "plane":
                 return doc.plane_rect(("plane", ref.get("fid")), half * 0.6)
             return None
-        if self.ftype == "mate_connector":
+        if self.ftype in MC_SLOTS:
+            # #67: each new mate connector made in this dialog, drawn as one (Z the longest axis)
+            params = self.feature["params"]
+            for sl in MC_SLOTS[self.ftype]:
+                mc = _new_mc(params, sl)
+                if params.get(sl) != NEW_MC or not mc.get("on") or not self._field_shown(self.fields[f"{sl}_mc_sel"]):
+                    continue
+                try:
+                    fr = F.inline_connector(self.base_state, mc)
+                except (K.KernelError, KeyError, IndexError, ValueError):
+                    continue
+                L, o = half * 0.15, np.asarray(fr["o"], float)
+                pts = []
+                for d_, f_ in ((fr["x"], 0.6), (fr["y"], 0.6), (fr["z"], 1.0)):
+                    pts += [o, o + np.asarray(d_, float) * L * f_, o]
+                out.append((("_mc_new", sl), ("poly", np.array(pts))))
+        if self.ftype == "mate_connector" or self._mc_slot() is not None:
             # the places it can go on the picked face: small crosses, the chosen one larger
-            cur = int(self.feature["params"].get("point", 0) or 0)
-            cands = self._mc_candidates()
+            slot = self._mc_slot()
+            cur = int(self._mc_params(slot).get("point", 0) or 0) if slot is None                 else int(_new_mc(self.feature["params"], slot).get("point", 0) or 0)
+            cands = self._mc_candidates(slot=slot)
             for k, c in enumerate(cands):
                 s = half * (0.05 if k == cur % max(len(cands), 1) else 0.025)
                 o = np.asarray(c["o"], float)
@@ -3294,7 +3438,7 @@ class FeatureDialog(_ResizableFrame):
         self.rejected.emit()
 
     def _stop_shift_filter(self):
-        if self.ftype == "mate_connector":
+        if self._mc_on():
             try:
                 QApplication.instance().removeEventFilter(self)
             except Exception:
