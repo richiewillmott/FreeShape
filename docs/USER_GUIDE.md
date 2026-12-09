@@ -562,12 +562,15 @@ This is a capable hobby/prototyping tool, not a replacement for Onshape:
   heat is steady state only, with no thermal expansion stress yet.
 - The installers aren't code-signed yet, so Windows and macOS warn the first time you run them.
 - **No real-time collaboration, branching or cloud storage** (it is deliberately local).
-- **Face and edge tracking is geometric**: after an upstream edit, later features re-find their faces and edges
-  by position, shape and where they sit in the part (an inside or outside corner, which way the faces
-  meet). That handles resizing and most edits well, and a reference whose edge or face is gone turns red rather
-  than moving to another one; but a drastic topology change can still make a later feature lose its reference
-  (you re-pick it). Edges and faces picked before 2.5 don't carry that extra check until they're re-picked.
-  Onshape's persistent naming is more robust here. Sketch regions are tracked like Onshape's, by the sketch
+- **Face and edge tracking**: faces an Extrude or Revolve makes are named after the sketch curve each came from
+  (an Extrude's caps are its start and end), and an edge after the two faces it runs between, like Onshape's
+  persistent naming. A fillet, cut or boss that trims a face passes its name on, so later features keep their
+  faces and edges however the sketch or the depth changes, and a notch drawn across a filleted edge keeps the
+  fillet on both pieces. Faces other features make (fillet rounds, holes, sweeps, lofts, imported parts) have no
+  name: references to them are re-found by position, shape and where they sit in the part (an inside or outside
+  corner, which way the faces meet), so a drastic change can still make a feature on them lose its reference
+  (it turns red rather than moving to another one; you re-pick it). Faces and edges picked in older files are
+  found that way too until they're re-picked. Sketch regions are tracked like Onshape's, by the sketch
   curves around their outside: draw holes in a sketch after extruding it and they go through; notch or fillet its
   outline and the feature follows; draw a line right across it and the whole area is still used (pick one piece
   again if you want only that). Regions picked in older files are found by position until picked again.

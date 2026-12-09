@@ -9,6 +9,7 @@ import re
 import traceback
 
 from . import kernel as K
+from . import naming as _naming
 from .features import RUNNERS, FEATURE_LABELS, ModelState, default_params, Part, prepare, carry_face_colors
 
 # 2: part ids are per feature ("F4:p1"); files from version 1 ("F4:2", numbered across the whole model) are
@@ -496,6 +497,7 @@ class Document:
                                     and part.face_colors is None:
                                 state.parts[pid] = Part(part.id, part.name, part.shape, part.color,
                                                         carry_face_colors(old, part.shape))
+                        _naming.carry(state, before)        # faces keep their names (naming.py)
                     except K.KernelError as e:
                         err = str(e)
                     except Exception as e:  # never let one feature kill the model

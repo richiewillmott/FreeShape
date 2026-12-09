@@ -89,9 +89,11 @@ FreeShape is a capable tool for hobby, prototyping and small-business work, not 
 - no FeatureScript (Python plugins and scripts instead), and no flexible sub-assemblies or mate limits yet;
 - simulation is one part at a time, linear static stress and steady heat — no assemblies, contact or vibration yet;
 - no real-time collaboration or cloud (on purpose);
-- picked faces and edges are re-found by geometry, so a drastic upstream change can occasionally make a later
-  feature need re-picking (it turns red rather than using the wrong edge). Sketch regions are found by the sketch
-  curves around them, so holes, notches or a line drawn into a sketch afterwards carry through, as in Onshape.
+- faces and edges an Extrude or Revolve made are tracked by name, like Onshape's (after the sketch curve each came
+  from), and sketch regions by the curves around them, so resizing, holes, notches or a line drawn into a sketch
+  afterwards carry through. Faces other features made (fillet rounds, holes) are still re-found by geometry, so a
+  drastic change can occasionally make a feature on them need re-picking (it turns red rather than using the wrong
+  edge).
 
 The full list is in the [user guide](docs/USER_GUIDE.md#honest-limits).
 

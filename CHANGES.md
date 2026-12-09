@@ -29,6 +29,15 @@
   all of its old curves is the one. A line drawn right across it keeps the whole area: its pieces are joined back
   into one face, so the part stays as it was (pick one piece again if you want only that). Regions picked in older
   files are still found by position until picked again.
+- **Faces and edges keep their features through edits** — an Extrude or Revolve now names the faces it makes
+  after the sketch curves they come from (and an Extrude's start and end caps), and an edge after the two faces it
+  runs between, as Onshape does. Fillets, chamfers, shells and other features that picked them find them again by
+  that name, however much the sketch or the depth changes; a fillet, a cut or a boss that trims a face passes its
+  name on. Before, they were found by position and size only: making an Extrude deeper, making a hole in its sketch
+  bigger, or reshaping the sketch a lot made the fillet or chamfer on it fail with "Missing edge reference". A
+  notch drawn across a filleted edge now keeps the fillet on both pieces. Rebuilding is no slower (faster on big
+  parts: a named edge is found straight away). Faces made by other features (fillet rounds, holes) and edges and
+  faces picked in older files are still found by position, as before.
 - **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
   over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
 

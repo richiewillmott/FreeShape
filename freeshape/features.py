@@ -212,12 +212,16 @@ class ModelState:
     # radius, radius2)], "result": the shape they made}. A later fillet that runs into their corner is redone
     # together with them (see run_fillet).
     blends: dict = field(default_factory=dict)
+    # the names of each part's faces (see naming.py): part id -> naming.Names
+    names: dict = field(default_factory=dict)
+    # bodies the feature being run made, with their faces' names, for naming.carry to pass on
+    name_tools: list = field(default_factory=list)
 
     def copy(self):
         return ModelState(dict(self.parts), dict(self.sketches), dict(self.planes), self.part_counter,
                           dict(self.vars), dict(self.sheet), dict(self.history), dict(self.measured),
                           dict(self.var_kinds), dict(self.connectors), dict(self.part_seq), self.legacy_map,
-                          dict(self.blends))
+                          dict(self.blends), dict(self.names))
 
     def new_part(self, shape, fid, color=DEFAULT_COLOR):
         self.part_counter += 1
@@ -244,7 +248,81 @@ def make_ref(part_id, sub, kind, part_shape=None):
             ref["ctx"] = K.face_context(part_shape, sub) if kind == "face" else K.edge_context(part_shape, sub)
         except Exception:
             pass
+        from . import naming
+        name = naming.sub_name(part_shape, sub, kind)       # what it was made from (see naming.py)
+        if name:
+            ref["name"] = name
     return ref
+
+
+def _named_candidates(state, ref, kind):
+    """[(part id, face / edge)] with the reference's name, in its part (or any part, if that's gone)."""
+    from . import naming
+    name = ref.get("name")
+    if not name:
+        return []
+    pids = [ref["part"]] if ref.get("part") in state.parts else list(state.parts)
+    out = []
+    for pid in pids:
+        shape = state.parts[pid].shape
+        rec = state.names.get(pid)
+        if rec is None or not rec.shape.IsSame(shape):
+            rec = naming.lookup(shape)
+        if rec is None:
+            continue
+        out += [(pid, s) for s in naming.named(shape, name, kind)]
+    return out
+
+
+def _best_of(state, ref, kind, cands):
+    """The candidate that best matches the reference's position and size (no threshold: they all have its name)."""
+    lo, hi = np.full(3, 1e18), np.full(3, -1e18)
+    for p in state.parts.values():
+        a, b = K.bbox(p.shape)
+        lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+    scale = max(float(np.linalg.norm(hi - lo)), 1e-6)
+    best, best_s = None, None
+    for pid, s in cands:
+        shape = state.parts[pid].shape
+        info = K.face_info(s) if kind == "face" else K.edge_info(s)
+        sc = _score(info, ref, scale, list(K.bbox(shape)))
+        sc += min(context_penalty(shape, s, kind, ref), 1e6)
+        if best_s is None or sc < best_s:
+            best, best_s = (pid, s), sc
+    return best
+
+
+def resolve_pieces(state, ref, kind):
+    """Like resolve, but an edge split in two since it was picked (a notch drawn across it) gives every piece:
+    all the edges with its name that run along the same line or circle. [(part id, edge)]."""
+    best = resolve(state, ref, kind)
+    if kind != "edge" or not ref.get("name"):
+        return [best]
+    same = [(pid, e) for pid, e in _named_candidates(state, ref, kind) if pid == best[0]]
+    if len(same) < 2:
+        return [best]
+    a = K.edge_info(best[1])
+    tol = 1e-6 * (1.0 + float(np.linalg.norm(np.subtract(*K.bbox(state.parts[best[0]].shape)))))
+    out = [best]
+    for pid, e in same:
+        if e.IsSame(best[1]):
+            continue
+        b = K.edge_info(e)
+        if a["type"] != b["type"]:
+            continue
+        if "d" in a and "d" in b:
+            d = np.asarray(a["d"], float)
+            off = np.asarray(b["c"], float) - np.asarray(a["c"], float)
+            if abs(abs(float(np.dot(a["d"], b["d"]))) - 1) > 1e-9 or np.linalg.norm(off - (off @ d) * d) > tol:
+                continue
+        elif "r" in a and "r" in b:
+            if abs(a["r"] - b["r"]) > tol or np.linalg.norm(np.subtract(a["center"], b["center"])) > tol \
+                    or abs(abs(float(np.dot(a["axis"], b["axis"]))) - 1) > 1e-9:
+                continue
+        else:
+            continue
+        out.append((pid, e))
+    return out
 
 
 # how much each unit of (1 - cos) between a stored edge's face normals and a candidate's adds to its score: faces
@@ -317,6 +395,11 @@ def resolve(state: ModelState, ref, kind):
     parts = [state.parts[ref["part"]]] if ref.get("part") in state.parts else list(state.parts.values())
     if not parts:
         raise K.KernelError("Missing reference: no parts")
+    named = _named_candidates(state, ref, kind)
+    if len(named) == 1:
+        return named[0]
+    if named:
+        return _best_of(state, ref, kind, named)
     best, best_s = None, 1e9
     lo, hi = np.full(3, 1e18), np.full(3, -1e18)
     for p in parts:
@@ -674,63 +757,22 @@ def region_outers(sk, plane, regions):
     edge of it can't be put down to one curve (text outlines, say)."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.BRepTools import BRepTools
-    owners, starts, ends = [], [], []
-    for eid, e in sk.entities.items():
-        if e.get("construction") or e["type"] in ("point", "image", "text"):
-            continue
-        try:
-            pts = np.asarray(sk.polyline(eid, 64), float).reshape(-1, 2)
-        except (KeyError, IndexError, ValueError):
-            continue
-        if len(pts) < 2:
-            continue
-        starts.append(pts[:-1])
-        ends.append(pts[1:])
-        owners += [eid] * (len(pts) - 1)
-    if not owners or not regions:
+    from .naming import CurveLocator
+    loc = CurveLocator(sk)
+    if not loc.owners or not regions:
         return [None] * len(regions)
-    A, B = np.vstack(starts), np.vstack(ends)
-    AB = B - A
-    L2 = np.maximum((AB * AB).sum(axis=1), 1e-18)
-    lo = np.minimum(A, B).min(axis=0)
-    size = float(np.ptp(np.vstack([A, B]), axis=0).max()) or 1.0
-    # a curve's polyline is within about 1/1000 of the sketch's size of the curve (64 steps round a circle as big
-    # as the sketch); an edge's midpoint is matched to the nearest curve within twice that
-    tol = 2e-3 * size + 1e-6
-    # a grid of cells, each listing the polyline segments that pass near it: each lookup checks only those
-    n = max(1, min(256, int(math.sqrt(len(owners))) * 2))
-    cell = size / n + 1e-12
-    grid: dict = {}
-    c0 = np.floor((np.minimum(A, B) - tol - lo) / cell).astype(int)
-    c1 = np.floor((np.maximum(A, B) + tol - lo) / cell).astype(int)
-    for i in range(len(owners)):
-        for gx in range(c0[i, 0], c1[i, 0] + 1):
-            for gy in range(c0[i, 1], c1[i, 1] + 1):
-                grid.setdefault((gx, gy), []).append(i)
     out = []
     for face in regions:
         ids = set()
-        try:
-            for e in K.edges(BRepTools.OuterWire_s(face)):
-                ad = BRepAdaptor_Curve(e)
-                mid = ad.Value((ad.FirstParameter() + ad.LastParameter()) / 2)
-                uv = np.asarray(plane.to_local(np.array([mid.X(), mid.Y(), mid.Z()])), float)
-                g = np.floor((uv - lo) / cell).astype(int)
-                near = grid.get((int(g[0]), int(g[1])))
-                if not near:
-                    raise ValueError
-                near = np.asarray(near)
-                a, ab = A[near], AB[near]
-                t = np.clip(((uv - a) * ab).sum(axis=1) / L2[near], 0.0, 1.0)
-                d = np.linalg.norm(a + ab * t[:, None] - uv, axis=1)
-                k = int(np.argmin(d))
-                if d[k] > tol:
-                    raise ValueError
-                ids.add(owners[near[k]])
-        except (ValueError, IndexError):
-            out.append(None)
-            continue
-        out.append(sorted(ids) or None)
+        for e in K.edges(BRepTools.OuterWire_s(face)):
+            ad = BRepAdaptor_Curve(e)
+            mid = ad.Value((ad.FirstParameter() + ad.LastParameter()) / 2)
+            cid = loc.find(plane.to_local(np.array([mid.X(), mid.Y(), mid.Z()])))
+            if cid is None:
+                ids = None
+                break
+            ids.add(cid)
+        out.append(sorted(ids) if ids else None)
     return out
 
 
@@ -1239,6 +1281,8 @@ def run_extrude(state, f):
             alt = make(-d)
             if any(K.intersects(t.shape, alt) for t in targets):
                 body = alt
+    from . import naming
+    naming.note_sweep(state, f["id"], body, p, normal=n)
     BO.apply(state, body, dict(p, op=op), f["id"])
 
 
@@ -1440,6 +1484,8 @@ def run_revolve(state, f):
             x = np.cross(nn, [0, 0, 1] if abs(nn[2]) < 0.9 else [1, 0, 0])
             pl = K.Plane(_profile_origin(state, p, profs), x / np.linalg.norm(x), nn)
             body = K.combine([body, K.mirror(body, pl)])
+        from . import naming
+        naming.note_sweep(state, f["id"], body, p, axis=(a, d))
         BO.apply(state, body, p, f["id"])
         return
     angle = 360.0 if end == "full" else float(p.get("angle", 180))
@@ -1450,14 +1496,18 @@ def run_revolve(state, f):
             raise K.KernelError("The two angles add up to more than 360°")
         angle += back
     body = K.revolve(profs, a, d, angle, symmetric=(end == "symmetric"), back=back)
+    from . import naming
+    naming.note_sweep(state, f["id"], body, p, axis=(a, d))
     BO.apply(state, body, p, f["id"])
 
 
 def _group_by_part(state, refs, kind):
     groups = {}
     for r in refs:
-        pid, sub = resolve(state, r, kind)
-        groups.setdefault(pid, []).append(sub)
+        for pid, sub in resolve_pieces(state, r, kind):
+            got = groups.setdefault(pid, [])
+            if not any(sub.IsSame(x) for x in got):
+                got.append(sub)
     return groups
 
 
