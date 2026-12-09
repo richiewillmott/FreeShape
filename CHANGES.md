@@ -1,6 +1,11 @@
 # FreeShape revisions
 
-## Unreleased
+## 3.1.0
+
+**FreeShape 3.1: features that follow your edits.** Faces and edges are named after the sketch curves they came from,
+as in Onshape, so fillets and chamfers stay put when the model changes; threads made for 3D printing; live linear and
+circular sketch patterns; and a round of Onshape polish — mate connectors made right in the dialog, Enclose filling
+hollow parts, Trim on circles and arcs, toolbar ▾ buttons that remember your pick.
 
 - **Thread: angle, starts, print fit and lead-in** (#105) — the Thread feature now has a *Thread angle* (60° ISO,
   55° BSP/Whitworth or your own), a *Number of starts* for multi-start threads (each start one pitch apart, so a
@@ -68,6 +73,17 @@
   move before) and dragging the original no longer pulls the spacing out of shape. A click on one of the lines
   being patterned places the start point on it instead of taking it as the direction. The count box (×N) steps
   up and down with the mouse wheel.
+- **Dimension tool pointer and highlight** (#106) — as in Onshape, in the sketch dimension tool the pointer is a
+  cross with a small dimension mark, so you can see you're dimensioning, and the line, circle or point a click
+  would dimension lights up as the mouse goes over it. The drawing tools show a plain cross.
+- **Double-click another feature to carry on there** (#107) — as in Onshape, while you're editing a sketch or a
+  feature, double-clicking another feature in the list accepts what you're doing (as ✓ does) and opens that one:
+  add a shape to a sketch, double-click its Extrude and pick the new area straight away. If the edit can't be
+  accepted you stay in it; and where the open box takes what you double-click (an Extrude's sketch areas, a
+  pattern's features) it's a pick as before.
+- **The sketch grid fills the view** (#108) — the grid now covers all of the sketch plane on screen, however the
+  view is turned or zoomed; before, it was a square around the middle of the screen, so a tilted or zoomed-out view
+  had empty corners. Seen very slantwise, the grid lines step out ten times so there aren't too many.
 - **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
   over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
 

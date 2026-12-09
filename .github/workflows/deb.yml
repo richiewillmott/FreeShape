@@ -10,7 +10,7 @@ on:
       tag:
         description: "Release tag to package (e.g. v3.0.0)"
         required: true
-        default: "v3.0.0"
+        default: "v3.1.0"
 
 permissions:
   contents: write

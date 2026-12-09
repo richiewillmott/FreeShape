@@ -50,6 +50,13 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="3.1.0" date="2026-12-09">
+      <description>
+        <p>Faces and edges that survive edits, threads for 3D printing, live linear and circular sketch patterns,
+        Trim on circles and arcs, mate connectors made in the feature dialog, and Enclose filling hollow parts.</p>
+      </description>
+      <url type="details">https://github.com/richiewillmott/FreeShape/releases/tag/v3.1.0</url>
+    </release>
     <release version="3.0.0" date="2026-12-05">
       <description>
         <p>Stress and heat simulation of parts, STL meshes imported as solids, redrawn icons, and readable file

@@ -131,6 +131,36 @@ def _gl_draw(mode, world_pts):
         GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
 
 
+
+_DIM_CURSOR = []
+
+
+def dimension_cursor():
+    """The dimension tool's pointer (#106): a cross, with a small dimension (a line with arrows at both ends and
+    witness lines) below right of it, like Onshape's."""
+    if _DIM_CURSOR:
+        return _DIM_CURSOR[0]
+    from PySide6.QtGui import QPixmap, QPainter, QCursor
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(2, 2)                                        # (drawn at twice the size: sharp on high-dpi screens)
+    for col, w in ((QColor(255, 255, 255), 3.0), (QColor(20, 20, 20), 1.2)):      # a white halo, then black
+        p.setPen(QPen(col, w))
+        p.drawLine(QPointF(8, 0), QPointF(8, 16))           # the cross, centred on (8, 8)
+        p.drawLine(QPointF(0, 8), QPointF(16, 8))
+        p.drawLine(QPointF(14, 19), QPointF(14, 27))        # the dimension: witness lines …
+        p.drawLine(QPointF(29, 19), QPointF(29, 27))
+        p.drawLine(QPointF(15, 23), QPointF(28, 23))        # … and the dimension line
+        for tip, d in ((QPointF(15, 23), 1), (QPointF(28, 23), -1)):
+            p.drawLine(tip, QPointF(tip.x() + 3 * d, 21))
+            p.drawLine(tip, QPointF(tip.x() + 3 * d, 25))
+    p.end()
+    pm.setDevicePixelRatio(2)
+    _DIM_CURSOR.append(QCursor(pm, 8, 8))
+    return _DIM_CURSOR[0]
+
 class _ValueBox(QLineEdit):
     """A value box over the view. The Enter that accepts it stops here: a QLineEdit passes Enter on to its parent,
     the view, where it would be taken as the Enter of whatever the sketch tool asks for next. A box for a count
@@ -265,8 +295,15 @@ class Sketcher:
         return "second_end" if step == "second" else "end"
 
     def cursor(self):
-        """The mouse pointer over the view: a cross while a sketch pattern waits for a point."""
-        return Qt.CrossCursor if self._placing() and self._editor is None else Qt.ArrowCursor
+        """The mouse pointer over the view, as Onshape's: a cross while drawing or while a sketch pattern waits for a
+        point, and a cross with a dimension mark in the dimension tool (#106) — an arrow while typing a value."""
+        if self._editor is not None and not self._editor.property("offer"):
+            return Qt.ArrowCursor                    # (a value to type in: a dimension offered after drawing isn't)
+        if self.tool == "dimension":
+            return dimension_cursor()
+        if self._placing() or self.tool in DRAW_TOOLS or self.tool == "slot":
+            return Qt.CrossCursor
+        return Qt.ArrowCursor
 
     def _placing(self):
         """Is a sketch pattern past selecting, waiting for its direction or centre?"""
@@ -1013,6 +1050,8 @@ class Sketcher:
             # show which part edge a click would pick up
             pk = None
             sh = self.hit(vp, x, y, kinds=("point", "entity")) if self.tool == "dimension" else None
+            if self.tool == "dimension" and self.dim_second is None:
+                self.hover = self._id_of(sh)            # (#106) what a click would dimension lights up
             if self.tool == "use" or (sh is None and (self.tool != "dimension" or self.dim_second is None)):
                 pk = vp.pick(x, y, kinds={"edge"})
             vp.hover = pk
@@ -2458,6 +2497,7 @@ class Sketcher:
 
         ed.returnPressed.connect(commit)
         ed.editingFinished.connect(dismiss)
+        ed.setProperty("offer", True)               # (drawing carries on past it: the pointer stays a cross)
         self._editor = ed
         ed.show()
         ed.setFocus()
@@ -2972,29 +3012,60 @@ class Sketcher:
             return theme.SKETCH_FREE if i in st.get("free", set()) else theme.SKETCH_DEFINED
         return theme.SKETCH_FREE
 
+    GRID_MAX_LINES = 600
+
+    def grid_lines(self, vp):
+        """The sketch grid's lines, as (n, 2, 2) sketch-plane end points, covering every part of the sketch plane the
+        view shows — however it's turned, not just a square around the middle of the screen (#108). Lines a grid
+        step apart (a power of 10 about 60 pixels at the middle); where the plane is seen so slantwise that would
+        take too many lines, the step goes up ten times. None if there's nothing to draw."""
+        pl = self.plane
+        cam = vp.cam
+        s = cam.scale
+        step = 10 ** math.floor(math.log10(max(s * 60, 1e-6)))
+        cu, cv = pl.to_local(cam.target)
+        cap = 60 * s * 20 * 20                          # at most this far out (a plane seen edge-on goes on forever)
+        w, h = float(getattr(cam, "w", 0) or vp.width()), float(getattr(cam, "h", 0) or vp.height())
+        n = np.asarray(pl.normal, float)
+        us, vs, missed = [cu], [cv], False
+        for fx in (0.0, 0.25, 0.5, 0.75, 1.0):
+            for fy in (0.0, 0.25, 0.5, 0.75, 1.0):
+                o, d = cam.ray(fx * w, fy * h)
+                den = float(d @ n)
+                t = float((np.asarray(pl.origin, float) - o) @ n) / den if abs(den) > 1e-9 else None
+                if t is None or (getattr(cam, "perspective", False) and t <= 0):
+                    missed = True                       # above the horizon: the plane runs on out of sight
+                    continue
+                u, v = pl.to_local(o + t * d)
+                us.append(u)
+                vs.append(v)
+        if missed:
+            us += [cu - cap, cu + cap]
+            vs += [cv - cap, cv + cap]
+        u0, u1 = max(min(us), cu - cap), min(max(us), cu + cap)
+        v0, v1 = max(min(vs), cv - cap), min(max(vs), cv + cap)
+        while (u1 - u0) / step + (v1 - v0) / step > self.GRID_MAX_LINES:
+            step *= 10
+        u0, v0 = math.floor(u0 / step) * step, math.floor(v0 / step) * step
+        u1, v1 = math.ceil(u1 / step) * step, math.ceil(v1 / step) * step
+        uu = np.arange(u0, u1 + step * 0.5, step)
+        vv = np.arange(v0, v1 + step * 0.5, step)
+        if not len(uu) or not len(vv):
+            return None
+        a = np.stack([np.stack([uu, np.full_like(uu, v0)], 1), np.stack([uu, np.full_like(uu, v1)], 1)], 1)
+        b = np.stack([np.stack([np.full_like(vv, u0), vv], 1), np.stack([np.full_like(vv, u1), vv], 1)], 1)
+        return np.concatenate([a, b])
+
     def draw_gl(self, vp):
         pl = self.plane
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glDisable(GL.GL_LIGHTING)
-        # faint sketch plane grid
-        s = vp.cam.scale
-        span = 60 * s * 20
-        step = 10 ** math.floor(math.log10(max(s * 60, 1e-6)))
-        cu, cv = pl.to_local(vp.cam.target)
+        # faint sketch plane grid, over all of the plane that's on screen (#108)
         GL.glLineWidth(1)
         GL.glColor4f(0.3, 0.45, 0.7, 0.10)
-        n = int(span / step)
-        if n < 400:
-            u0 = math.floor((cu - span / 2) / step) * step
-            v0 = math.floor((cv - span / 2) / step) * step
-            k = np.arange(n + 2) * step
-            uu, vv = u0 + k, v0 + k
-            seg = np.empty((len(k), 4, 2))
-            seg[:, 0] = np.stack([uu, np.full_like(uu, v0)], 1)
-            seg[:, 1] = np.stack([uu, np.full_like(uu, v0 + span + step)], 1)
-            seg[:, 2] = np.stack([np.full_like(vv, u0), vv], 1)
-            seg[:, 3] = np.stack([np.full_like(vv, u0 + span + step), vv], 1)
-            _gl_draw(GL.GL_LINES, self.world_many(seg.reshape(-1, 2)))
+        grid = self.grid_lines(vp)
+        if grid is not None:
+            _gl_draw(GL.GL_LINES, self.world_many(grid.reshape(-1, 2)))
         sk = self.sk
         self._draw_images_gl()
         for eid, e in sk.entities.items():

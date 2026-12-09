@@ -1646,6 +1646,8 @@ class MainWindow(QMainWindow):
         f = self.doc.feature(fid)
         if f is not None and self.mode == "simulation":
             self.close_simulation()            # editing the model: the setup is kept, Run again afterwards
+        if f is not None and self.mode in ("dialog", "sketch") and not self._accept_for(fid):
+            return
         if f is None or self.mode != "idle":
             return
         from .. import plugins as _plugins
@@ -1660,6 +1662,34 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME, "Imported geometry has no editable parameters.")
         else:
             self.start_feature(f["type"], fid)
+
+    def _accept_for(self, fid):
+        """#107, as Onshape: another feature double-clicked in the list while a sketch or feature is being edited —
+        accept that edit (as its ✓ does) so the other one can be opened. False, and nothing done, when it's the one
+        being edited, when the open dialog's box takes that feature (a feature pattern's features, an Extrude's
+        sketch, a plane), or when the edit can't be accepted (it says why, as ✓ would)."""
+        if self.mode == "sketch":
+            ctx = self.sk_ctx or {}
+            if (ctx.get("feature") or {}).get("id") == fid:
+                return False
+            self.finish_sketch()
+        else:
+            d = self.dialog
+            if d is None or not hasattr(d, "accept") or (getattr(d, "feature", None) or {}).get("id") == fid:
+                return False
+            if self._dialog_takes(fid):
+                return False
+            d.accept()
+        return self.mode == "idle"
+
+    def _dialog_takes(self, fid):
+        """Would the open dialog's active box take this feature when it's clicked in the list?"""
+        fld = getattr(self.dialog, "active_field", None)
+        f = self.doc.feature(fid)
+        if fld is None or f is None:
+            return False
+        want = fld.want
+        return "feature" in want or ("region" in want and f["type"] == "sketch") or             (bool({"plane", "face"} & set(want)) and f["type"] == "plane")
 
     # ================================================================== sketch mode
     def start_sketch(self, edit_fid=None):
