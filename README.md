@@ -32,9 +32,9 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
   Python ([PLUGINS.md](PLUGINS.md)).
 
 | Part Studio | Assemblies | Drawings |
-|---|---|---|
+|:---:|:---:|:---:|
 | ![A part in the Part Studio](docs/screenshot.png) | ![A gear assembly](docs/images/assembly.png) | ![A 2D drawing with dimensions](docs/images/drawing.png) |
-| **Sheet metal** | **Stress simulation** — will it hold? | **Heat simulation** — how hot will it run? |
+|    **Sheet metal** | **Stress simulation** | **Heat simulation** |
 | ![A sheet metal part and its flat pattern](docs/images/sheet_metal.png) | ![Stress simulation: an aluminium bracket held by its bolt hole, 400 N on its base, coloured by von Mises stress with a safety factor of 2.1](docs/images/simulation_stress.png) | ![Heat simulation: a finned aluminium heatsink with 15 W into its pad, in still air, coloured by temperature, 3.71 °C/W](docs/images/simulation_heat.png) |
 
 ## New in 3.1
