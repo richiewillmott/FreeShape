@@ -43,6 +43,17 @@
   now ends with *New mate connector…*: pick a face, edge or vertex and it goes at the place on it nearest the
   click, drawn as a mate connector; *Next point* (or Shift) moves it on and the arrow flips its Z. It's kept in that
   feature, like Onshape's implicit mate connectors, so you no longer have to add a Mate connector feature first.
+- **Live circular sketch patterns** — a sketch circular pattern now stays editable like a linear one: two
+  construction lines from the centre (to the first item, and to its first copy) with the angle between them
+  dimensioned drive the copies. Change the angle and they turn; move the centre (pick a sketch point, such as a
+  circle's centre, and the pattern follows it) or change the original and they follow. Its count shows as **×N**
+  past the second line: click it to change it, and the copies keep the angle they span (all the way round stays
+  all the way round). Also, changing a linear pattern's spacing no longer drags the original along with it: the
+  copies move, the original stays.
+- **Trim works on circles and arcs** — Trim used to delete a whole circle or arc; now it removes just the piece
+  you click, up to where other curves cross it, as it does for lines: a circle becomes an arc, an arc leaves one or
+  two pieces. The pieces keep the centre, an arc's own end points (so a trimmed fillet stays joined to its lines)
+  and the radius dimension.
 - **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
   over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
 

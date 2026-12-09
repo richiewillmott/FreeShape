@@ -806,7 +806,8 @@ def _pattern_line(sk: Sketch, ents, direction, spacing, along=None):
 
 
 def pattern_lines(sk: Sketch):
-    """{line id: pattern} for every live linear pattern in the sketch (keyed by its first direction line)."""
+    """{line id: pattern} for every live sketch pattern (keyed by its first construction line; a circular one has
+    "kind": "circular")."""
     return {k: e["pattern"] for k, e in sk.entities.items() if e["type"] == "line" and isinstance(e.get("pattern"), dict)}
 
 
@@ -817,6 +818,8 @@ def _build_pattern(sk: Sketch, line):
     if not src:
         pat["copies"] = []
         return []
+    if pat.get("kind") == "circular":
+        return _build_circular(sk, line, src)
     line2 = pat.get("line2") if pat.get("line2") in sk.entities else None
     n1, n2 = int(pat.get("count", 1)), int(pat.get("count2", 1)) if line2 else 1
 
@@ -843,8 +846,32 @@ def _build_pattern(sk: Sketch, line):
     return new
 
 
+def _build_circular(sk: Sketch, line, src):
+    pat = sk.entities[line]["pattern"]
+    line2 = pat.get("line2")
+    if line2 not in sk.entities:
+        pat["copies"] = []
+        return []
+    th = _pattern_step(sk, line)
+    c = sk.P(sk.entities[line]["p1"])
+    new = []
+    for i in range(1, int(pat.get("count", 1))):
+        a = th * i
+        R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+        pmap, emap = _copy(sk, src, lambda p, R=R: c + R @ (p - c))
+        for old, cp in pmap.items():
+            sk.add_constraint("cpattern", old, cp, line, line2, value=[i])
+        for old, cp in emap.items():
+            if sk.entities[cp]["type"] in ("circle", "ellipse", "ellipse_arc"):
+                sk.add_constraint("equal", old, cp)        # the radius isn't a point: keep it the same
+        new += list(emap.values())
+    pat["copies"] = new
+    return new
+
+
 def set_pattern_counts(sk: Sketch, line, count=None, count2=None):
-    """Change how many copies a live linear pattern has (1 in a direction drops that direction's copies).
+    """Change how many copies a live sketch pattern has (1 in a direction drops that direction's copies; a circular
+    pattern keeps the angle it spans).
     The old copies are replaced by new ones made from the source as it is now."""
     e = sk.entities.get(line)
     if e is None or not isinstance(e.get("pattern"), dict):
@@ -857,28 +884,82 @@ def set_pattern_counts(sk: Sketch, line, count=None, count2=None):
     old = [c for c in pat.get("copies", []) if c in sk.entities]
     if old:
         sk.delete(old)
+    if pat.get("kind") == "circular":
+        _set_circular_count(sk, line, n1)
     pat.update(count=n1, count2=n2)
     new = _build_pattern(sk, line)
     sk.solve()
     return new
 
 
-def circular_pattern(sk: Sketch, ids, centre, count: int, total_angle: float = 360.0):
+def circular_pattern(sk: Sketch, ids, centre, count: int, total_angle: float = 360.0, centre_point=None):
+    """Copies turned about a centre: `count` in all, spread over `total_angle` degrees (360: all the way round,
+    evenly; negative: clockwise).
+
+    The pattern stays live, like a linear one: two construction lines run from the centre — the first to the first
+    selected item, the second one step further round — with an angle dimension between them, and every copied point
+    is held its number of steps round from the point it was copied from by a "cpattern" constraint. Change the angle
+    (or move the centre, or the items) and every copy follows; the count can be changed later (set_pattern_counts).
+    centre_point: the sketch point at the centre, if one was picked (the pattern then follows it)."""
     ents = _geometry(sk, ids)
     count = int(count)
     if count < 2:
         raise ValueError("Count must be at least 2")
     c = np.asarray(centre, float)
-    full = abs(abs(total_angle) - 360) < 1e-9
-    step = math.radians(total_angle) / (count if full else count - 1)
-    new = []
-    for k in range(1, count):
-        a = step * k
-        R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
-        _, emap = _copy(sk, ents, lambda p, R=R: c + R @ (p - c), copy_cons=SHAPE_CONS_ROT)
-        new += list(emap.values())
+    full = abs(abs(float(total_angle)) - 360) < 1e-9
+    step = math.radians(float(total_angle)) / (count if full else count - 1)
+    if abs(math.sin(step)) < 1e-9 and math.cos(step) > 0:
+        raise ValueError("The copies would all lie on top of each other — use a different angle")
+    if centre_point not in sk.points:
+        centre_point = next((k for k, q in sk.points.items() if np.linalg.norm(np.asarray(q, float) - c) < 1e-9),
+                            None) or sk.add_point(*c)
+    c = np.asarray(sk.P(centre_point), float)
+    pts = [q for e in ents for q in sk.entity_points(e)]
+    anchor = next((q for q in pts if np.linalg.norm(sk.P(q) - c) > 1e-6), None)
+    if anchor is None:
+        raise ValueError("Pick a centre away from the items to pattern")
+    line = sk.add_line(centre_point, anchor, construction=True)
+    R = np.array([[math.cos(step), -math.sin(step)], [math.sin(step), math.cos(step)]])
+    line2 = sk.add_line(centre_point, sk.add_point(*(c + R @ (sk.P(anchor) - c))), construction=True)
+    sk.add_constraint("equal", line, line2)
+    sk.add_constraint("angle", line, line2, value=math.degrees(abs(math.atan2(math.sin(step), math.cos(step)))))
+    sk.entities[line2]["pattern_of"] = line
+    sk.entities[line]["pattern"] = {"kind": "circular", "source": list(ents), "count": count, "full": full,
+                                    "line2": line2, "centre": centre_point}
+    new = _build_pattern(sk, line)
     sk.solve()
     return new
+
+
+def _pattern_step(sk: Sketch, line):
+    """A circular pattern's step: the signed turn (radians) from its first construction line to its second."""
+    pat = sk.entities[line]["pattern"]
+    e1, e2 = sk.entities[line], sk.entities[pat["line2"]]
+    u = sk.P(e1["p2"]) - sk.P(e1["p1"])
+    w = sk.P(e2["p2"]) - sk.P(e2["p1"])
+    return math.atan2(u[0] * w[1] - u[1] * w[0], u @ w)
+
+
+def _set_circular_count(sk: Sketch, line, n):
+    """A circular pattern's new count, keeping the angle it spans (all the way round stays all the way round)."""
+    pat = sk.entities[line]["pattern"]
+    old_n = int(pat.get("count", 2))
+    full = bool(pat.get("full"))
+    th = _pattern_step(sk, line)
+    if n >= 2 and old_n >= 2:
+        total = th * (old_n if full else old_n - 1)
+        th2 = total / (n if full else n - 1)
+        if abs(math.sin(th2)) < 1e-9 and math.cos(th2) > 0:
+            raise ValueError("The copies would all lie on top of each other")
+        e1, e2 = sk.entities[line], sk.entities[pat["line2"]]
+        c = sk.P(e1["p1"])
+        u = sk.P(e1["p2"]) - c
+        R = np.array([[math.cos(th2), -math.sin(th2)], [math.sin(th2), math.cos(th2)]])
+        sk.points[e2["p2"]] = list(map(float, c + R @ u))
+        for k in sk.constraints:
+            if k["type"] == "angle" and set(k["refs"]) == {line, pat["line2"]}:
+                k["value"] = math.degrees(abs(math.atan2(math.sin(th2), math.cos(th2))))
+                k.pop("expr", None)
 
 
 def extent_along(sk: Sketch, ids, d):

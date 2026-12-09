@@ -68,7 +68,7 @@ TOOL_HINTS = {
     "text": "Click where the text should start (its bottom-left), then type the text.",
     "dimension": "Click a line, circle or two items, then click to place the dimension.",
     "use": "Click part edges to project them into the sketch.",
-    "trim": "Click a segment of a line to remove it up to the nearest intersections.",
+    "trim": "Click a piece of a line, circle or arc to remove it up to the nearest intersections.",
     "sk_fillet": "Click a corner where two lines meet, then type the radius.",
     "sk_chamfer": "Click a corner where two lines meet, then type the distance back along each line.",
     "sk_split": "Click a line or arc where it should be cut in two.",
@@ -2104,7 +2104,7 @@ class Sketcher:
                 else:
                     self.selection.append(h[1])
             elif sel and h and self.tool == "sk_cpattern":       # a point: straight to it as the centre
-                self._circular_prompt(vp, sel, self.sk.P(h[1]))
+                self._circular_prompt(vp, sel, self.sk.P(h[1]), h[1] if h[0] == "point" else None)
             elif sel and h is None:
                 pat["step"] = "place"
                 vp.status_text = self.hint()
@@ -2115,7 +2115,8 @@ class Sketcher:
         at, _snap = self.snap(vp, x, y, pat["start"])
         at = uv if at is None else np.asarray(at, float)
         if self.tool == "sk_cpattern":
-            self._circular_prompt(vp, sel, at)
+            on_point = _snap[1] if isinstance(_snap, tuple) and len(_snap) > 1 and _snap[0] == "point" else None
+            self._circular_prompt(vp, sel, at, on_point)
         elif pat["start"] is not None:
             d = at - pat["start"]
             n = float(np.linalg.norm(d))
@@ -2150,11 +2151,14 @@ class Sketcher:
     def _pattern_spacing(self, vp, sel, d):
         return round(max(OPS.extent_along(self.sk, sel, d) * 1.25, self._nice(vp, 40)), 3)
 
-    def _circular_prompt(self, vp, sel, centre):
+    def _circular_prompt(self, vp, sel, centre, centre_point=None):
+        """Count, then total angle, for a circular pattern about `centre` (centre_point: the sketch point there,
+        which the pattern then follows)."""
         centre = np.array(centre, float)
         vals = {"count": 6, "angle": 360.0}
         self._pat.update(step="select", start=None)
-        run = lambda: OPS.circular_pattern(self.sk, sel, centre, vals["count"], vals["angle"])
+        run = lambda: OPS.circular_pattern(self.sk, sel, centre, vals["count"], vals["angle"],
+                                           centre_point=centre_point)
         done = self._finish_pick_tool
         self._prompt(vp, centre, "Number of instances", 6, lambda v: (vals.update(count=int(round(v))), run()),
                      minimum=2, integer=True, done=done,
@@ -2464,12 +2468,13 @@ class Sketcher:
         return ed
 
     def edit_pattern_count(self, vp, label_id):
-        """Change a live linear pattern's count in one direction (its "×N" label, label_id "pat:<line>:<1|2>")."""
+        """Change a live sketch pattern's count (in one direction: its "×N" label, label_id "pat:<line>:<1|2>")."""
         _, lid, which = label_id.split(":")
         pat = OPS.pattern_lines(self.sk).get(lid)
         if pat is None:
             return
-        line = lid if which == "1" else pat.get("line2")
+        circular = pat.get("kind") == "circular"
+        line = pat.get("line2") if which == "2" or circular else lid
         if line not in self.sk.entities:
             return
         key = "count" if which == "1" else "count2"
@@ -2478,14 +2483,18 @@ class Sketcher:
         def apply(v):
             OPS.set_pattern_counts(self.sk, lid, **{key: int(v)})
         self._prompt(vp, at, "Number of instances" + (" in the second direction" if which == "2" else ""),
-                     int(pat.get(key, 1)), apply, minimum=1, integer=True)
+                     int(pat.get(key, 1)), apply, minimum=2 if circular else 1, integer=True)
 
     def _draw_pattern_counts(self, vp, p, fm):
-        """Each live linear pattern's count, "×N", just past the end of its direction line(s). Double-click one
-        to change it (1 drops that direction's copies)."""
+        """Each live sketch pattern's count, "×N", just past the end of its direction line(s) — a circular one's past
+        its second line. Click one to change it (1 drops that direction's copies)."""
         sk = self.sk
         for lid, pat in OPS.pattern_lines(sk).items():
-            for which, line, n in (("1", lid, pat.get("count", 1)), ("2", pat.get("line2"), pat.get("count2", 1))):
+            if pat.get("kind") == "circular":
+                labels = (("1", pat.get("line2"), pat.get("count", 2)),)
+            else:
+                labels = (("1", lid, pat.get("count", 1)), ("2", pat.get("line2"), pat.get("count2", 1)))
+            for which, line, n in labels:
                 e = sk.entities.get(line)
                 if e is None:
                     continue
@@ -2814,11 +2823,13 @@ class Sketcher:
             GL.glDisable(GL.GL_TEXTURE_2D)
 
     def _trim(self, eid, uv):
-        """Trim a line segment back to its neighbouring intersections with other curves."""
+        """Trim a line, circle or arc back to its neighbouring intersections with other curves."""
         sk = self.sk
         e = sk.entities[eid]
+        if e["type"] in ("circle", "arc") and self._trim_round(eid, uv):
+            return
         if e["type"] != "line":
-            # whole circle / arc: just delete it
+            # nothing crosses it (or another kind of curve): delete it whole
             self.push_undo()
             sk.delete([eid])
             self.changed(True)
@@ -2850,6 +2861,67 @@ class Sketcher:
                 p2 = sk.add_point(*b)
             sk.add_line(q, p2, cons)
         self.changed(True)
+
+    def _trim_round(self, eid, uv):
+        """Trim a circle or arc back to where other curves cross it: the piece under
+        the click goes; a circle leaves one arc, an arc one or two. What's left keeps the centre, an arc's pieces
+        keep its own end points (so they stay joined to the lines they met), and its radius / diameter dimensions,
+        equal and concentric constraints and points held on it carry over. False when nothing crosses it (Trim then
+        deletes it whole)."""
+        sk = self.sk
+        e = sk.entities[eid]
+        C = sk.P(e["c"])
+        r = sk.radius(eid)
+        cuts = _round_cuts(sk, eid, C, r)
+        ac = math.atan2(uv[1] - C[1], uv[0] - C[0])
+        pieces = []                                     # (from angle, to angle, from point, to point) going CCW
+        if e["type"] == "circle":
+            if len(cuts) < 2:
+                return False
+            ac %= _TAU
+            lo = max([a for a in cuts if a < ac], default=max(cuts) - _TAU)
+            hi = min([a for a in cuts if a > ac], default=min(cuts) + _TAU)
+            pieces.append((hi, lo + _TAU, None, None))
+        else:
+            a1, a2 = sk.arc_angles(eid)
+            inner = sorted(a for a in (a1 + (c - a1) % _TAU for c in cuts) if a1 + 1e-7 < a < a2 - 1e-7)
+            if not inner:
+                return False
+            ac = a1 + (ac - a1) % _TAU
+            if ac > a2:                                 # (just off an end: the end it's nearer)
+                ac = a2 if ac - a2 < a1 + _TAU - ac else a1
+            bounds = [a1] + inner + [a2]
+            lo, hi = next((x, y) for x, y in zip(bounds, bounds[1:]) if ac <= y + 1e-9)
+            if lo > a1 + 1e-7:
+                pieces.append((a1, lo, e["p1"], None))
+            if hi < a2 - 1e-7:
+                pieces.append((hi, a2, None, e["p2"]))
+        moved = [dict(k) for k in sk.constraints if eid in k["refs"]
+                 and k["type"] in ("radius", "diameter", "equal", "concentric", "point_on")]
+        self.push_undo()
+        cons = e.get("construction", False)
+        new = []
+        for a, b, pa, pb in pieces:
+            pa = pa or sk.add_point(C[0] + r * math.cos(a), C[1] + r * math.sin(a))
+            pb = pb or sk.add_point(C[0] + r * math.cos(b), C[1] + r * math.sin(b))
+            new.append((sk.add_arc(e["c"], pa, pb, cons), a, b))
+        sk.delete([eid])                                # (its centre and end points stay: the pieces use them)
+        for k in moved:
+            to = new[0][0]
+            if k["type"] == "point_on":                 # a point held on it: on the piece it lies on, if any
+                q = next((x for x in k["refs"] if x != eid), None)
+                if q not in sk.points:
+                    continue
+                aq = math.atan2(*(sk.P(q) - C)[::-1])
+                to = next((n for n, a, b in new if a - 1e-7 <= a + (aq - a) % _TAU <= b + 1e-7), None)
+                if to is None:
+                    continue
+            nk = sk.add_constraint(k["type"], *[to if x == eid else x for x in k["refs"]], value=k.get("value"))
+            nk.update({x: v for x, v in k.items() if x not in ("id", "type", "refs", "value")})
+        if len(new) == 2:
+            sk.add_constraint("equal", new[0][0], new[1][0])     # still one radius, as before the trim
+        self.changed(True)
+        return True
 
     # ================================================================== drawing
     def _color(self, i):
@@ -3174,7 +3246,7 @@ class Sketcher:
             slots = {}
             for c in sk.constraints:
                 t = c["type"]
-                if t in DIMENSIONS or t in ("coincident", "point_on", "normal_at", "pattern"):
+                if t in DIMENSIONS or t in ("coincident", "point_on", "normal_at", "pattern", "cpattern"):
                     continue
                 for ref in c["refs"][:2]:
                     anchor = self._anchor_screen(vp, ref)
@@ -3434,6 +3506,49 @@ def _circumcenter(a, b, c):
 
 def _ang(c, p):
     return math.atan2(p[1] - c[1], p[0] - c[0])
+
+
+_TAU = 2 * math.pi
+
+
+def _seg_circle(a, b, C, r):
+    """Where segment a -> b crosses the circle (C, r)."""
+    d = b - a
+    if d @ d < 1e-24:
+        return []
+    return [p for p in OPS._intersections(("line", a, d), ("circle", C, r))
+            if -1e-9 <= ((p - a) @ d) / (d @ d) <= 1 + 1e-9]
+
+
+def _round_cuts(sk, eid, C, r):
+    """Angles in [0, 2pi), sorted, where other curves cross the full circle (C, r) of circle / arc eid."""
+    angs = []
+    for oid, o in sk.entities.items():
+        if oid == eid or o["type"] in ("point", "image", "text"):
+            continue
+        t = o["type"]
+        if t == "line":
+            pts = _seg_circle(sk.P(o["p1"]), sk.P(o["p2"]), C, r)
+        elif t in ("circle", "arc"):
+            c2 = sk.P(o["c"])
+            pts = OPS._intersections(("circle", C, r), ("circle", c2, sk.radius(oid)))
+            if t == "arc":
+                pts = [p for p in pts if _ccw_contains(c2, sk.P(o["p1"]), sk.P(o["p2"]), p)
+                       or np.linalg.norm(p - sk.P(o["p1"])) < 1e-9 or np.linalg.norm(p - sk.P(o["p2"])) < 1e-9]
+        else:                                           # splines, ellipses …: their drawn polyline
+            poly = sk.polyline(oid, 96)
+            pts = [p for i in range(len(poly) - 1) for p in _seg_circle(poly[i], poly[i + 1], C, r)]
+        for p in pts:
+            if abs(float(np.linalg.norm(p - C)) - r) < 1e-6:
+                angs.append(math.atan2(p[1] - C[1], p[0] - C[0]) % _TAU)
+    angs.sort()
+    out = []
+    for a in angs:
+        if not out or a - out[-1] > 1e-7:
+            out.append(a)
+    if len(out) > 1 and out[0] + _TAU - out[-1] < 1e-7:     # the same angle as 0 and as 2pi
+        out.pop()
+    return out
 
 
 def _ccw_contains(c, p1, p2, p3):

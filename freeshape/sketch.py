@@ -41,6 +41,7 @@ def _finite_value(v) -> bool:
     return True
 
 # Constraint types that carry an editable value (i.e. dimensions)
+PATTERN_HOLD = 200.0     # how much harder a pattern's originals are to move than other points (Sketch.solve)
 DIMENSIONS = {"distance", "hdistance", "vdistance", "radius", "diameter", "angle"}
 
 POINT_KEYS = ("p1", "p2", "c", "p", "a")       # entity keys that hold one point id (splines: "pts")
@@ -51,7 +52,7 @@ CONSTRAINT_LABELS = {
     "equal": "Equal", "tangent": "Tangent", "concentric": "Concentric", "midpoint": "Midpoint", "arc_midpoint": "Arc midpoint",
     "fix": "Fix", "symmetric": "Symmetric", "distance": "Distance", "hdistance": "Horizontal distance",
     "vdistance": "Vertical distance", "radius": "Radius", "diameter": "Diameter", "angle": "Angle",
-    "normal": "Normal", "pattern": "Pattern",
+    "normal": "Normal", "pattern": "Pattern", "cpattern": "Circular pattern",
 }
 
 
@@ -657,6 +658,23 @@ class Sketch:
                 return list(pt(g, b) - pt(g, a) - off)
             keys = pkeys(a, b, e1["p1"], e1["p2"]) + (pkeys(e2["p1"], e2["p2"]) if e2 is not None else [])
             return f, keys
+        if t == "cpattern":
+            # a circular pattern copy's point is its original turned i steps about the pattern's centre; a step is
+            # the turn from the pattern's first construction line to its second (both from the centre): refs
+            # (point, copy, line, line2), value i
+            a, b, l1, l2 = R[0], R[1], R[2], R[3]
+            e1, e2 = ents[l1], ents[l2]
+            i = float(v[0] if isinstance(v, (list, tuple)) else v)
+
+            def f(g):
+                c = pt(g, e1["p1"])
+                u, w = pt(g, e1["p2"]) - c, pt(g, e2["p2"]) - pt(g, e2["p1"])
+                th = i * math.atan2(u[0] * w[1] - u[1] * w[0], u @ w)
+                q = pt(g, a) - c
+                cs, sn = math.cos(th), math.sin(th)
+                return list(pt(g, b) - c - np.array([cs * q[0] - sn * q[1], sn * q[0] + cs * q[1]]))
+            keys = pkeys(a, b, e1["p1"], e1["p2"], e2["p1"], e2["p2"])
+            return f, keys
         if t == "fix":
             p = R[0]
             x0, y0 = v if isinstance(v, (list, tuple)) else (0, 0)
@@ -710,6 +728,45 @@ class Sketch:
         variables (e.g. the point being dragged). Returns True if every constraint is met.
         `ignore`: ids of constraints to leave out of the solve (ones that already can't be met, so a drag elsewhere
         isn't spoiled by them); they are still checked afterwards and reported in status["bad"] if not met."""
+        pats = [c for c in self.constraints if c["type"] in ("pattern", "cpattern") and len(c["refs"]) >= 3]
+        if pats:
+            # a sketch pattern: first solve without its copies (so a new spacing or angle moves the pattern's
+            # construction lines, not the originals), put every copy where its pattern now says, then solve the lot
+            copies = {c["refs"][1] for c in pats}
+            copy_ents = {k for k, e in self.entities.items()
+                         if (pts := self.entity_points(k)) and all(q in copies for q in pts)}
+            skip = {c["id"] for c in self.constraints
+                    if c["type"] in ("pattern", "cpattern") or any(r in copies or r in copy_ents for r in c["refs"])}
+            self._solve(weights, iters, tol, set(ignore or ()) | skip)
+            self._place_copies(pats)
+        return self._solve(weights, iters, tol, ignore)
+
+    def _place_copies(self, pats):
+        """Put each pattern copy's point exactly where its pattern constraint puts it."""
+        for c in pats:
+            a, b, l1 = c["refs"][0], c["refs"][1], c["refs"][2]
+            if a not in self.points or b not in self.points or l1 not in self.entities:
+                continue
+            v = c.get("value")
+            vals = list(v) if isinstance(v, (list, tuple)) else [v or 0]
+            e1 = self.entities[l1]
+            if c["type"] == "pattern":
+                i, j = (vals + [0, 0])[:2]
+                off = float(i) * (self.P(e1["p2"]) - self.P(e1["p1"]))
+                if len(c["refs"]) > 3 and c["refs"][3] in self.entities:
+                    e2 = self.entities[c["refs"][3]]
+                    off = off + float(j) * (self.P(e2["p2"]) - self.P(e2["p1"]))
+                self.points[b] = [float(x) for x in self.P(a) + off]
+            elif len(c["refs"]) > 3 and c["refs"][3] in self.entities:
+                e2 = self.entities[c["refs"][3]]
+                cc = self.P(e1["p1"])
+                u, w = self.P(e1["p2"]) - cc, self.P(e2["p2"]) - self.P(e2["p1"])
+                th = float(vals[0]) * math.atan2(u[0] * w[1] - u[1] * w[0], u @ w)
+                q = self.P(a) - cc
+                cs, sn = math.cos(th), math.sin(th)
+                self.points[b] = [float(cc[0] + cs * q[0] - sn * q[1]), float(cc[1] + sn * q[0] + cs * q[1])]
+
+    def _solve(self, weights: dict | None = None, iters=60, tol=1e-9, ignore=None) -> bool:
         idx, n = self._layout()
         if n == 0:
             self.status = {"ok": True, "bad": set(), "free": set(), "dof": 0}
@@ -729,6 +786,24 @@ class Sketch:
             self.status = {"ok": False, "bad": set(unreadable), "free": set(), "dof": n}
             return False
         w = np.ones(n)
+        # a pattern's originals (and a circular one's centre) hold still when its spacing, angle or count changes:
+        # the copies and the pattern's own construction lines move instead (a drag still moves them: its weight is
+        # higher)
+        for k in self.constraints:
+            if k["type"] in ("pattern", "cpattern") and k["refs"]:
+                held = [k["refs"][0]]
+                if k["type"] == "cpattern" and len(k["refs"]) > 2 and k["refs"][2] in self.entities:
+                    held.append(self.entities[k["refs"][2]]["p1"])
+                for pid in held:
+                    for j in (0, 1):
+                        if (pid, j) in idx:
+                            w[idx[(pid, j)]] = max(w[idx[(pid, j)]], PATTERN_HOLD)
+        for e in self.entities.values():                  # (and the radii of its circles)
+            pat = e.get("pattern")
+            if isinstance(pat, dict):
+                for src in pat.get("source", ()):
+                    if (src, "r") in idx:
+                        w[idx[(src, "r")]] = max(w[idx[(src, "r")]], PATTERN_HOLD)
         if weights:
             for k, val in weights.items():
                 if k in idx:
