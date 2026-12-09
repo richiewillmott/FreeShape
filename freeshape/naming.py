@@ -176,6 +176,67 @@ def _overlap(a, b, pad):
     return float(np.prod(np.maximum(hi - lo, 0.0) + pad))
 
 
+def face_before(shape, face, earlier):
+    """The face of `earlier` (a part as it was before a feature) that `face` of `shape` (the part as the feature left
+    it) is, whole or trimmed: the very face if the feature didn't touch it; else the face, among those with its name
+    first and then any, that its edges lie on and whose surface its middle lies on. None for a face the feature made
+    (a fillet's round, a chamfer's bevel: its edges lie on the faces either side of it, its middle on neither). The
+    edges are tested on each face itself, not only on its surface: a frame round an island, both tops at the same
+    height, lie on one plane (and from one Extrude have the same name). Points are projected rather than surfaces
+    compared, as a fillet may give a freeform face a copy of its surface."""
+    from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
+    old = K.faces(earlier)
+    same = next((f for f in old if f.IsSame(face)), None)
+    if same is not None:
+        return same
+    lo, hi = K.bbox(earlier)
+    tol = max(1e-6 * (1.0 + float(np.linalg.norm(hi - lo))), 10.0 * ShapeAnalysis_ShapeTolerance().Tolerance(face, 1))
+    box, edge_pts, middle = K.bbox(face), _edge_points_of(face), _middle(face)
+    name = face_name(shape, face)
+    for cands in ((named(earlier, name, "face") if name else []), old):
+        for f in cands:
+            fb = K.bbox(f)                       # (the quick tests first: on a big part most faces fail the box)
+            if np.any(box[0] < fb[0] - tol) or np.any(box[1] > fb[1] + tol):
+                continue
+            if (middle is None or _lies_on([middle], f, tol)) and _on_face(edge_pts, f, tol):
+                return f
+    return None
+
+
+def _edge_points_of(face):
+    """The ends and middle of each of a face's edges (not a cone's or sphere's point-like ones)."""
+    from OCP.BRep import BRep_Tool
+    return [p for e in K.edges(face) if not BRep_Tool.Degenerated_s(e) for p in _edge_points(e, 3)]
+
+
+def _middle(face):
+    """A point in the middle of a face's surface (it may be in one of the face's holes: it's only used to tell which
+    surface the face is on), or None."""
+    try:
+        return K.surface_point_normal(face)[0]
+    except K.KernelError:
+        return None                     # (no normal at its middle)
+
+
+def _lies_on(points, face, tol):
+    """Do all the points lie on the (untrimmed) surface of the face?"""
+    from OCP.BRep import BRep_Tool
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    surf = BRep_Tool.Surface_s(face)
+    for p in points:
+        pr = GeomAPI_ProjectPointOnSurf(K._pnt(p), surf)
+        if pr.NbPoints() < 1 or pr.LowerDistance() > tol:
+            return False
+    return True
+
+
+def _on_face(points, face, tol):
+    """Do all the points lie on the face itself (inside it or on its edges, not in a hole or beyond its outline)?"""
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.TopAbs import TopAbs_IN, TopAbs_ON
+    return all(BRepClass_FaceClassifier(face, K._pnt(p), tol).State() in (TopAbs_IN, TopAbs_ON) for p in points)
+
+
 def _tshape_key(face):
     from OCP.TopLoc import TopLoc_Location
     return hash(face.Located(TopLoc_Location()))
