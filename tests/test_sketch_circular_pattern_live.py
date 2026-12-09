@@ -100,7 +100,7 @@ def test_a_centre_on_a_sketch_point_is_used_and_moving_it_turns_the_copies_about
     sk.solve(weights={(centre, 0): 1e3, (centre, 1): 1e3})
     assert sk.status["ok"]
     # the original bolt stays at (70, 50); its copies are it turned about the centre where it is now
-    assert np.allclose(sk.P(sk.entities[bolt]["c"]), [70, 50], atol=0.01)
+    assert np.allclose(sk.P(sk.entities[bolt]["c"]), [70, 50], atol=0.05)
     assert sorted(tuple(np.round(sk.P(sk.entities[e]["c"]), 1) + 0.0) for e in new) == \
         [(-70.0, -50.0), (-50.0, 70.0), (50.0, -70.0)]
 

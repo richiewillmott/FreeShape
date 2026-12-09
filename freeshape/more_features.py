@@ -253,8 +253,10 @@ def run_enclose(state, f):
                                 "the way round a space")
     if not p.get("keep_tools"):
         for kind, pid, shape in picks:
-            if kind == "part" and not K.solids(shape):
-                state.parts.pop(pid, None)            # the surfaces are used up, as in Onshape
+            # the tools are used up, as in Onshape: surfaces — and solid parts too, now that picking them gives the
+            # spaces inside (Enclose features from before always kept solids)
+            if kind == "part" and (not K.solids(shape) or "voids" in p):
+                state.parts.pop(pid, None)
     F.apply_body(state, K.combine(sols), p.get("op", "new"), f["id"], p.get("scope"))
 
 

@@ -112,6 +112,25 @@ class _ToolStrip(QWidget):
         return self.inner.sizeHint()
 
 
+
+TOOLBAR_ICON = 26           # the toolbar's icon size; its ▾ menus show their tools as big (as Onshape's do)
+
+
+def _menu_with_big_icons(parent):
+    """A QMenu whose icons are as big as the toolbar's (Qt draws menu icons small by default)."""
+    from PySide6.QtWidgets import QProxyStyle, QStyle
+
+    class _Style(QProxyStyle):
+        def pixelMetric(self, metric, option=None, widget=None):
+            if metric == QStyle.PM_SmallIconSize:
+                return TOOLBAR_ICON
+            return super().pixelMetric(metric, option, widget)
+    m = QMenu(parent)
+    st = _Style(QApplication.style().name() if hasattr(QApplication.style(), "name") else None)
+    st.setParent(m)
+    m.setStyle(st)
+    return m
+
 class MainWindow(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
@@ -711,23 +730,33 @@ class MainWindow(QMainWindow):
         return b
 
     def _tb_group(self, layout, items):
-        """A toolbar button with a ▾ menu, like Onshape's: the button runs the first tool, the arrow lists them all.
-        items: (icon name, tooltip, slot). Returns the button."""
+        """A toolbar button with a ▾ menu, like Onshape's: the arrow lists the tools, and the button shows and runs
+        the one picked from it last (at first, the first one). items: (icon name, tooltip, slot). Returns it."""
         name0, tip0, slot0 = items[0]
-        b = self._tb(layout, name0, tip0, slot0)
+        current = {"slot": slot0}
+        b = self._tb(layout, name0, tip0, lambda: current["slot"]())
         b.setPopupMode(QToolButton.MenuButtonPopup)
-        m = QMenu(b)
+        m = _menu_with_big_icons(b)
         for name, tip, slot in items:
             label = tip.split(" — ")[0]
-            a = m.addAction(icon(name, 20), label)
+            a = m.addAction(icon(name), label)
             a.setToolTip(tip)
             a.setProperty("icon_name", name)
-            a.triggered.connect(lambda _=False, sl=slot: sl())
+            a.triggered.connect(lambda _=False, n=name, t=tip, sl=slot: self._group_pick(b, current, n, t, sl))
             self._menu_actions.append((a, name))
         m.setToolTipsVisible(True)
         b.setMenu(m)
         b.setProperty("group", [n for n, _t, _s in items])
         return b
+
+    @staticmethod
+    def _group_pick(b, current, name, tip, slot):
+        """A tool picked from a ▾ menu: the button now shows it and runs it, and it starts."""
+        current["slot"] = slot
+        b.setProperty("icon_name", name)
+        b.setIcon(icon(name))
+        b.setToolTip(tip)
+        slot()
 
     def _build_feature_toolbar(self):
         """Part Studio tools in Onshape's order: Sketch first (with its name), then features in groups, with
@@ -1068,9 +1097,9 @@ class MainWindow(QMainWindow):
                      lambda: self._sk_tool(b.property("current")), checkable=True)
         b.setProperty("current", items[0][0])
         b.setPopupMode(QToolButton.MenuButtonPopup)
-        m = QMenu(b)
+        m = _menu_with_big_icons(b)
         for name, tip in items:
-            a = m.addAction(icon(icon_of.get(name, name), 20), tip.split(" — ")[0])
+            a = m.addAction(icon(icon_of.get(name, name)), tip.split(" — ")[0])
             a.setToolTip(tip)
             a.triggered.connect(lambda _=False, n=name: self._sk_tool(n))
             self._menu_actions.append((a, icon_of.get(name, name)))
@@ -1755,6 +1784,8 @@ class MainWindow(QMainWindow):
         if final:
             st, err = self.doc.preview(ctx["feature"], ctx["index"], ctx.get("extra", ()))
             self._show_state(st, active_sketch=ctx["feature"]["id"])
+        else:
+            self._live_regions()
         st = self.sketcher.sk.status
         if not st.get("ok", True):
             msg, ok = "Conflicting constraints (shown in red)", False
@@ -1768,6 +1799,23 @@ class MainWindow(QMainWindow):
             self.dialog.set_status(msg, ok)
         self.viewport.status_text = self.sketcher.hint()
         self.viewport.update()
+
+    def _live_regions(self):
+        """While dragging in a sketch, its filled regions follow the geometry (#99) — just this sketch's: the model
+        itself updates when the mouse is let go. After a slow one it waits a moment, so a big sketch stays smooth."""
+        import time
+        now = time.monotonic()
+        if self.sketcher is None or now < getattr(self, "_live_regions_next", 0.0):
+            return
+        try:
+            regions = K.sketch_regions(self.sketcher.plane, self.sketcher.sk.curves())
+            meshes = [self.viewport.mesh_for(f, "region") for f in regions]
+        except Exception:
+            return
+        fid = self.sketcher.fid
+        self.viewport.sketches = [(f_, sr, meshes if f_ == fid else ms) for f_, sr, ms in self.viewport.sketches]
+        took = time.monotonic() - now
+        self._live_regions_next = now + (3 * took if took > 0.03 else 0.0)
 
     def _sketch_tool_changed(self, tool):
         on = {}
@@ -2264,7 +2312,7 @@ class MainWindow(QMainWindow):
             elif nm:
                 b.setIcon(icon(nm))
         for a, nm in getattr(self, "_menu_actions", []):
-            a.setIcon(icon(nm, 20))
+            a.setIcon(icon(nm))
         for i in range(self.tabs.count()):
             d = self.docs.get(self.tabs.tabData(i))
             self.tabs.setTabIcon(i, self._tab_icon(d))

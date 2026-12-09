@@ -54,7 +54,7 @@ def _volumes(doc):
 def test_a_hollow_part_gives_its_void():
     doc = Document()
     pid = _hollow(doc)
-    _add(doc, "enclose", items=[["part", pid]], voids=True)
+    _add(doc, "enclose", items=[["part", pid]], voids=True, keep_tools=True)
     assert not doc.errors, doc.errors
     assert _volumes(doc) == [6000, 18000]                 # the void, as a new part; the part itself stays
 
@@ -67,7 +67,8 @@ def test_a_pocket_closed_off_by_a_plane():
     assert not doc.errors, doc.errors
     assert K.volume(doc.state.parts[pid].shape) == pytest.approx(24000 - 9000)
     rim = _offset_plane(doc, 18)                                     # across it, 2 below the rim
-    _add(doc, "enclose", items=[["part", pid], ["plane", {"kind": "plane", "fid": rim}]], voids=True)
+    _add(doc, "enclose", items=[["part", pid], ["plane", {"kind": "plane", "fid": rim}]], voids=True,
+         keep_tools=True)
     assert not doc.errors, doc.errors
     assert _volumes(doc) == [30 * 20 * 13, 15000]
 
@@ -106,6 +107,39 @@ def test_the_space_between_two_halves_of_a_case():
     _extrude(doc, _sketch_on(doc, _offset_plane(doc, 10), _rect(0, 0, 40, 30)), depth=10.0, op="new")   # lid
     _extrude(doc, _sketch_on(doc, _offset_plane(doc, 10), _rect(5, 5, 35, 25)), depth=5.0, op="remove")
     assert not doc.errors and _volumes(doc) == [9000, 9000]
-    _add(doc, "enclose", items=[["part", p] for p in doc.state.parts], voids=True)
+    _add(doc, "enclose", items=[["part", p] for p in doc.state.parts], voids=True, keep_tools=True)
     assert not doc.errors, doc.errors
     assert _volumes(doc) == [6000, 9000, 9000]
+
+
+def test_keep_tools_off_uses_the_solid_parts_up():
+    """Keep tools off: the picked parts go, leaving just the spaces they enclosed (as surfaces always did)."""
+    doc = Document()
+    pid = _hollow(doc)
+    _add(doc, "enclose", items=[["part", pid]], voids=True, keep_tools=False)
+    assert not doc.errors, doc.errors
+    assert pid not in doc.state.parts and _volumes(doc) == [6000]
+
+
+def test_picking_a_solid_ticks_keep_tools_unless_you_set_it():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from test_nav import _window
+    app, w, vp = _window()
+    pid = next(iter(w.doc.state.parts))
+    w.start_feature("enclose")
+    app.processEvents()
+    d = w.dialog
+    assert not d.feature["params"]["keep_tools"]
+    d.fields["items"].items = [("part", pid)]
+    d.fields["items"].changed.emit()
+    assert d.feature["params"]["keep_tools"] and d.widgets["keep_tools"].isChecked()
+    w.cancel_dialog()
+    w.start_feature("enclose")
+    app.processEvents()
+    d = w.dialog
+    d.widgets["keep_tools"].setChecked(True)
+    d.widgets["keep_tools"].setChecked(False)              # you turned it off yourself
+    d.fields["items"].items = [("part", pid)]
+    d.fields["items"].changed.emit()
+    assert not d.feature["params"]["keep_tools"]
+    w.cancel_dialog()

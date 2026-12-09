@@ -2587,6 +2587,7 @@ class FeatureDialog(_ResizableFrame):
             cb.blockSignals(True)                        # an axis was picked: the world axis box lets go
             cb.setCurrentIndex(0)
             cb.blockSignals(False)
+        self._auto_keep_solids()
         self._auto_op()
         snd = self.sender()
         for which, keys in ((1, ("upto_face", "upto_vertex", "upto_part")),
@@ -2939,11 +2940,28 @@ class FeatureDialog(_ResizableFrame):
         if key == "flip" and self.ftype == "extrude" and _second(p) and bool(p.get("flip")) != bool(value):
             self._set_quiet("flip2", not p.get("flip2"))
 
+    def _auto_keep_solids(self):
+        """Enclose (#101): picking a solid part ticks Keep tools — you'd want the part kept, with its spaces filled
+        as new parts — unless you've set Keep tools yourself."""
+        p = self.feature["params"]
+        if self.ftype != "enclose" or self.__dict__.get("_keep_chosen") or p.get("keep_tools"):
+            return
+        parts = getattr(self.base_state, "parts", {})
+        if any(k == "part" and r in parts and K.solids(parts[r].shape) for k, r in p.get("items") or []):
+            p["keep_tools"] = True
+            w = self.widgets.get("keep_tools")
+            if w is not None:
+                w.blockSignals(True)
+                w.setChecked(True)
+                w.blockSignals(False)
+
     def _set(self, key, value):
         p = self.feature["params"]
         self._keep_second_end(key, value)
         if key == "op":
             self._op_chosen = True
+        if key == "keep_tools":
+            self._keep_chosen = True                     # you set it yourself: picking a solid leaves it alone
         if key == "creation" and self.ftype in ("extrude", "revolve", "sweep"):
             self._move_profiles_for(p.get("creation", "solid"), value)
         p[key] = value

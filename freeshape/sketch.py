@@ -41,7 +41,8 @@ def _finite_value(v) -> bool:
     return True
 
 # Constraint types that carry an editable value (i.e. dimensions)
-PATTERN_HOLD = 200.0     # how much harder a pattern's originals are to move than other points (Sketch.solve)
+PATTERN_HOLD = 200.0     # how much harder a pattern's originals are to move than other points (Sketch.solve) …
+PATTERN_HOLD_STILL = 1e4  # … and when nothing is being dragged (a dimension or count changed): they stay put
 DIMENSIONS = {"distance", "hdistance", "vdistance", "radius", "diameter", "angle"}
 
 POINT_KEYS = ("p1", "p2", "c", "p", "a")       # entity keys that hold one point id (splines: "pts")
@@ -729,17 +730,43 @@ class Sketch:
         `ignore`: ids of constraints to leave out of the solve (ones that already can't be met, so a drag elsewhere
         isn't spoiled by them); they are still checked afterwards and reported in status["bad"] if not met."""
         pats = [c for c in self.constraints if c["type"] in ("pattern", "cpattern") and len(c["refs"]) >= 3]
-        if pats:
-            # a sketch pattern: first solve without its copies (so a new spacing or angle moves the pattern's
-            # construction lines, not the originals), put every copy where its pattern now says, then solve the lot
-            copies = {c["refs"][1] for c in pats}
-            copy_ents = {k for k, e in self.entities.items()
-                         if (pts := self.entity_points(k)) and all(q in copies for q in pts)}
-            skip = {c["id"] for c in self.constraints
-                    if c["type"] in ("pattern", "cpattern") or any(r in copies or r in copy_ents for r in c["refs"])}
-            self._solve(weights, iters, tol, set(ignore or ()) | skip)
-            self._place_copies(pats)
-        return self._solve(weights, iters, tol, ignore)
+        if not pats:
+            return self._solve(weights, iters, tol, ignore)
+        # a sketch pattern: the plain solve first — it handles drags (of the original, a copy or a pattern line)
+        # with every copy pulling its weight, so the pattern moves as a whole
+        start = self._snapshot()
+        if self._solve(weights, iters, tol, ignore):
+            return True
+        first = (self._snapshot(), self.status)
+        # it didn't meet everything — typically a big new spacing or angle, which a solve that moves every copy at
+        # once can't follow: solve again from where it started without the copies (so the pattern's construction
+        # lines move, not the originals), put every copy where its pattern now says, then solve the lot
+        self._restore(start)
+        copies = {c["refs"][1] for c in pats}
+        copy_ents = {k for k in self.entities if (pts := self.entity_points(k)) and all(q in copies for q in pts)}
+        skip = {c["id"] for c in self.constraints
+                if c["type"] in ("pattern", "cpattern") or any(r in copies or r in copy_ents for r in c["refs"])}
+        self._solve(weights, iters, tol, set(ignore or ()) | skip)
+        self._place_copies(pats)
+        if self._solve(weights, iters, tol, ignore):
+            return True
+        if len(self.status.get("bad", ())) > len(first[1].get("bad", ())):
+            self._restore(first[0])                      # (the first try met more: keep that)
+            self.status = first[1]
+        return False
+
+    def _snapshot(self):
+        return ({k: list(v) for k, v in self.points.items()},
+                {k: e["r"] for k, e in self.entities.items() if "r" in e})
+
+    def _restore(self, snap):
+        pts, radii = snap
+        for k, v in pts.items():
+            if k in self.points:
+                self.points[k] = list(v)
+        for k, r in radii.items():
+            if k in self.entities:
+                self.entities[k]["r"] = r
 
     def _place_copies(self, pats):
         """Put each pattern copy's point exactly where its pattern constraint puts it."""
@@ -789,6 +816,7 @@ class Sketch:
         # a pattern's originals (and a circular one's centre) hold still when its spacing, angle or count changes:
         # the copies and the pattern's own construction lines move instead (a drag still moves them: its weight is
         # higher)
+        hold = PATTERN_HOLD if weights else PATTERN_HOLD_STILL
         for k in self.constraints:
             if k["type"] in ("pattern", "cpattern") and k["refs"]:
                 held = [k["refs"][0]]
@@ -797,13 +825,13 @@ class Sketch:
                 for pid in held:
                     for j in (0, 1):
                         if (pid, j) in idx:
-                            w[idx[(pid, j)]] = max(w[idx[(pid, j)]], PATTERN_HOLD)
+                            w[idx[(pid, j)]] = max(w[idx[(pid, j)]], hold)
         for e in self.entities.values():                  # (and the radii of its circles)
             pat = e.get("pattern")
             if isinstance(pat, dict):
                 for src in pat.get("source", ()):
                     if (src, "r") in idx:
-                        w[idx[(src, "r")]] = max(w[idx[(src, "r")]], PATTERN_HOLD)
+                        w[idx[(src, "r")]] = max(w[idx[(src, "r")]], hold)
         if weights:
             for k, val in weights.items():
                 if k in idx:

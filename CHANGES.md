@@ -56,9 +56,18 @@
   and the radius dimension.
 - **Enclose fills the spaces inside parts** (#101) — pick solid parts and Enclose makes a solid of every space
   they close off, each a part of its own: a hollow part's voids, the space between a case's bottom and its lid, or a
-  pocket closed off by a plane across it. The parts themselves stay as they are (before, picking a hollow part gave
-  it back with its void filled). *Keep the surfaces* is now *Keep tools*, as elsewhere. Enclose features in
+  pocket closed off by a plane across it (before, picking a hollow part gave it back with its void filled).
+  *Keep the surfaces* is now *Keep tools*, as elsewhere, and works for solid parts too: picking one ticks it for
+  you, so the part stays; untick it and the parts are used up, leaving just the spaces. Enclose features in
   existing files are unchanged.
+- **Toolbar ▾ buttons remember your pick** — as in Onshape, picking a tool from a ▾ menu (Enclose under Thicken,
+  Thread under Hole, Circular pattern under Linear pattern …) puts it on the button, so the next click starts it
+  again. The ▾ menus show their tools at full toolbar size.
+- **Sketch pattern fixes** (#99) — while you drag in a sketch its filled areas now move with the geometry, not
+  only when you let go. With a pattern line's length deleted, dragging a copy now moves the pattern (it didn't
+  move before) and dragging the original no longer pulls the spacing out of shape. A click on one of the lines
+  being patterned places the start point on it instead of taking it as the direction. The count box (×N) steps
+  up and down with the mouse wheel.
 - **View → Keep Z up when rotating (turntable)** — rotating turns about the vertical, so the model never rolls
   over; the Up/Down arrows stop at straight down and straight up. Thanks to gntech (#71).
 

@@ -111,3 +111,26 @@ def test_hovering_default_planes_and_origin_in_the_list_highlights_them():
     assert vp.hover is None and len(vp.feature_hl["polys"]) == 1
     fl._entered(None)
     assert vp.feature_hl is None
+
+
+def test_a_dropdown_button_shows_and_runs_the_tool_picked_from_it_last():
+    """As Onshape: pick Enclose from Thicken's ▾ and the button becomes Enclose (icon, tip) and starts it when
+    clicked; its menu shows the tools at the toolbar's icon size."""
+    from PySide6.QtWidgets import QStyle
+    from test_nav import _window
+    app, w, vp = _window()
+    b = next(x for x in _buttons(w, 0) if (x.property("group") or [None])[0] == "thicken")
+    assert b.property("icon_name") == "thicken"
+    next(a for a in b.menu().actions() if a.property("icon_name") == "enclose").trigger()
+    app.processEvents()
+    assert w.dialog is not None and w.dialog.ftype == "enclose"
+    assert b.property("icon_name") == "enclose" and b.toolTip().startswith("Enclose")
+    w.cancel_dialog()
+    app.processEvents()
+    b.click()
+    app.processEvents()
+    assert w.dialog is not None and w.dialog.ftype == "enclose"
+    w.cancel_dialog()
+    m = b.menu()
+    assert m.style().pixelMetric(QStyle.PM_SmallIconSize, None, m) == b.iconSize().width()
+    assert m.actionGeometry(m.actions()[0]).height() >= b.iconSize().height()

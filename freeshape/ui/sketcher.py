@@ -133,12 +133,37 @@ def _gl_draw(mode, world_pts):
 
 class _ValueBox(QLineEdit):
     """A value box over the view. The Enter that accepts it stops here: a QLineEdit passes Enter on to its parent,
-    the view, where it would be taken as the Enter of whatever the sketch tool asks for next."""
+    the view, where it would be taken as the Enter of whatever the sketch tool asks for next. A box for a count
+    (wheel_step set) also goes up and down with the mouse wheel (#99)."""
+    wheel_step = None
+    wheel_min = None
 
     def keyPressEvent(self, e):
         super().keyPressEvent(e)
         if e.key() in (Qt.Key_Return, Qt.Key_Enter):
             e.accept()
+
+    def wheelEvent(self, e):
+        if not self.wheel_step:
+            return super().wheelEvent(e)
+        step_wheel(self, e.angleDelta().y())
+        e.accept()
+
+
+def step_wheel(ed, delta):
+    """A wheel turn on a count box (delta: the wheel's angle, + away from you): one more or one fewer, never below
+    its minimum; the box then acts as if that number had been typed."""
+    if not delta:
+        return
+    try:
+        v = int(round(float(ed.text().strip())))
+    except ValueError:
+        return
+    v += ed.wheel_step if delta > 0 else -ed.wheel_step
+    if ed.wheel_min is not None:
+        v = max(v, int(ed.wheel_min))
+    ed.setText(str(v))
+    ed.textEdited.emit(str(v))
 
 
 class Sketcher:
@@ -2136,8 +2161,8 @@ class Sketcher:
         """(unit direction, the line's end) of a line clicked for a pattern, or None if it isn't one. Copies go
         towards the side clicked on (away from the selection), not the way the line happened to be drawn."""
         e = self.sk.entities.get(eid)
-        if e is None or e["type"] != "line":
-            return None
+        if e is None or e["type"] != "line" or eid in sel:
+            return None                                # (one of the lines being patterned: a click on it is a point)
         d = self.sk.P(e["p2"]) - self.sk.P(e["p1"])
         n = float(np.linalg.norm(d))
         if n < 1e-9:
@@ -2334,6 +2359,8 @@ class Sketcher:
         s = self.scr(vp, uv_pos)
         is_len = not integer and "angle" not in label.lower() and "number" not in label.lower()
         ed = self._make_editor(vp, s[0] + 70, s[1] - 26, U.num(initial) if is_len else fmt(initial))
+        if integer:                                    # a count: the mouse wheel steps it (#99)
+            ed.wheel_step, ed.wheel_min = 1, (minimum if minimum is not None else 1)
         ed.setToolTip(label + (f" ({U.unit()})" if is_len else ""))
         ed.setPlaceholderText(label)
 
