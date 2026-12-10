@@ -1,19 +1,32 @@
-"""Customize toolbar (#45): put each toolbar's tools in the order you want, as in Onshape. Right-click a toolbar and
-pick Customize toolbar…: while it is open, drag tools along the toolbar (or in its list) to move them, and untick
-tools to take them off. Reset to default puts the toolbar back as it came. The Part Studio, Sketch, Assembly and
-Drawing toolbars each keep their own order, saved in the settings, so it lasts between sessions.
+"""Customize toolbar (#45): put each toolbar's tools where you want them, as in Onshape. Right-click a toolbar and pick
+Customize toolbar… (or View ▸ Customize toolbar…). While its window is open:
 
-A toolbar's items are its tools (a ▾ button counts as one, with all its tools), its group dividers, and the space
-that pushes the tools after it to the right end. Each has a key that stays the same from one run to the next; a tool
-added in a later FreeShape version goes in next to the one before it on the default toolbar."""
+- drag tools along the toolbar to move them; let go of one over the middle of another and they share a ▾ button;
+- drag a tool off the toolbar onto the window to take it off, and a row from the window's list onto the toolbar to
+  put it there;
+- in the window's list (the toolbar from its left end to its right end, a ▾'s tools under it), drag rows to move them,
+  drag a tool onto another to share a ▾, or out of its ▾ to give it a button of its own; untick a row to take it off
+  the toolbar. The buttons under the list do the same from the keyboard.
+
+Reset to default puts a toolbar back as it came. The Part Studio, Sketch, Assembly and Drawing toolbars each keep their
+own layout, saved in the settings, so it lasts between sessions.
+
+A toolbar is a row of entries: tool buttons (a ▾ button is one entry holding several tools; the first is the one it
+shows to start with), group dividers, and the space that pushes what follows to the right end. A ▾ holds sketch tools
+or commands, not both, and a few buttons stay on their own (Sketch, Select, Construction, Finish sketch, Undo / Redo,
+the on / off ones such as Flat pattern, Plugins): other code reaches them. A tool added in a later FreeShape version
+goes into its own ▾ if that is still there, otherwise next to the one before it on the default toolbar."""
 from __future__ import annotations
 
 import json
 import os
 
-from PySide6.QtCore import Qt, QEvent, QObject, QSize
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel,
-                               QListWidget, QListWidgetItem, QPushButton, QToolButton, QVBoxLayout, QApplication)
+from PySide6.QtCore import Qt, QEvent, QObject, QSize, QTimer, Signal
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+                               QPushButton, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+
+from . import theme
+from .icons import icon
 
 # (key, name shown) for each page of the main window's toolbar stack, in page order
 TOOLBARS = [("studio", "Part Studio"), ("sketch", "Sketch"), ("assembly", "Assembly"), ("drawing", "Drawing")]
@@ -23,117 +36,364 @@ SPACE = "space"
 FIXED = {"finish_sketch": "always on the Sketch toolbar: it is how a sketch ends",
          "configurations": "shown by itself when the Part Studio has configurations",
          SPACE: "keeps the tools after it at the right end"}
+ROLE = Qt.UserRole
+# the icons the Customize toolbar window and menu draw (built-in, so they're saved and can be replaced like the rest)
+ICONS = ("tb_customize", "tb_reset", "tb_move_up", "tb_move_down", "tb_group", "tb_ungroup", "tb_divider", "tb_space")
 
 
 def _label(tip: str) -> str:
     return (tip or "").split(" — ")[0].strip()
 
 
-class ToolbarLayout:
-    """One toolbar: its items in their default order, and their order and which are taken off now."""
+def _key(entry):
+    return entry[0] if isinstance(entry, list) else entry
 
-    def __init__(self, inner, name):
-        self.inner, self.name = inner, name
+
+class ToolbarLayout:
+    """One toolbar: its entries as they come, and as they are now (order, ▾ groups, which are taken off)."""
+
+    def __init__(self, inner, name, win=None):
+        self.inner, self.name, self.win = inner, name, win
         self.lay = inner.layout()
-        self.widgets = {}                               # key -> widget (None: the space)
-        self.default = []
+        self.tools = {}                  # tool name -> {"name", "tip", "run" or "sk", "groupable", "widget"}
+        self.fixed_widgets = {}          # divider / space / configurations / finish_sketch -> widget (space: None)
+        self._made = {}                  # tuple of tool names -> the button showing them (as built, or made since)
+        self.default = []                # entries: [tool names] for a button, a key for the rest
+        specs = getattr(win, "_tool_specs", {}) if win is not None else {}
+        sk_of = {}                       # button -> its sketch tool, for single sketch-tool buttons
+        special = set()                  # buttons other code reaches: they stay as they are
+        if win is not None:
+            for k, b in getattr(win, "_sketch_buttons", {}).items():
+                if k in ("select", "construction"):
+                    special.add(b)
+                else:
+                    sk_of.setdefault(b, k)
+            special |= {v for v in vars(win).values() if isinstance(v, QToolButton)}
+            special |= set(getattr(win, "_dwg_buttons", {}).values())
         dividers = 0
         for i in range(self.lay.count()):
-            it = self.lay.itemAt(i)
-            w = it.widget()
+            w = self.lay.itemAt(i).widget()
             if w is None:
                 key = SPACE
-            elif w.objectName() == "sep":
+            elif isinstance(w, QFrame) and w.objectName() == "sep":
                 dividers += 1
                 key = f"divider{dividers}"
             elif isinstance(w, QComboBox):
                 key = "configurations"
+            elif isinstance(w, QToolButton) and w in specs and not w.text():
+                self.default.append(self._add_button(w, specs[w], sk_of.get(w), w in special))
+                continue
             elif isinstance(w, QToolButton):
-                # (a ▾ button by the tool it shows at first; "✓ Finish sketch" by its words, as the S menu has it)
-                key = w.property("icon_name") or "_".join(w.text().replace("✓", "").lower().split())
-                key = "select" if key == "__arrow" else key or f"item{i}"
+                key = "_".join(w.text().replace("✓", "").lower().split()) or f"item{i}"
             else:
                 key = w.objectName() or f"item{i}"
-            while key in self.widgets:
+            while key in self.fixed_widgets or key in self.tools:
                 key += "+"
+            self.fixed_widgets[key] = w
             if w is not None:
-                w.setProperty("toolbar_key", key)
-            self.widgets[key] = w
+                w.setProperty("toolbar_owned", True)
             self.default.append(key)
-        self.order = list(self.default)
+        self.entries = [list(e) if isinstance(e, list) else e for e in self.default]
         self.hidden = set()
+        self.in_use = {}                 # entry key -> its widget on the toolbar now (space: None)
+        self.apply()
+
+    def _add_button(self, w, specs, sk, special):
+        """A tool button as built: its tools (one, or a ▾'s), named by their icons (a lone one by its icon now:
+        Select is drawn as an arrow)."""
+        names = []
+        lone = len(specs) == 1
+        for s in specs:
+            spec = dict(s)
+            if lone:
+                nm = w.property("icon_name") or spec["name"]
+                spec["name"] = "select" if nm == "__arrow" else nm
+                if sk is not None:
+                    spec["sk"] = sk
+            name = spec["name"]
+            while name in self.tools or name in self.fixed_widgets:
+                name += "+"
+            spec["name"] = name
+            # (on / off buttons and those with a menu of their own stay alone, as do the ones other code reaches)
+            spec["groupable"] = not special and w.popupMode() != QToolButton.InstantPopup and \
+                (not w.isCheckable() or "sk" in spec) and not name.startswith("__")
+            spec["widget"] = w
+            self.tools[name] = spec
+            names.append(name)
+        self._made[tuple(names)] = w
+        w.setProperty("toolbar_owned", True)
+        return names
 
     # ------------------------------------------------------------------ the model
+    def kind(self, name):
+        return "sketch" if "sk" in self.tools[name] else "command"
+
+    def entry(self, key):
+        return next((e for e in self.entries if _key(e) == key), None)
+
+    def keys(self):
+        return [_key(e) for e in self.entries]
+
+    def entry_of(self, tool):
+        """The entry (button) a tool is on now."""
+        return next((e for e in self.entries if isinstance(e, list) and tool in e), None)
+
     def label(self, key):
-        w = self.widgets[key]
+        """What a row of the window's list says for an entry (a ▾: its first tool and how many more)."""
         if key == SPACE:
             return "Space (the tools after it go to the right end)"
         if key.startswith("divider"):
             return "Divider"
         if key == "configurations":
             return "Configuration list"
-        if isinstance(w, QToolButton):
-            name = _label(w.toolTip()) or w.text().replace("✓", "").strip()
-            group = w.property("group") or ([] if w.property("tips") is None else list(w.property("tips")))
-            return name + (f" (and {len(group) - 1} more under ▾)" if len(group) > 1 else "")
+        e = self.entry(key)
+        if isinstance(e, list):
+            more = len(e) - 1
+            return self.tool_label(e[0]) + (f"  ▾ and {more} more" if more else "")
+        w = self.fixed_widgets.get(key)
+        if isinstance(w, QToolButton):                  # (Sketch, Finish sketch: buttons with words)
+            return _label(w.toolTip()) or w.text().replace("✓", "").strip() or key
         return key
 
+    def tool_label(self, name):
+        return _label(self.tools[name]["tip"]) or name
+
     def icon(self, key):
-        w = self.widgets[key]
-        return w.icon() if isinstance(w, QToolButton) else None
+        if key == SPACE:
+            return icon("tb_space")
+        if key.startswith("divider"):
+            return icon("tb_divider")
+        if key in ("configurations", "finish_sketch"):
+            return icon("configs" if key == "configurations" else "finish_sketch")
+        w = self.fixed_widgets.get(key)
+        if isinstance(w, QToolButton):
+            return icon(w.property("icon_name")) if w.property("icon_name") else None
+        return self.tool_icon(key)
+
+    def tool_icon(self, name):
+        if name == "select" and self.win is not None and hasattr(self.win, "_arrow_icon"):
+            return self.win._arrow_icon()
+        return icon(name)
 
     def fixed(self, key):
-        """Why a key can't be taken off the toolbar, or None if it can."""
+        """Why an entry can't be taken off the toolbar, or None if it can."""
         return FIXED.get(key)
 
-    def complete(self, order):
-        """`order` with unknown keys dropped and any missing ones put back next to the one before them on the
-        default toolbar (or first)."""
-        out = []
-        for k in order:
-            if k in self.widgets and k not in out:
-                out.append(k)
-        for i, k in enumerate(self.default):
-            if k in out:
+    def can_group(self, a, b):
+        """Can tool a share a ▾ with tool b (both may be in one, and they're of the same kind)?"""
+        ta, tb = self.tools.get(a), self.tools.get(b)
+        return bool(ta and tb and a != b and ta["groupable"] and tb["groupable"] and self.kind(a) == self.kind(b))
+
+    def can_join(self, key, target):
+        """Can the entry `key` (all its tools) go into the ▾ of the entry `target`?"""
+        e, t = self.entry(key), self.entry(target)
+        return isinstance(e, list) and isinstance(t, list) and key != target and \
+            all(self.can_group(n, t[0]) for n in e)
+
+    def normalize(self, entries):
+        """`entries` with unknown tools and keys dropped, each tool once, and the tools that can't share a ▾ with the
+        first one in theirs put after it, together as far as they can be (a ▾ of commands dropped into sketch tools'
+        comes back out whole)."""
+        out, seen = [], set()
+        for e in entries:
+            if isinstance(e, str):
+                if e in self.fixed_widgets and e not in seen:
+                    out.append(e)
+                    seen.add(e)
                 continue
-            pos = 0
-            for p in reversed(self.default[:i]):
-                if p in out:
-                    pos = out.index(p) + 1
-                    break
-            out.insert(pos, k)
+            if not isinstance(e, (list, tuple)):
+                continue
+            names = [str(n) for n in e]
+            names = [n for i, n in enumerate(names) if n in self.tools and n not in seen and n not in names[:i]]
+            seen |= set(names)
+            while names:                                # (what can't go with the first: a ▾ of its own, after it)
+                lead = [names[0]] + [n for n in names[1:] if self.can_group(n, names[0])]
+                out.append(lead)
+                names = [n for n in names if n not in lead]
         return out
 
-    def apply(self, order=None, hidden=None):
-        """Lay the toolbar out in `order`, with the `hidden` tools taken off."""
-        self.order = self.complete(self.order if order is None else order)
-        self.hidden = {k for k in (self.hidden if hidden is None else hidden) if k in self.widgets and not
-                       self.fixed(k)}
+    def complete(self, entries):
+        """`entries` normalized, with anything missing put back: a tool into its own ▾ if that is still there
+        (after the one before it in it), otherwise as it comes, next to the entry before it on the default toolbar
+        (or first)."""
+        out = self.normalize(entries)
+        have_tools = {n for e in out if isinstance(e, list) for n in e}
+        have_keys = {e for e in out if isinstance(e, str)}
+
+        def where(d):
+            for i, e in enumerate(out):
+                if (isinstance(d, str) and e == d) or (isinstance(d, list) and isinstance(e, list) and
+                                                       any(n in e for n in d)):
+                    return i
+            return None
+
+        for i, d in enumerate(self.default):
+            if isinstance(d, str):
+                missing = None if d in have_keys else d
+            else:
+                gone = [n for n in d if n not in have_tools]
+                home = next((e for e in out if isinstance(e, list) and any(n in e for n in d)), None)
+                if gone and home is not None and all(self.can_group(n, home[0]) for n in gone):
+                    for n in gone:
+                        pos = len(home)
+                        for prev in reversed(d[:d.index(n)]):
+                            if prev in home:
+                                pos = home.index(prev) + 1
+                                break
+                        home.insert(pos, n)
+                    have_tools |= set(gone)
+                    continue
+                missing = gone or None
+            if missing is None:
+                continue
+            pos = 0
+            for prev in reversed(self.default[:i]):
+                j = where(prev)
+                if j is not None:
+                    pos = j + 1
+                    break
+            out.insert(pos, missing)
+            if isinstance(missing, str):
+                have_keys.add(missing)
+            else:
+                have_tools |= set(missing)
+        return out
+
+    # ------------------------------------------------------------------ on the toolbar
+    def widget_for(self, entry):
+        if isinstance(entry, str):
+            return self.fixed_widgets[entry]
+        t = tuple(entry)
+        if t not in self._made:
+            self._made[t] = self._build(t)
+        return self._made[t]
+
+    def _build(self, names):
+        """A button for tools that weren't on one together: the main window's own toolbar builders make it, so it
+        works as the built ones do (a sketch tool's button lights up while it's in use, a ▾ shows the last pick)."""
+        win = self.win
+        specs = [self.tools[n] for n in names]
+        tmp = QHBoxLayout()
+        if len(specs) == 1:
+            s = specs[0]
+            if "sk" in s:
+                b = win._tb(tmp, s["name"], s["tip"], lambda _=False, k=s["sk"]: win._sk_tool(k), checkable=True)
+                win._tool_specs[b] = [dict(win._tool_specs[b][0], sk=s["sk"])]
+            else:
+                b = win._tb(tmp, s["name"], s["tip"], s["run"], checkable=bool(s.get("checkable")))
+        elif "sk" in specs[0]:
+            b = win._sk_group(tmp, [(s["sk"], s["tip"]) for s in specs])
+        else:
+            b = win._tb_group(tmp, [(s["name"], s["tip"], s["run"]) for s in specs])
+        tmp.removeWidget(b)
+        b.setParent(self.inner)
+        b.hide()
+        b.setProperty("toolbar_owned", True)
+        return b
+
+    def apply(self, entries=None, hidden=None):
+        """Lay the toolbar out as `entries` say, with the `hidden` entries taken off."""
+        self.entries = self.complete(self.entries if entries is None else entries)
+        keys = self.keys()
+        self.hidden = {k for k in (self.hidden if hidden is None else hidden) if k in keys and not self.fixed(k)}
         others = []                                     # (anything put on the toolbar since: kept, at the end)
         while self.lay.count():
             w = self.lay.takeAt(0).widget()
-            if w is not None and w.property("toolbar_key") is None:
+            if w is not None and not w.property("toolbar_owned"):
                 others.append(w)
-        for k in self.order:
-            w = self.widgets[k]
+        self.in_use = {}
+        for e in self.entries:
+            k = _key(e)
+            w = self.widget_for(e)
+            self.in_use[k] = w
             if w is None:
                 self.lay.addStretch(1)
                 continue
             self.lay.addWidget(w)
+            w.setProperty("toolbar_key", k)
             if k != "configurations":                   # (that one shows itself when there are configurations)
                 w.setVisible(k not in self.hidden)
+        used = {id(w) for w in self.in_use.values() if w is not None}
+        for w in list(self._made.values()) + list(self.fixed_widgets.values()):
+            if w is not None and id(w) not in used:
+                w.hide()
+                w.setProperty("toolbar_key", None)
         for w in others:
             self.lay.addWidget(w)
+        self._sketch_buttons()
         self.inner.updateGeometry()
 
+    def _sketch_buttons(self):
+        """Point the main window's sketch tools at the buttons they're on now (they light up while in use)."""
+        win = self.win
+        if win is None or not hasattr(win, "_sketch_buttons"):
+            return
+        mine = False
+        for e in self.entries:
+            if isinstance(e, list):
+                for n in e:
+                    sk = self.tools[n].get("sk")
+                    if sk is not None:
+                        win._sketch_buttons[sk] = self.in_use[e[0]]
+                        mine = True
+        if not mine:
+            return
+        on = {id(b) for b in win._sketch_buttons.values()}
+        for w in self._made.values():
+            if w.isCheckable() and id(w) not in on:
+                w.setChecked(False)
+        sk = getattr(win, "sketcher", None)
+        if sk is not None and hasattr(win, "_sketch_tool_changed"):
+            win._sketch_tool_changed(sk.tool)
+
+    # ------------------------------------------------------------------ changes
     def move(self, key, index):
-        """Move a tool to `index` in the order."""
-        order = [k for k in self.order if k != key]
-        order.insert(max(0, min(index, len(order))), key)
-        self.apply(order)
+        """Move an entry to `index` in the order."""
+        e = self.entry(key)
+        entries = [x for x in self.entries if _key(x) != key]
+        entries.insert(max(0, min(index, len(entries))), e)
+        self.apply(entries)
+
+    def join(self, key, target):
+        """Put the tools of entry `key` into the ▾ of entry `target` (after its tools). False if they can't."""
+        if not self.can_join(key, target):
+            return False
+        moving = self.entry(key)
+        entries = [e + moving if _key(e) == target else e for e in self.entries if _key(e) != key]
+        self.apply(entries, set(self.hidden) - {key})
+        return True
+
+    def split(self, tool):
+        """Give a tool in a ▾ a button of its own, right after that ▾. False if it is on its own already."""
+        e = self.entry_of(tool)
+        if e is None or len(e) < 2:
+            return False
+        entries = []
+        for x in self.entries:
+            entries += [[n for n in x if n != tool], [tool]] if x is e else [x]
+        hidden = set(self.hidden)
+        if e[0] in hidden and e[0] == tool:              # (a ▾ that was off stays off, under its new first tool)
+            hidden.add(e[1])
+        self.apply(entries, hidden)
+        return True
+
+    def move_in_group(self, tool, step):
+        """Move a tool one place earlier (-1) or later (+1) in its ▾ (the first is the one it shows)."""
+        e = self.entry_of(tool)
+        if e is None:
+            return False
+        i = e.index(tool)
+        j = i + step
+        if not 0 <= j < len(e):
+            return False
+        new = list(e)
+        new[i], new[j] = new[j], new[i]
+        hidden = {new[0] if k == e[0] else k for k in self.hidden}
+        self.apply([new if x is e else x for x in self.entries], hidden)
+        return True
 
     def is_default(self):
-        return self.order == self.default and not self.hidden
+        return self.entries == self.default and not self.hidden
 
     # ------------------------------------------------------------------ saved between sessions
     def load(self, settings):
@@ -144,27 +404,32 @@ class ToolbarLayout:
             data = {}
         if not isinstance(data, dict):
             data = {}
-        self.apply([str(k) for k in data.get("order") or self.default], {str(k) for k in data.get("hidden") or ()})
+        items = data.get("items")
+        if not isinstance(items, list):
+            items = [list(e) if isinstance(e, list) else e for e in self.default]
+        hidden = data.get("hidden") if isinstance(data.get("hidden"), list) else []
+        self.apply(items, {str(k) for k in hidden})
 
     def save(self, settings):
         if self.is_default():
             settings.remove(SETTINGS_KEY + self.name)
         else:
-            settings.setValue(SETTINGS_KEY + self.name, json.dumps({"order": self.order,
+            settings.setValue(SETTINGS_KEY + self.name, json.dumps({"items": self.entries,
                                                                     "hidden": sorted(self.hidden)}))
 
     def reset(self, settings=None):
-        self.apply(list(self.default), set())
+        self.apply([list(e) if isinstance(e, list) else e for e in self.default], set())
         if settings is not None:
             self.save(settings)
 
 
 def load_all(win):
-    """Lay out the window's toolbars as they were saved (not in the tests: FREESHAPE_DEFAULT_TOOLBARS)."""
+    """Read the window's toolbars as built and lay them out as they were saved (not in the tests:
+    FREESHAPE_DEFAULT_TOOLBARS)."""
     win.toolbar_layouts = {}
     for page, (name, _n) in enumerate(TOOLBARS):
         strip = win.tool_stack.widget(page)
-        tl = ToolbarLayout(getattr(strip, "inner", strip), name)
+        tl = ToolbarLayout(getattr(strip, "inner", strip), name, win)
         win.toolbar_layouts[name] = tl
         if not os.environ.get("FREESHAPE_DEFAULT_TOOLBARS"):
             tl.load(win.settings)
@@ -176,8 +441,8 @@ def toolbar_menu(win, page):
     name = TOOLBARS[page][0]
     tl = win.toolbar_layouts[name]
     m = QMenu(win)
-    m.addAction("Customize toolbar…", lambda: customize(win, name))
-    a = m.addAction("Reset toolbar to default", lambda: (tl.reset(win.settings), _refresh_dialog(win)))
+    m.addAction(icon("tb_customize"), "Customize toolbar…", lambda: customize(win, name))
+    a = m.addAction(icon("tb_reset"), "Reset toolbar to default", lambda: (tl.reset(win.settings), refresh_dialog(win)))
     a.setEnabled(not tl.is_default())
     return m
 
@@ -198,51 +463,145 @@ def customize(win, name=None):
     return d
 
 
-def _refresh_dialog(win):
+def refresh_dialog(win):
+    """The window's list again (after a reset from the right-click menu, or new icons)."""
     d = getattr(win, "_toolbar_dialog", None)
     if d is not None and d.isVisible():
         d.fill()
 
 
+# ---------------------------------------------------------------------- with the mouse, on the toolbar
 class _DragAlong(QObject):
-    """While the Customize toolbar window is open, a toolbar's tools are moved by dragging them along it (they
-    don't run when clicked then): what is dragged follows the mouse, landing between the tools it passes."""
+    """While the Customize toolbar window is open, the toolbar's tools are moved with the mouse (a click doesn't run
+    one then, it picks it in the window's list). Drag one along the toolbar and it follows, landing between the ones
+    it passes; let go of it over the middle of another tool and they share a ▾; let go of it over the window and it
+    comes off the toolbar. The toolbar also takes rows dragged onto it from the window's list."""
 
     def __init__(self, dialog):
         super().__init__(dialog)
         self.dialog = dialog
         self.key = None
         self.start = None
+        self.target = None                              # the entry a let-go would join, under one ▾
 
     def eventFilter(self, obj, e):
-        t = e.type()
-        key = obj.property("toolbar_key") if hasattr(obj, "property") else None
-        tl = self.dialog.layout_
-        if key is None or tl is None or tl.widgets.get(key) is not obj:
+        d = self.dialog
+        tl = d.layout_
+        if tl is None:
             return False
-        if t == QEvent.MouseButtonPress and e.button() == Qt.LeftButton:
+        if obj is tl.inner:
+            return self._list_drop(e)
+        t = e.type()
+        key = obj.property("toolbar_key")
+        if key is None or tl.in_use.get(key) is not obj:
+            return False
+        if t in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and e.button() == Qt.LeftButton:
+            # (a press soon after a click comes as a double-click: it starts a drag all the same)
             self.key, self.start = key, e.globalPosition().toPoint()
             obj.setCursor(Qt.ClosedHandCursor)
-            self.dialog.select(key)
+            d.select(key)
             return True
         if t == QEvent.MouseMove and self.key is not None:
-            if (e.globalPosition().toPoint() - self.start).manhattanLength() >= QApplication.startDragDistance():
-                x = tl.inner.mapFromGlobal(e.globalPosition().toPoint()).x()
-                self.dialog.drag_to(self.key, x)
+            gp = e.globalPosition().toPoint()
+            if (gp - self.start).manhattanLength() >= QApplication.startDragDistance():
+                self.moved(gp)
             return True
         if t == QEvent.MouseButtonRelease and self.key is not None:
+            self.let_go(e.globalPosition().toPoint())
             obj.setCursor(Qt.OpenHandCursor)
-            self.key = None
             return True
-        if t in (QEvent.MouseButtonDblClick, QEvent.ContextMenu):
-            return True
-        return False
+        return t in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.ContextMenu)
+
+    def moved(self, gp):
+        """The tool being dragged is at gp (on the screen): over the window, over another tool's middle, or along
+        the toolbar."""
+        d, tl = self.dialog, self.dialog.layout_
+        over = d.frameGeometry().contains(gp)
+        d.drop_hint(over)
+        if over:
+            self._mark(None)
+            return
+        p = tl.inner.mapFromGlobal(gp)
+        if not -30 <= p.y() <= tl.inner.height() + 30:
+            self._mark(None)
+            return
+        under = next((k for k, w in tl.in_use.items() if k != self.key and w is not None and w.isVisible() and
+                      w.geometry().left() <= p.x() <= w.geometry().right()), None)
+        if under is not None and tl.can_join(self.key, under):
+            g = tl.in_use[under].geometry()
+            if abs(p.x() - g.center().x()) <= g.width() * 0.25:
+                self._mark(under)
+                return
+        self._mark(None)
+        d.drag_to(self.key, p.x())
+
+    def let_go(self, gp):
+        d = self.dialog
+        key, target = self.key, self.target
+        self.key = None
+        self._mark(None)
+        d.drop_hint(False)
+        if d.frameGeometry().contains(gp):
+            d.take_off(key)
+        elif target is not None:
+            d.join(key, target)
+
+    def _mark(self, key):
+        """Outline the button a let-go would share a ▾ with (or none)."""
+        if key == self.target:
+            return
+        tl = self.dialog.layout_
+        old = tl.in_use.get(self.target) if self.target is not None else None
+        if old is not None:
+            old.setStyleSheet("")
+        self.target = key
+        if key is not None:
+            tl.in_use[key].setStyleSheet("QToolButton { border: 2px solid %s; border-radius: 4px; }" % theme.ACCENT)
+
+    def _list_drop(self, e):
+        """A row of the window's list dragged onto the toolbar: put where it's dropped (and on, if it was off)."""
+        d = self.dialog
+        t = e.type()
+        if t not in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop) or e.source() is not d.tree:
+            return False
+        e.setDropAction(Qt.CopyAction)                  # (so the list doesn't take the row out itself)
+        e.accept()
+        if t == QEvent.Drop:
+            it = d.tree.currentItem()
+            if it is not None:
+                kind, val = it.data(0, ROLE)
+                x = int(e.position().x())
+                QTimer.singleShot(0, lambda: d.drop_from_list(kind, val, x))
+        return True
+
+
+# ---------------------------------------------------------------------- the window
+class _Tree(QTreeWidget):
+    """The window's list: tells the window when a row has been dropped in it."""
+    dropped = Signal()
+
+    def dropEvent(self, e):
+        super().dropEvent(e)
+        self.dropped.emit()
+
+
+def _button(text, icon_name, tip, slot, shortcut=None):
+    b = QToolButton()
+    b.setText(text)
+    b.setProperty("icon_name", icon_name)              # (View ▸ Icons ▸ Reload icons refreshes it, as the toolbars)
+    b.setIcon(icon(icon_name))
+    b.setIconSize(QSize(18, 18))
+    b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+    b.setToolTip(tip + (f" ({shortcut})" if shortcut else ""))
+    if shortcut:
+        b.setShortcut(shortcut)
+    b.clicked.connect(slot)
+    return b
 
 
 class CustomizeToolbarDialog(QDialog):
-    """Customize toolbar: the toolbar's items as a list from its left end to its right end. Drag them (in the list
-    or along the toolbar itself) to move them, untick tools to take them off. Changes show on the toolbar at once
-    and are saved."""
+    """Customize toolbar: the toolbar's entries as a list from its left end to its right end, a ▾'s tools under it.
+    Changes show on the toolbar at once and are saved."""
 
     def __init__(self, win, name):
         super().__init__(win)
@@ -251,7 +610,7 @@ class CustomizeToolbarDialog(QDialog):
         self._filling = False
         self.setWindowTitle("Customize toolbar")
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.resize(430, 560)
+        self.resize(470, 660)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         top.addWidget(QLabel("Toolbar:"))
@@ -261,34 +620,55 @@ class CustomizeToolbarDialog(QDialog):
         self.which.currentIndexChanged.connect(lambda _i: self.set_toolbar(self.which.currentData()))
         top.addWidget(self.which, 1)
         lay.addLayout(top)
-        hint = QLabel("Drag tools along the toolbar, or up and down this list (its top is the toolbar's left end), "
-                      "to move them. Untick a tool to take it off the toolbar. While this window is open, clicking "
-                      "a tool on the toolbar picks it here instead of starting it.")
+        hint = QLabel("Drag tools along the toolbar to move them, onto the middle of another to share its ▾, or onto "
+                      "this window to take them off. In the list (its top is the toolbar's left end), drag rows to "
+                      "move them, a tool onto another to share a ▾ or out of one to give it its own button, and "
+                      "untick what you don't want on the toolbar. While this window is open, clicking a tool picks "
+                      "it here instead of starting it.")
         hint.setWordWrap(True)
         lay.addWidget(hint)
-        self.list = QListWidget()
-        self.list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.list.setDefaultDropAction(Qt.MoveAction)
-        self.list.setIconSize(QSize(22, 22))
-        self.list.model().rowsMoved.connect(lambda *_a: self._from_list())
-        self.list.itemChanged.connect(lambda _it: self._from_list())
-        self.list.setAccessibleName("Toolbar items, left to right")
-        lay.addWidget(self.list, 1)
+        self.tree = _Tree()
+        self.tree.setHeaderHidden(True)
+        self.tree.setIconSize(QSize(22, 22))
+        self.tree.setDragDropMode(QAbstractItemView.InternalMove)
+        self.tree.setDefaultDropAction(Qt.MoveAction)
+        self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tree.setAccessibleName("Toolbar entries, left to right; a ▾'s tools under it")
+        self.tree.dropped.connect(self._from_tree)
+        self.tree.itemChanged.connect(lambda _it, _c: self._from_tree())
+        self.tree.currentItemChanged.connect(lambda *_a: self._buttons_state())
+        lay.addWidget(self.tree, 1)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet("color:#b26a00;")
+        self.note.hide()
+        lay.addWidget(self.note)
+        self.drop = QLabel("Drop a tool here to take it off the toolbar")
+        self.drop.setAlignment(Qt.AlignCenter)
+        self.drop.setObjectName("toolbarDropZone")
+        self.drop_hint(False)
+        lay.addWidget(self.drop)
         row = QHBoxLayout()
-        self.b_up, self.b_down = QPushButton("Move up (left)"), QPushButton("Move down (right)")
-        self.b_up.setShortcut("Alt+Up")
-        self.b_down.setShortcut("Alt+Down")
-        self.b_up.clicked.connect(lambda: self._step(-1))
-        self.b_down.clicked.connect(lambda: self._step(1))
-        row.addWidget(self.b_up)
-        row.addWidget(self.b_down)
+        self.b_up = _button("Up", "tb_move_up", "Up the list: left on the toolbar, or earlier in its ▾ (the first "
+                            "is the one it shows)", lambda: self._step(-1), "Alt+Up")
+        self.b_down = _button("Down", "tb_move_down", "Down the list: right on the toolbar, or later in its ▾",
+                              lambda: self._step(1), "Alt+Down")
+        self.b_in = _button("Into ▾ above", "tb_group", "Put it in the ▾ of the tool above it", self._into_above,
+                            "Alt+Right")
+        self.b_out = _button("Out of ▾", "tb_ungroup", "Give a tool in a ▾ a button of its own", self._out_of_group,
+                             "Alt+Left")
+        for b in (self.b_up, self.b_down, self.b_in, self.b_out):
+            row.addWidget(b)
         lay.addLayout(row)
-        bb = QDialogButtonBox(QDialogButtonBox.Close | QDialogButtonBox.Reset)
-        self.b_reset = bb.button(QDialogButtonBox.Reset)
-        self.b_reset.setText("Reset to default")
-        self.b_reset.clicked.connect(self.reset)
-        bb.rejected.connect(self.close)
-        lay.addWidget(bb)
+        row = QHBoxLayout()
+        self.b_reset = _button("Reset to default", "tb_reset", "Put this toolbar back as it came", self.reset)
+        row.addWidget(self.b_reset)
+        row.addStretch(1)
+        close = QPushButton("Close")
+        close.setAutoDefault(False)
+        close.clicked.connect(self.close)
+        row.addWidget(close)
+        lay.addLayout(row)
         self.drag = _DragAlong(self)
         self.set_toolbar(name)
 
@@ -296,19 +676,19 @@ class CustomizeToolbarDialog(QDialog):
     def set_toolbar(self, name):
         self._watch(False)
         self.layout_ = self.win.toolbar_layouts[name]
-        page = [k for k, _n in TOOLBARS].index(name)
         if self.which.currentData() != name:
             self.which.blockSignals(True)
-            self.which.setCurrentIndex(page)
+            self.which.setCurrentIndex([k for k, _n in TOOLBARS].index(name))
             self.which.blockSignals(False)
         self._watch(True)
         self.fill()
 
     def _watch(self, on):
+        """Let the toolbar's buttons be dragged, and the toolbar take rows from the list (or stop)."""
         tl = self.layout_
         if tl is None:
             return
-        for w in tl.widgets.values():
+        for w in list(tl._made.values()) + list(tl.fixed_widgets.values()):
             if w is None or isinstance(w, QFrame) and w.objectName() == "sep":
                 continue
             if on:
@@ -317,84 +697,259 @@ class CustomizeToolbarDialog(QDialog):
             else:
                 w.removeEventFilter(self.drag)
                 w.unsetCursor()
+        tl.inner.setAcceptDrops(on)
+        if on:
+            tl.inner.installEventFilter(self.drag)
+        else:
+            tl.inner.removeEventFilter(self.drag)
 
     # ------------------------------------------------------------------ the list
     def fill(self):
         tl = self.layout_
         self._filling = True
-        cur = self.current_key()
-        self.list.clear()
-        for k in tl.order:
-            it = QListWidgetItem(tl.label(k))
+        cur = self.current()
+        self.tree.clear()
+        for e in tl.entries:
+            k = _key(e)
+            it = QTreeWidgetItem([tl.label(k)])
             ic = tl.icon(k)
             if ic is not None:
-                it.setIcon(ic)
-            it.setData(Qt.UserRole, k)
+                it.setIcon(0, ic)
             flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled
             why = tl.fixed(k)
             if why:
-                it.setToolTip(f"Can't be taken off: {why}")
+                it.setToolTip(0, f"Can't be taken off: {why}")
             else:
                 flags |= Qt.ItemIsUserCheckable
-                it.setCheckState(Qt.Unchecked if k in tl.hidden else Qt.Checked)
+            if isinstance(e, list):
+                if all(tl.tools[n]["groupable"] for n in e):
+                    flags |= Qt.ItemIsDropEnabled               # (drop a tool on it: they share a ▾)
+                else:
+                    it.setToolTip(0, "Stays on a button of its own")
+                if len(e) > 1:
+                    it.setData(0, ROLE, ("group", k))
+                    it.setToolTip(0, "A ▾ button: " + ", ".join(tl.tool_label(n) for n in e))
+                    for n in e:
+                        c = QTreeWidgetItem([tl.tool_label(n)])
+                        c.setIcon(0, tl.tool_icon(n))
+                        c.setData(0, ROLE, ("tool", n))
+                        c.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled)
+                        it.addChild(c)
+                else:
+                    it.setData(0, ROLE, ("tool", e[0]))
+            else:
+                it.setData(0, ROLE, ("item", k))
             it.setFlags(flags)
-            self.list.addItem(it)
+            if not why:
+                it.setCheckState(0, Qt.Unchecked if k in tl.hidden else Qt.Checked)
+            self.tree.addTopLevelItem(it)
+            it.setExpanded(True)
         self._filling = False
         self.b_reset.setEnabled(not tl.is_default())
         if cur is not None:
             self.select(cur)
+        self._buttons_state()
 
     def keys(self):
-        return [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())]
+        """The entries' keys, as the list has them."""
+        return [self._row_key(self.tree.topLevelItem(i)) for i in range(self.tree.topLevelItemCount())]
 
-    def current_key(self):
-        it = self.list.currentItem()
-        return it.data(Qt.UserRole) if it is not None else None
+    def current(self):
+        """The row picked: an entry's key, or ("tool", name) for a tool in a ▾."""
+        it = self.tree.currentItem()
+        if it is None:
+            return None
+        if it.parent() is not None:
+            return ("tool", it.data(0, ROLE)[1])
+        return self._row_key(it)
+
+    @staticmethod
+    def _row_key(it):
+        return it.data(0, ROLE)[1]
 
     def select(self, key):
-        for i in range(self.list.count()):
-            if self.list.item(i).data(Qt.UserRole) == key:
-                self.list.setCurrentRow(i)
+        """Pick an entry's row, or a tool's row in its ▾ (key ("tool", name))."""
+        tool = key[1] if isinstance(key, tuple) else None
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            if tool is None and self._row_key(top) == key:
+                self.tree.setCurrentItem(top)
                 return
+            if tool is not None:
+                if top.childCount() == 0 and top.data(0, ROLE) == ("tool", tool):
+                    self.tree.setCurrentItem(top)
+                    return
+                for j in range(top.childCount()):
+                    if top.child(j).data(0, ROLE) == ("tool", tool):
+                        self.tree.setCurrentItem(top.child(j))
+                        return
 
-    def _from_list(self):
+    def _from_tree(self):
+        """Read the list back after a drop or a tick: rows in order; a ▾ is a row with tools under it; what was
+        dropped inside something it can't go in comes out after it."""
         if self._filling:
             return
-        hidden = {self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
-                  if self.list.item(i).flags() & Qt.ItemIsUserCheckable and
-                  self.list.item(i).checkState() == Qt.Unchecked}
-        self.layout_.apply(self.keys(), hidden)
-        self._saved()
+        tl = self.layout_
+        entries, hidden = [], set()
 
-    def _step(self, d):
-        row = self.list.currentRow()
-        if row < 0 or not 0 <= row + d < self.list.count():
-            return
-        key = self.current_key()
-        self.layout_.move(key, row + d)
+        def under(item, tools, others):
+            for j in range(item.childCount()):
+                c = item.child(j)
+                kind, val = c.data(0, ROLE)
+                if kind == "tool":
+                    tools.append(val)
+                elif kind == "item":
+                    others.append(val)
+                under(c, tools, others)
+
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            kind, val = top.data(0, ROLE)
+            off = bool(top.flags() & Qt.ItemIsUserCheckable) and top.checkState(0) == Qt.Unchecked
+            tools, others = ([val] if kind == "tool" else []), []
+            under(top, tools, others)
+            if kind == "item":
+                entries.append(val)
+                if off:
+                    hidden.add(val)
+                entries += [[n] for n in tools]
+            elif tools:
+                entries.append(tools)
+                if off:
+                    hidden.add(tools[0])
+            entries += others
+        asked = [list(e) for e in entries if isinstance(e, list)]
+        tl.apply(entries, hidden)
+        kept = [e for e in tl.entries if isinstance(e, list)]
+        self.say("Sketch tools and commands can't share a ▾, and a few buttons stay on their own: those went onto "
+                 "buttons of their own." if any(e not in kept for e in asked) else "")
         self._saved()
+        sel = self.current()
+        QTimer.singleShot(0, lambda: self._refill(sel))      # (not while the list is still handling the drop)
+
+    def _refill(self, sel=None):
+        if self.layout_ is None:
+            return
         self.fill()
-        self.select(key)
+        if sel is not None:
+            self.select(sel)
+        self._watch(True)
+
+    def say(self, text):
+        self.note.setText(text)
+        self.note.setVisible(bool(text))
+
+    def _buttons_state(self):
+        tl = self.layout_
+        it = self.tree.currentItem()
+        child = it is not None and it.parent() is not None
+        self.b_out.setEnabled(child)
+        ok_in = False
+        if it is not None and not child:
+            i = self.tree.indexOfTopLevelItem(it)
+            ok_in = i > 0 and tl.can_join(self._row_key(it), self._row_key(self.tree.topLevelItem(i - 1)))
+        self.b_in.setEnabled(ok_in)
+        self.b_up.setEnabled(it is not None)
+        self.b_down.setEnabled(it is not None)
+
+    # ------------------------------------------------------------------ the buttons, and what the mouse does
+    def _step(self, d):
+        cur = self.current()
+        if cur is None:
+            return
+        tl = self.layout_
+        if isinstance(cur, tuple):                       # a tool in a ▾: earlier or later in it
+            if tl.move_in_group(cur[1], d):
+                self._done(cur)
+            return
+        i = tl.keys().index(cur)
+        if 0 <= i + d < len(tl.entries):
+            tl.move(cur, i + d)
+            self._done(cur)
+
+    def _into_above(self):
+        cur = self.current()
+        if not isinstance(cur, str):
+            return
+        keys = self.layout_.keys()
+        i = keys.index(cur)
+        if i > 0:
+            self.join(cur, keys[i - 1])
+
+    def _out_of_group(self):
+        cur = self.current()
+        if isinstance(cur, tuple) and self.layout_.split(cur[1]):
+            self._done(cur[1])
+
+    def join(self, key, target):
+        """Put entry `key`'s tools in the ▾ of entry `target`."""
+        if self.layout_.join(key, target):
+            self.say("")
+            self._done(target)
+            return True
+        self.say("Those can't share a ▾: sketch tools and commands don't mix, and a few buttons stay on their own.")
+        return False
+
+    def take_off(self, key):
+        """Take an entry off the toolbar (it stays in the list, unticked)."""
+        tl = self.layout_
+        if tl.fixed(key) or key not in tl.keys():
+            self.say(f"{tl.label(key)} can't be taken off the toolbar.")
+            return False
+        tl.apply(hidden=tl.hidden | {key})
+        self._done(key)
+        return True
+
+    def drop_from_list(self, kind, val, x):
+        """A row of the list dropped on the toolbar at x: its entry goes there (and on, if it was off); a tool in a
+        ▾ gets a button of its own there."""
+        tl = self.layout_
+        before = self._entry_at(x, {val})               # (where it goes, as the toolbar is now)
+        if kind == "tool" and tl.entry(val) is None and not tl.split(val):
+            return
+        if val not in tl.keys():
+            return
+        tl.apply(hidden=tl.hidden - {val})
+        self._put_before(val, before)
+        self._done(val)
 
     def drag_to(self, key, x):
-        """A tool dragged along the toolbar to `x` (in the toolbar's coordinates): it goes between the shown items
-        the mouse is between. (The space counts as being in the middle of the gap it makes.)"""
+        """An entry dragged along the toolbar to `x` (in the toolbar's coordinates): it goes between the shown
+        entries the mouse is between."""
+        if self._put_before(key, self._entry_at(x, {key})):
+            self._done(key)
+
+    def _entry_at(self, x, leave_out=()):
+        """The entry something let go of at x goes before (None: the end), by the middles of the entries shown. The
+        space counts as being in the middle of the gap it makes."""
         tl = self.layout_
-        rest = [k for k in tl.order if k != key]
-        shown = {k: tl.widgets[k].geometry() for k in rest if tl.widgets[k] is not None and
-                 tl.widgets[k].isVisible()}
+        rest = [k for k in tl.keys() if k not in leave_out]
+        shown = {k: tl.in_use[k].geometry() for k in rest if tl.in_use.get(k) is not None and
+                 tl.in_use[k].isVisible()}
         at = {k: g.center().x() for k, g in shown.items()}
         if SPACE in rest:
             i = rest.index(SPACE)
             left = [shown[k].right() for k in rest[:i] if k in shown]
             right = [shown[k].left() for k in rest[i + 1:] if k in shown]
             at[SPACE] = ((left[-1] if left else 0) + (right[0] if right else tl.inner.width())) / 2
-        index = next((rest.index(k) for k in rest if k in at and x < at[k]), len(rest))
-        if rest[:index] + [key] + rest[index:] != tl.order:
-            tl.move(key, index)
-            self._saved()
-            self.fill()
-            self.select(key)
+        return next((k for k in rest if k in at and x < at[k]), None)
+
+    def _put_before(self, key, before):
+        """Move an entry to just before another (None: to the end). False if it is there already."""
+        tl = self.layout_
+        rest = [k for k in tl.keys() if k != key]
+        index = rest.index(before) if before in rest else len(rest)
+        if rest[:index] + [key] + rest[index:] == tl.keys():
+            return False
+        tl.move(key, index)
+        return True
+
+    def _done(self, sel=None):
+        self._saved()
+        self.fill()
+        if sel is not None:
+            self.select(sel)
+        self._watch(True)                               # (buttons made since can be dragged too)
 
     def _saved(self):
         self.layout_.save(self.win.settings)
@@ -402,9 +957,17 @@ class CustomizeToolbarDialog(QDialog):
 
     def reset(self):
         self.layout_.reset(self.win.settings)
-        self.fill()
+        self.say("")
+        self._done()
+
+    def drop_hint(self, on):
+        """Light up the drop zone while a tool dragged off the toolbar is over the window."""
+        self.drop.setStyleSheet("QLabel#toolbarDropZone { border: 2px dashed %s; border-radius: 6px; padding: 10px;"
+                                " color: %s; background: %s; }" % ((theme.ACCENT, theme.ACCENT, theme.ACCENT_LIGHT) if on
+                                                                   else (theme.BORDER, theme.TEXT_MUTED, "transparent")))
 
     def closeEvent(self, e):
+        self.drag._mark(None)
         self._watch(False)
         if getattr(self.win, "_toolbar_dialog", None) is self:
             self.win._toolbar_dialog = None          # (it is deleted once closed)

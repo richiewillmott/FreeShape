@@ -1286,6 +1286,73 @@ def draw(name: str, p: QPainter):
         p.setBrush(RED)
         p.drawEllipse(QPointF(16, 16), 11, 11)
         _text(p, "!", QColor("white"), 16)
+    # ----- Customize toolbar (#45): its menu entries and window
+    elif name == "tb_customize":
+        # a toolbar strip with three tools, the middle one (blue) being moved along it
+        p.setPen(_pen(INK, 1.5))
+        p.setBrush(_paper())
+        p.drawRoundedRect(QRectF(3, 7, 26, 12), 3, 3)
+        p.setPen(_pen(INK, 1.3))
+        p.setBrush(_tones()[0])
+        for x in (6.5, 22):
+            p.drawRect(QRectF(x, 10, 6, 6))
+        p.setPen(_pen(BLUE, 1.4))
+        p.setBrush(_tones("blue")[0])
+        p.drawRect(QRectF(13.5, 10, 6, 6))
+        _arrow(p, 16.5, 24.5, 26.5, 24.5, BLUE, 1.6)
+        _arrow(p, 16.5, 24.5, 6.5, 24.5, BLUE, 1.6)
+    elif name == "tb_reset":
+        # a turning arrow: back as it came
+        p.setPen(_pen(INK, 2.1))
+        p.setBrush(Qt.NoBrush)
+        p.drawArc(QRectF(6, 6, 20, 20), 120 * 16, 270 * 16)
+        a = math.radians(120)
+        tip = QPointF(16 + 10 * math.cos(a), 16 - 10 * math.sin(a))
+        p.setPen(Qt.NoPen)
+        p.setBrush(INK)
+        p.drawPolygon(QPolygonF([tip + QPointF(-5.2, -1.2), tip + QPointF(1.6, -4.4), tip + QPointF(1.4, 3.6)]))
+    elif name in ("tb_move_up", "tb_move_down"):
+        # a tool and the way it goes in the list (up: to the left on the toolbar)
+        if name == "tb_move_down":
+            p.translate(0, 32)
+            p.scale(1, -1)
+        p.setPen(_pen(BLUE, 1.4))
+        p.setBrush(_tones("blue")[0])
+        p.drawRect(QRectF(11, 17, 10, 10))
+        _arrow(p, 16, 14, 16, 3.5, BLUE, 2.0)
+    elif name in ("tb_group", "tb_ungroup"):
+        # a ▾ button and a tool (blue) going into it, or coming out of it
+        p.setPen(_pen(INK, 1.5))
+        p.setBrush(_paper())
+        p.drawRoundedRect(QRectF(13, 6, 16, 20), 3, 3)
+        p.setPen(Qt.NoPen)
+        p.setBrush(INK)
+        p.drawPolygon(QPolygonF([QPointF(22.5, 21), QPointF(26.5, 21), QPointF(24.5, 23.5)]))
+        p.setPen(_pen(BLUE, 1.3))
+        p.setBrush(_tones("blue")[0])
+        if name == "tb_group":
+            p.drawRect(QRectF(2.5, 12.5, 7, 7))
+            _arrow(p, 10.5, 16, 19.5, 16, BLUE, 1.6)
+        else:
+            p.drawRect(QRectF(16.5, 9.5, 7, 7))
+            _arrow(p, 15, 13, 5.5, 13, BLUE, 1.6)
+            p.setPen(_pen(INK, 1.0))
+            p.drawLine(QPointF(17, 19.5), QPointF(23, 19.5))
+    elif name == "tb_divider":
+        # the line between groups of tools
+        p.setPen(_pen(INK, 1.3))
+        p.setBrush(_tones()[0])
+        p.drawRect(QRectF(4, 12, 7, 7))
+        p.drawRect(QRectF(21, 12, 7, 7))
+        p.setPen(_pen(BLUE, 2.2))
+        p.drawLine(QPointF(16, 5), QPointF(16, 27))
+    elif name == "tb_space":
+        # the space that pushes the tools after it to the right end
+        p.setPen(_pen(INK, 1.6))
+        p.drawLine(QPointF(4, 9), QPointF(4, 23))
+        p.drawLine(QPointF(28, 9), QPointF(28, 23))
+        _arrow(p, 16, 16, 25.5, 16, BLUE, 1.7)
+        _arrow(p, 16, 16, 6.5, 16, BLUE, 1.7)
     else:
         _text(p, name[:2].upper())
 
@@ -1406,6 +1473,8 @@ BUILTIN_NAMES = (
     "simulation", "sketch", "slot", "sm_base", "sm_convert", "sm_flange", "sm_hem", "sm_jog", "sm_tab", "spline",
     "spline_cp",
     "split", "sweep", "thicken", "thread", "trim", "undo", "use", "use_intersect", "variable", "variables_table",
+    # Customize toolbar's menu entries and window (#45)
+    "tb_customize", "tb_divider", "tb_group", "tb_move_down", "tb_move_up", "tb_reset", "tb_space", "tb_ungroup",
 )
 
 

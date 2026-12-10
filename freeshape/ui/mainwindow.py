@@ -163,6 +163,7 @@ class MainWindow(QMainWindow):
         self.sketch_waiting_for_plane = False
         self._sketch_buttons = {}
         self._menu_actions = []               # (menu action, icon name) for the ▾ menus
+        self._tool_specs = {}                 # toolbar button -> the tools it runs (Customize toolbar rebuilds ▾s, #45)
         self.section_panel = None
         self.history_panel = None
         from PySide6.QtCore import QSettings
@@ -746,6 +747,7 @@ class MainWindow(QMainWindow):
         b.setAutoRaise(True)
         b.clicked.connect(slot)
         layout.addWidget(b)
+        self._tool_specs[b] = [{"name": name, "tip": tip, "run": slot, "checkable": checkable}]
         return b
 
     def _tb_group(self, layout, items):
@@ -766,6 +768,7 @@ class MainWindow(QMainWindow):
         m.setToolTipsVisible(True)
         b.setMenu(m)
         b.setProperty("group", [n for n, _t, _s in items])
+        self._tool_specs[b] = [{"name": n, "tip": t, "run": sl} for n, t, sl in items]
         return b
 
     @staticmethod
@@ -1126,6 +1129,7 @@ class MainWindow(QMainWindow):
         m.setToolTipsVisible(True)
         b.setMenu(m)
         b.setProperty("tips", {n: t for n, t in items})
+        self._tool_specs[b] = [{"name": icon_of.get(n, n), "tip": t, "sk": n} for n, t in items]
         return b
 
     def _arrow_icon(self):
@@ -2350,9 +2354,10 @@ class MainWindow(QMainWindow):
         return icon({"assembly": "assembly", "drawing": "drawing"}.get(getattr(doc, "kind", ""), "part"), 16)
 
     def reload_icons(self):
-        from . import icons as ICONS
+        from . import icons as ICONS, toolbar_layout
         ICONS.icon.cache_clear()
         self.set_theme(theme.MODE, save=False)
+        toolbar_layout.refresh_dialog(self)                    # (the Customize toolbar window's list too)
         self.status.showMessage("Icons reloaded", 4000)
 
     # ================================================================== theme

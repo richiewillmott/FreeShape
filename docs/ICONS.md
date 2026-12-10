@@ -20,4 +20,7 @@ Delete the file to get the built-in icon back.
 
 **Drawings:** `auto_balloon`, `balloon`, `base_view`, `detail_view`, `drawing`, `dxf`, `note`, `pdf`, `proj_view`, `section_view`, `sheet`
 
+**Customize toolbar** (its menu entries and window): `tb_customize`, `tb_divider`, `tb_group`, `tb_move_down`,
+`tb_move_up`, `tb_reset`, `tb_space`, `tb_ungroup`
+
 **Everything else:** `configs`, `delete`, `error`, `export`, `fit`, `folder`, `history`, `iso`, `iso_view`, `new_folder`, `origin`, `part`, `plugin`, `redo`, `search`, `section`, `undo`

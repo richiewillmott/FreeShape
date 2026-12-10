@@ -1,9 +1,10 @@
-"""#45: put the toolbar's tools in the order you want (to lay them out as Onshape does, say, or bring the Sketch
-toolbar's Extrude in from its far right end), on the Part Studio, Sketch, Assembly and Drawing toolbars.
+"""#45: lay each toolbar out the way you want (as Onshape's default, say, or with the Sketch toolbar's Extrude in from
+its far right end), on the Part Studio, Sketch, Assembly and Drawing toolbars.
 
-As in Onshape: right-click a toolbar, Customize toolbar…; while that is open, drag tools along the toolbar (or in its
-list) to move them, untick them to take them off; Reset to default puts the toolbar back. Each toolbar's order is
-saved in the settings."""
+As in Onshape: right-click a toolbar, Customize toolbar…; while its window is open, drag tools along the toolbar, onto
+another to share its ▾, or onto the window to take them off; in the window's list, drag rows to move them, tools
+into and out of ▾ buttons, untick what you don't want. Reset to default puts the toolbar back. Each toolbar's layout
+is saved in the settings. The icons the window shows are FreeShape's own, saved with the rest and replaceable."""
 import os
 import sys
 
@@ -32,7 +33,7 @@ def win(tmp_path):
 
 
 def _laid_out(tl):
-    """The toolbar's keys in the order its layout has them now (the space too)."""
+    """The toolbar's entry keys in the order its layout has them now (the space too)."""
     out = []
     for i in range(tl.lay.count()):
         w = tl.lay.itemAt(i).widget()
@@ -41,84 +42,195 @@ def _laid_out(tl):
 
 
 def _shown(tl):
-    return [k for k in _laid_out(tl) if k == TL.SPACE or not tl.widgets[k].isHidden()]
+    return [k for k in _laid_out(tl) if k == TL.SPACE or not tl.in_use[k].isHidden()]
 
 
-def test_every_toolbar_has_its_tools_dividers_and_space_as_they_come(win):
+def _saved(w, name):
+    raw = w.settings.value("toolbar/" + name)
+    return json.loads(raw) if raw else None
+
+
+# ------------------------------------------------------------------------------------------------- the entries
+
+def test_every_toolbar_has_its_buttons_dividers_and_space_as_they_come(win):
     app, w = win
     assert list(w.toolbar_layouts) == ["studio", "sketch", "assembly", "drawing"]
     for name, tl in w.toolbar_layouts.items():
-        assert len(set(tl.default)) == len(tl.default)
-        assert tl.order == tl.default == _laid_out(tl) and tl.is_default()
-        assert tl.default.count(TL.SPACE) == 1 and any(k.startswith("divider") for k in tl.default)
-        assert tl.default[:2] == ["undo", "redo"]
+        assert tl.entries == tl.default and tl.is_default() and tl.keys() == _laid_out(tl)
+        assert len(set(tl.keys())) == len(tl.keys())
+        assert tl.keys().count(TL.SPACE) == 1 and any(k.startswith("divider") for k in tl.keys())
+        assert tl.keys()[:2] == ["undo", "redo"]
     studio, sketch = w.toolbar_layouts["studio"], w.toolbar_layouts["sketch"]
-    assert studio.default[3:6] == ["sketch", "divider2", "extrude"]
-    assert {"linear_pattern", "thicken", "configurations"} <= set(studio.default)    # ▾ buttons by their first tool
-    assert "circular_pattern" not in studio.default
-    assert sketch.default[3] == "select" and sketch.default[-2:] == ["extrude", "finish_sketch"]
-    assert "(and 2 more under ▾)" in sketch.label("extrude") and sketch.label("extrude").startswith("Extrude")
+    assert studio.keys()[3:6] == ["sketch", "divider2", "extrude"]
+    assert studio.entry("linear_pattern") == ["linear_pattern", "circular_pattern", "curve_pattern", "point_pattern"]
+    assert sketch.entry("line") == ["line", "line_mid"] and sketch.keys()[3] == "select"
+    assert sketch.keys()[-2:] == ["extrude", "finish_sketch"]
+    assert sketch.entry("extrude") == ["extrude", "revolve", "sweep"]
+    assert sketch.label("extrude").startswith("Extrude") and sketch.label("extrude").endswith("▾ and 2 more")
 
+
+def test_buttons_other_code_reaches_stay_on_their_own(win):
+    app, w = win
+    studio, sketch = w.toolbar_layouts["studio"], w.toolbar_layouts["sketch"]
+    for tl, name in ((sketch, "select"), (sketch, "construction"), (studio, "undo"), (studio, "flat"),
+                     (studio, "simulation"), (studio, "plugin"), (studio, "section")):
+        assert not tl.tools[name]["groupable"], name
+    assert sketch.tools["dimension"]["groupable"] and sketch.tools["coincident"]["groupable"]
+    assert studio.tools["mirror"]["groupable"] and studio.tools["enclose"]["groupable"]
+    assert not sketch.can_join("construction", "line") and not sketch.can_join("line", "select")
+    assert not studio.can_join("undo", "redo") and not studio.can_join("mirror", "flat")
+    assert not sketch.can_join("extrude", "line")              # a command and sketch tools: not under one ▾
+
+
+# ------------------------------------------------------------------------------------- moving, grouping, saving
 
 def test_moving_a_tool_moves_it_on_the_toolbar_and_is_kept_for_next_time(win):
     app, w = win
     tl = w.toolbar_layouts["sketch"]
-    tl.move("extrude", tl.order.index("select") + 1)        # Extrude in from the far right, after Select
+    tl.move("extrude", tl.keys().index("select") + 1)        # Extrude in from the far right, after Select
     tl.save(w.settings)
-    assert _laid_out(tl)[3:5] == ["select", "extrude"] and tl.order == _laid_out(tl)
-    assert json.loads(w.settings.value("toolbar/sketch"))["order"][4] == "extrude"
-    assert w.settings.value("toolbar/studio") is None                        # the others: as they come
-    # next time FreeShape starts
+    assert _laid_out(tl)[3:5] == ["select", "extrude"] and tl.keys() == _laid_out(tl)
+    assert _saved(w, "sketch")["items"][4] == ["extrude", "revolve", "sweep"]
+    assert _saved(w, "studio") is None                       # the others: as they come
+    from test_nav import _window                             # next time FreeShape starts
+    _app, w2, _vp = _window()
+    tl2 = w2.toolbar_layouts["sketch"]
+    assert tl2.is_default()                                  # (the tests don't load yours)
+    tl2.load(w.settings)
+    assert tl2.entries == tl.entries and _laid_out(tl2) == tl.keys()
+
+
+def test_a_tool_comes_out_of_its_dropdown_onto_its_own_button(win):
+    """otaolafranc's example: Line and Midpoint line share a ▾; Midpoint line can have a button of its own."""
+    app, w = win
+    tl = w.toolbar_layouts["sketch"]
+    shared = tl.in_use["line"]
+    assert tl.split("line_mid")
+    assert tl.entry("line") == ["line"] and tl.entry("line_mid") == ["line_mid"]
+    assert tl.keys().index("line_mid") == tl.keys().index("line") + 1 and tl.keys() == _laid_out(tl)
+    lone = tl.in_use["line_mid"]
+    assert lone is not shared and lone.property("icon_name") == "line_mid" and lone.menu() is None
+    assert w._sketch_buttons["line_mid"] is lone and w._sketch_buttons["line"] is tl.in_use["line"]
+    started = []
+    w._sk_tool = lambda t: started.append(t)
+    lone.click()
+    tl.in_use["line"].click()
+    assert started == ["line_mid", "line"]
+    w._sketch_tool_changed("line_mid")                       # it lights up while in use, as built buttons do
+    assert lone.isChecked() and not tl.in_use["line"].isChecked()
+    assert not tl.split("line_mid")                          # (on its own already)
+
+
+def test_tools_go_into_another_dropdown(win):
+    app, w = win
+    tl = w.toolbar_layouts["sketch"]
+    assert tl.join("circle", "line")                         # Circle's ▾ (Circle, Ellipse) into Line's
+    assert tl.entry("line") == ["line", "line_mid", "circle", "ellipse"] and tl.entry("circle") is None
+    b = tl.in_use["line"]
+    assert [a.text() for a in b.menu().actions()] == ["Line (L)", "Midpoint line", "Circle (C)", "Ellipse"]
+    started = []
+    w._sk_tool = lambda t: started.append(t)
+    b.menu().actions()[2].trigger()
+    assert started == ["circle"]
+    w._sketch_tool_changed("ellipse")
+    assert b.isChecked() and b.property("icon_name") == "ellipse"    # the ▾ shows the one in use, as built ones do
+    studio = w.toolbar_layouts["studio"]                     # commands too: Mirror under the patterns' ▾
+    assert studio.join("mirror", "linear_pattern")
+    assert studio.entry("linear_pattern")[-1] == "mirror"
+    begun = []
+    w.start_feature = lambda t: begun.append(t)
+    studio.in_use["linear_pattern"].menu().actions()[-1].trigger()
+    assert begun == ["mirror"]
+    assert not tl.join("extrude", "line") and tl.entry("extrude") == ["extrude", "revolve", "sweep"]
+
+
+def test_order_in_a_dropdown_and_the_one_it_shows(win):
+    app, w = win
+    tl = w.toolbar_layouts["sketch"]
+    assert tl.move_in_group("line_mid", -1)
+    assert tl.entry("line_mid") == ["line_mid", "line"] and tl.in_use["line_mid"].property("icon_name") == "line_mid"
+    assert not tl.move_in_group("line_mid", -1)              # first already
+    tl.apply(hidden={"line_mid"})
+    assert tl.move_in_group("line_mid", 1)                   # a ▾ that was off stays off under its new first tool
+    assert tl.entry("line") == ["line", "line_mid"] and tl.hidden == {"line"}
+
+
+def test_dropdowns_are_saved_and_come_back_and_reset_puts_back_the_buttons_as_built(win):
+    app, w = win
+    tl = w.toolbar_layouts["sketch"]
+    built = dict(tl.in_use)
+    tl.split("line_mid")
+    tl.join("circle", "rect")
+    tl.save(w.settings)
+    assert ["rect", "center_rect", "rect3", "circle", "ellipse"] in _saved(w, "sketch")["items"]
     from test_nav import _window
     _app, w2, _vp = _window()
     tl2 = w2.toolbar_layouts["sketch"]
-    assert tl2.is_default()                                                  # (the tests don't load yours)
     tl2.load(w.settings)
-    assert tl2.order == tl.order and _laid_out(tl2) == tl.order
+    assert tl2.entries == tl.entries
+    assert [a.text() for a in tl2.in_use["rect"].menu().actions()][-2:] == ["Circle (C)", "Ellipse"]
+    tl.reset(w.settings)
+    assert tl.is_default() and _saved(w, "sketch") is None
+    assert all(tl.in_use[k] is built[k] for k in tl.keys())   # the buttons as built, not copies
+    assert w._sketch_buttons["line_mid"] is built["line"] and w._sketch_buttons["circle"] is built["circle"]
+    assert not any(not b.isHidden() and b.property("toolbar_key") is None for b in tl._made.values())
 
 
 def test_tools_can_be_taken_off_and_put_back(win):
     app, w = win
     tl = w.toolbar_layouts["studio"]
     tl.apply(hidden={"draft", "rib", "divider9"})
-    assert tl.widgets["draft"].isHidden() and tl.widgets["rib"].isHidden() and tl.widgets["divider9"].isHidden()
+    assert tl.in_use["draft"].isHidden() and tl.in_use["rib"].isHidden() and tl.in_use["divider9"].isHidden()
     assert "draft" not in _shown(tl) and "chamfer" in _shown(tl)
     tl.apply(hidden={"rib"})
-    assert not tl.widgets["draft"].isHidden() and tl.widgets["rib"].isHidden()
-    tl.apply(hidden={"finish_sketch", "configurations", TL.SPACE, "nothing"})  # these can't be: nothing happens
+    assert not tl.in_use["draft"].isHidden() and tl.in_use["rib"].isHidden()
+    tl.apply(hidden={"configurations", TL.SPACE, "nothing"})  # these can't be: nothing happens
     assert tl.hidden == set()
+    sketch = w.toolbar_layouts["sketch"]
+    sketch.apply(hidden={"finish_sketch"})
+    assert sketch.hidden == set() and not sketch.in_use["finish_sketch"].isHidden()
 
 
 def test_the_configuration_list_still_shows_itself_only_with_configurations(win):
     app, w = win
     tl = w.toolbar_layouts["studio"]
-    box = tl.widgets["configurations"]
+    box = tl.in_use["configurations"]
     assert box is w.config_box and box.isHidden()
     tl.move("configurations", 0)
-    tl.apply(hidden=set(tl.widgets))
+    tl.apply(hidden=set(tl.keys()))
     assert box.isHidden()                                   # not shown by being moved, nor hidden by Customize
 
 
-def test_a_tool_added_in_a_later_version_goes_next_to_the_one_before_it(win):
+def test_tools_added_in_a_later_version_go_into_their_dropdown_or_next_to_the_one_before(win):
     app, w = win
     tl = w.toolbar_layouts["studio"]
-    saved = [k for k in tl.default if k not in ("helix", "variable")] + ["gone_tool"]
-    saved.remove("plane")
-    saved.insert(0, "plane")                                # moved to the left end in an older version
+    saved = [e for e in tl.default if e not in (["helix"], ["variable", "variables_table"])]
+    saved = [[n for n in e if n != "enclose"] if isinstance(e, list) else e for e in saved]
+    saved.remove(["plane"])
+    saved.insert(0, ["plane"])                              # moved to the left end in an older version
+    saved.append(["gone_tool"])
+    saved.append("gone_divider")
     got = tl.complete(saved)
-    assert "gone_tool" not in got and sorted(got) == sorted(tl.default)
-    assert got[:2] == ["plane", "helix"]                    # new: after the one before it by default, where it is
-    assert got[got.index("divider9") + 1] == "variable"
+    assert sorted(map(str, got)) == sorted(map(str, tl.default))
+    assert got[:2] == [["plane"], ["helix"]]                # after the one before it on the default toolbar
+    assert ["thicken", "enclose"] in got                     # back in its own ▾
+    assert got[got.index("divider9") + 1] == ["variable", "variables_table"]
 
 
-def test_saved_orders_that_cant_be_read_are_ignored(win):
+def test_saved_layouts_that_cant_be_read_are_ignored(win):
     app, w = win
     tl = w.toolbar_layouts["drawing"]
-    for bad in ("not json", json.dumps([1, 2]), json.dumps({"order": ["pdf", "pdf", "xx"], "hidden": ["dim"]})):
+    for bad in ("not json", json.dumps([1, 2]), json.dumps({"items": "x"}),
+                json.dumps({"items": [["pdf"], ["pdf", "xx"], 7, "zz"], "hidden": ["dim", 3]})):
         w.settings.setValue("toolbar/drawing", bad)
         tl.load(w.settings)
-        assert sorted(tl.order) == sorted(tl.default)
-    assert tl.order == tl.default and tl.hidden == {"dim"}          # (the rest of the tools round PDF, as they come)
+        assert sorted(map(str, tl.entries)) == sorted(map(str, tl.default))
+    assert tl.entries[0] == ["undo"] and tl.hidden == {"dim"}
+    w.settings.setValue("toolbar/sketch", json.dumps({"items": [["line", "select", "extrude", "circle"]]}))
+    sk = w.toolbar_layouts["sketch"]
+    sk.load(w.settings)                                     # what can't share a ▾ is given buttons of its own
+    assert sk.entry("line") == ["line", "line_mid", "circle", "ellipse"] and sk.entry("select") == ["select"]
+    assert sk.entry("extrude") == ["extrude", "revolve", "sweep"]
 
 
 def test_anything_put_on_a_toolbar_later_stays_on_it(win):
@@ -138,79 +250,151 @@ def test_right_clicking_a_toolbar_offers_customize_and_reset(win):
     m = TL.toolbar_menu(w, 1)
     acts = [a for a in m.actions() if not a.isSeparator()]
     assert [a.text() for a in acts] == ["Customize toolbar…", "Reset toolbar to default"]
-    assert not acts[1].isEnabled()                          # nothing to reset yet
+    assert not acts[1].isEnabled() and not acts[0].icon().isNull()
     tl = w.toolbar_layouts["sketch"]
     tl.move("extrude", 0)
     tl.save(w.settings)
-    m = TL.toolbar_menu(w, 1)
-    acts = [a for a in m.actions() if not a.isSeparator()]
+    acts = [a for a in TL.toolbar_menu(w, 1).actions() if not a.isSeparator()]
     assert acts[1].isEnabled()
     acts[1].trigger()
-    assert tl.is_default() and _laid_out(tl) == tl.default and w.settings.value("toolbar/sketch") is None
+    assert tl.is_default() and _laid_out(tl) == tl.keys() and _saved(w, "sketch") is None
     acts[0].trigger()
     d = w._toolbar_dialog
-    assert d.isVisible() and d.which.currentData() == "sketch" and d.keys() == tl.order
+    assert d.isVisible() and d.which.currentData() == "sketch" and d.keys() == tl.keys()
     strip = w.tool_stack.widget(1)
     assert strip.menu_hook is not None and strip.menu_hook().actions()[0].text() == "Customize toolbar…"
 
 
-def test_the_list_runs_left_to_right_with_a_tick_for_each_tool(win):
+def _rows(d):
+    return {d.tree.topLevelItem(i).data(0, TL.ROLE)[1]: d.tree.topLevelItem(i)
+            for i in range(d.tree.topLevelItemCount())}
+
+
+def test_the_list_runs_left_to_right_with_dropdowns_under_their_button(win):
     from PySide6.QtCore import Qt
-    app, w = win
-    d = TL.customize(w, "studio")
-    tl = w.toolbar_layouts["studio"]
-    assert d.keys() == tl.order
-    rows = {d.list.item(i).data(Qt.UserRole): d.list.item(i) for i in range(d.list.count())}
-    assert rows["fillet"].checkState() == Qt.Checked and rows["fillet"].text().startswith("Fillet")
-    assert rows["divider1"].text() == "Divider" and rows[TL.SPACE].text().startswith("Space")
-    for k in ("configurations", TL.SPACE):
-        assert not rows[k].flags() & Qt.ItemIsUserCheckable and rows[k].toolTip().startswith("Can't be taken off")
-    rows["shell"].setCheckState(Qt.Unchecked)               # untick: off the toolbar, and saved
-    assert tl.widgets["shell"].isHidden() and "shell" in json.loads(w.settings.value("toolbar/studio"))["hidden"]
-    d.list.item(d.keys().index("shell")).setCheckState(Qt.Checked)
-    assert not tl.widgets["shell"].isHidden()
-    assert w.settings.value("toolbar/studio") is None       # as it came: nothing kept
-
-
-def test_dragging_in_the_list_moves_the_tool_on_the_toolbar(win):
-    from PySide6.QtCore import QModelIndex
     app, w = win
     d = TL.customize(w, "sketch")
     tl = w.toolbar_layouts["sketch"]
-    src = d.keys().index("extrude")
-    assert d.list.model().moveRow(QModelIndex(), src, QModelIndex(), 4)
-    assert d.keys()[4] == "extrude" and tl.order == d.keys() == _laid_out(tl)
-    assert json.loads(w.settings.value("toolbar/sketch"))["order"] == tl.order
+    assert d.keys() == tl.keys()
+    rows = _rows(d)
+    line = rows["line"]
+    assert line.data(0, TL.ROLE) == ("group", "line") and line.text(0).startswith("Line (L)")
+    assert [line.child(j).text(0) for j in range(line.childCount())] == ["Line (L)", "Midpoint line"]
+    assert rows["point"].childCount() == 0 and rows["point"].data(0, TL.ROLE) == ("tool", "point")
+    assert rows["divider1"].text(0) == "Divider" and rows[TL.SPACE].text(0).startswith("Space")
+    assert rows["line"].flags() & Qt.ItemIsDropEnabled and not rows["select"].flags() & Qt.ItemIsDropEnabled
+    assert not rows["divider1"].flags() & Qt.ItemIsDropEnabled
+    for k in ("finish_sketch", TL.SPACE):
+        assert not rows[k].flags() & Qt.ItemIsUserCheckable and rows[k].toolTip(0).startswith("Can't be taken off")
+    assert not any(r.icon(0).isNull() for r in rows.values())
+    rows["sk_text"].setCheckState(0, Qt.Unchecked)          # untick: off the toolbar, and saved
+    assert tl.in_use["sk_text"].isHidden() and "sk_text" in _saved(w, "sketch")["hidden"]
+    app.processEvents()
+    _rows(d)["sk_text"].setCheckState(0, Qt.Checked)
+    assert not tl.in_use["sk_text"].isHidden() and _saved(w, "sketch") is None
 
 
-def test_move_up_and_down_buttons(win):
+def _drop(app, d, item, parent=None, index=None):
+    """Move a row of the list as a drag and drop in it does, and let the window read it back."""
+    tree = d.tree
+    old = item.parent()
+    if old is not None:
+        old.removeChild(item)
+    else:
+        tree.takeTopLevelItem(tree.indexOfTopLevelItem(item))
+    if parent is None:
+        tree.insertTopLevelItem(index if index is not None else tree.topLevelItemCount(), item)
+    else:
+        parent.insertChild(index if index is not None else parent.childCount(), item)
+    tree.setCurrentItem(item)
+    tree.dropped.emit()
+    app.processEvents()
+
+
+def test_dragging_in_the_list(win):
     app, w = win
-    d = TL.customize(w, "drawing")
-    tl = w.toolbar_layouts["drawing"]
-    d.select("pdf")
-    i = tl.order.index("pdf")
+    d = TL.customize(w, "sketch")
+    tl = w.toolbar_layouts["sketch"]
+
+    def row(key):
+        return _rows(d)[key]
+    _drop(app, d, row("extrude"), index=4)                   # a row up the list: left on the toolbar
+    assert tl.keys()[4] == "extrude" and d.keys() == tl.keys() == _laid_out(tl)
+    _drop(app, d, row("line").child(1), index=d.keys().index("line") + 1)    # out of its ▾
+    assert tl.entry("line") == ["line"] and tl.entry("line_mid") == ["line_mid"]
+    _drop(app, d, row("circle"), parent=row("line"))         # a ▾'s row onto a tool: one ▾ with them all
+    assert tl.entry("line") == ["line", "circle", "ellipse"]
+    assert [a.text() for a in tl.in_use["line"].menu().actions()] == ["Line (L)", "Circle (C)", "Ellipse"]
+    assert not d.note.isVisible()
+    _drop(app, d, row("extrude"), parent=row("line"))        # a command into sketch tools' ▾: its own again
+    assert tl.entry("extrude") == ["extrude", "revolve", "sweep"] and d.note.isVisible()
+    _drop(app, d, row("divider2"), parent=row("rect"))       # a divider can't go in a ▾: it comes out after it
+    assert tl.keys()[tl.keys().index("rect") + 1] == "divider2"
+    assert tl.entry("rect") == ["rect", "center_rect", "rect3"]
+    assert _saved(w, "sketch")["items"] == tl.entries and d.keys() == tl.keys()
+
+
+def test_the_buttons_under_the_list(win):
+    app, w = win
+    d = TL.customize(w, "sketch")
+    tl = w.toolbar_layouts["sketch"]
+    d.select("point")
+    i = tl.keys().index("point")
     d.b_up.click()
-    assert tl.order.index("pdf") == i - 1 and d.current_key() == "pdf" and _laid_out(tl) == tl.order
+    assert tl.keys().index("point") == i - 1 and d.current() == "point" and _laid_out(tl) == tl.keys()
     d.b_down.click()
     d.b_down.click()
-    assert tl.order.index("pdf") == i + 1
+    assert tl.keys().index("point") == i + 1
+    d.select(("tool", "line_mid"))                          # a tool in a ▾: up and down in it, then out of it
+    assert d.b_out.isEnabled() and not d.b_in.isEnabled()
+    d.b_up.click()
+    assert tl.entry("line_mid") == ["line_mid", "line"] and d.current() == ("tool", "line_mid")
+    d.b_out.click()
+    assert tl.entry("line") == ["line"] and d.current() == "line_mid"
+    d.select("rect")                                         # into the ▾ above it
+    assert tl.keys()[tl.keys().index("rect") - 1] == "line_mid" and d.b_in.isEnabled()
+    d.b_in.click()
+    assert tl.entry("line_mid") == ["line_mid", "rect", "center_rect", "rect3"] and d.current() == "line_mid"
+    d.select("divider2")
+    assert not d.b_in.isEnabled()
     d.select("undo")
-    d.b_up.click()                                          # already at the left end
-    assert tl.order[0] == "undo"
+    d.b_up.click()                                           # already at the left end
+    assert tl.keys()[0] == "undo"
     d.reset()
-    assert tl.is_default() and d.keys() == tl.default and not d.b_reset.isEnabled()
+    assert tl.is_default() and d.keys() == tl.keys() and not d.b_reset.isEnabled()
 
 
-def test_switching_toolbars_in_the_window(win):
+def test_switching_toolbars_in_the_window_and_the_view_menu(win):
     from PySide6.QtWidgets import QToolButton
     app, w = win
     view = next(b for b in w.findChildren(QToolButton) if b.objectName() == "menuButton" and b.text() == "View")
     assert "Customize toolbar…" in [a.text() for a in view.menu().actions()]
-    d = w.customize_toolbar()                               # View → Customize toolbar…: the toolbar shown
+    d = w.customize_toolbar()                               # View ▸ Customize toolbar…: the toolbar shown
     assert d.which.currentData() == "studio"
     d.which.setCurrentIndex(2)
-    assert d.layout_ is w.toolbar_layouts["assembly"] and d.keys() == w.toolbar_layouts["assembly"].order
+    assert d.layout_ is w.toolbar_layouts["assembly"] and d.keys() == w.toolbar_layouts["assembly"].keys()
     assert TL.customize(w, "drawing") is d and d.which.currentData() == "drawing"
+
+
+# ---------------------------------------------------------------------------------------- the mouse on the toolbar
+
+def _shown_window(app, w, name):
+    w.show()
+    app.processEvents()
+    d = TL.customize(w, name)
+    d.move(w.geometry().right() + 50, w.geometry().bottom() + 50)   # (out of the toolbar's way)
+    app.processEvents()
+    return w.toolbar_layouts[name], d
+
+
+def _drag(app, button, to_global):
+    """Press on a toolbar button, move to a point on the screen, let go there."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    QTest.mousePress(button, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+    QTest.mouseMove(button, button.mapFromGlobal(to_global))
+    QTest.mouseRelease(button, Qt.LeftButton, Qt.NoModifier, button.mapFromGlobal(to_global))
+    app.processEvents()
 
 
 def test_dragging_a_tool_along_the_toolbar(win):
@@ -219,34 +403,27 @@ def test_dragging_a_tool_along_the_toolbar(win):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
     app, w = win
-    w.show()
-    app.processEvents()
-    tl = w.toolbar_layouts["studio"]
-    d = TL.customize(w, "studio")
-    app.processEvents()
-    fillet, extrude = tl.widgets["fillet"], tl.widgets["extrude"]
+    tl, d = _shown_window(app, w, "studio")
+    fillet, extrude = tl.in_use["fillet"], tl.in_use["extrude"]
     QTest.mouseClick(fillet, Qt.LeftButton)
     app.processEvents()
-    assert w.dialog is None and d.current_key() == "fillet"     # picked in the list, not started
-    # drag Fillet to just left of Extrude
-    x = extrude.geometry().left() + 2
-    QTest.mousePress(fillet, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
-    QTest.mouseMove(fillet, fillet.mapFrom(tl.inner, QPoint(x, 10)))
-    QTest.mouseRelease(fillet, Qt.LeftButton, Qt.NoModifier, fillet.mapFrom(tl.inner, QPoint(x, 10)))
+    assert w.dialog is None and d.current() == "fillet"     # picked in the list, not started
+    QTest.mouseDClick(fillet, Qt.LeftButton)                # (nor by a double-click)
     app.processEvents()
-    if tl.order.index("fillet") != tl.order.index("extrude") - 1:      # (a platform whose QTest moves don't drag)
-        d.drag_to("fillet", x)
-    assert tl.order.index("fillet") == tl.order.index("extrude") - 1 and _laid_out(tl) == tl.order
-    assert d.keys() == tl.order
+    assert w.dialog is None and tl.keys() == _laid_out(tl)
+    _drag(app, fillet, tl.inner.mapToGlobal(QPoint(extrude.geometry().left() + 2, 10)))   # (pressed again quickly)
+    assert tl.keys().index("fillet") == tl.keys().index("extrude") - 1 and _laid_out(tl) == tl.keys()
+    assert d.keys() == tl.keys()
     # into the gap the space makes: just past the last tool on the left stays on the left; past its middle, right
-    last_left = max((tl.widgets[k] for k in tl.order[:tl.order.index(TL.SPACE)]
-                     if tl.widgets[k] is not None and tl.widgets[k].isVisible()), key=lambda b: b.geometry().right())
-    first_right = tl.widgets["section"]
+    left = [tl.in_use[k] for k in tl.keys()[:tl.keys().index(TL.SPACE)] if tl.in_use[k] is not None and
+            tl.in_use[k].isVisible()]
+    last_left = max(left, key=lambda b: b.geometry().right())
+    first_right = tl.in_use["section"]
     if first_right.geometry().left() - last_left.geometry().right() > 40:
         d.drag_to("fillet", last_left.geometry().right() + 10)
-        assert tl.order.index("fillet") < tl.order.index(TL.SPACE)
+        assert tl.keys().index("fillet") < tl.keys().index(TL.SPACE)
         d.drag_to("fillet", first_right.geometry().left() - 10)
-        assert tl.order.index(TL.SPACE) < tl.order.index("fillet") < tl.order.index("section")
+        assert tl.keys().index(TL.SPACE) < tl.keys().index("fillet") < tl.keys().index("section")
     d.close()
     app.processEvents()
     assert w._toolbar_dialog is None
@@ -257,3 +434,74 @@ def test_dragging_a_tool_along_the_toolbar(win):
     app.processEvents()
     assert w.dialog is not None and w.dialog.ftype == "fillet"
     w.cancel_dialog()
+
+
+def test_letting_go_of_a_tool_on_another_puts_them_under_one_dropdown(win):
+    app, w = win
+    tl, d = _shown_window(app, w, "studio")
+    chamfer, fillet = tl.in_use["chamfer"], tl.in_use["fillet"]
+    _drag(app, chamfer, tl.inner.mapToGlobal(fillet.geometry().center()))
+    assert tl.entry("fillet") == ["fillet", "chamfer"] and tl.entry("chamfer") is None
+    assert [a.text() for a in tl.in_use["fillet"].menu().actions()] == ["Fillet (Shift+F)", "Chamfer"]
+    assert fillet.styleSheet() == "" and tl.in_use["fillet"].styleSheet() == ""   # (no outline left)
+    assert _saved(w, "studio")["items"][tl.keys().index("fillet")] == ["fillet", "chamfer"]
+    flat, sim = tl.in_use["flat"], tl.in_use["simulation"]  # on / off buttons stay on their own: it just moves
+    _drag(app, flat, tl.inner.mapToGlobal(sim.geometry().center()))
+    assert tl.entry("flat") == ["flat"] and tl.entry("simulation") == ["simulation"]
+
+
+def test_dropping_a_tool_on_the_window_takes_it_off_and_a_row_dropped_on_the_toolbar_puts_it_back(win):
+    from PySide6.QtCore import Qt
+    app, w = win
+    tl, d = _shown_window(app, w, "studio")
+    draft = tl.in_use["draft"]
+    _drag(app, draft, d.frameGeometry().center())
+    assert "draft" in tl.hidden and draft.isHidden() and "draft" in _saved(w, "studio")["hidden"]
+    assert _rows(d)["draft"].checkState(0) == Qt.Unchecked
+    d.drop_from_list("tool", "draft", tl.in_use["extrude"].geometry().left() + 2)   # back on, before Extrude
+    assert "draft" not in tl.hidden and not draft.isHidden()
+    assert tl.keys().index("draft") == tl.keys().index("extrude") - 1
+    app.processEvents()
+    d.drop_from_list("tool", "circular_pattern", tl.in_use["fillet"].geometry().left() + 2)    # out of its ▾
+    assert tl.entry("circular_pattern") == ["circular_pattern"]
+    assert tl.keys().index("circular_pattern") == tl.keys().index("fillet") - 1
+    app.processEvents()
+    d.drop_from_list("group", "linear_pattern", tl.in_use["draft"].geometry().left() + 2)       # a whole ▾
+    assert tl.keys().index("linear_pattern") == tl.keys().index("draft") - 1
+    assert not d.take_off("configurations") and d.note.isVisible() and tl.in_use["configurations"].isHidden()
+
+
+# ---------------------------------------------------------------------------------------------------- icons
+
+def test_the_windows_icons_are_freeshapes_own_saved_and_replaceable(win, tmp_path, monkeypatch):
+    """otaolafranc: the window's new icons should be in View ▸ Icons ▸ Save the built-in icons, so they can be
+    changed like the others."""
+    from PySide6.QtWidgets import QPushButton, QToolButton
+    from freeshape.ui import icons as I
+    app, w = win
+    names = set(w.icon_names())
+    assert set(TL.ICONS) <= set(I.BUILTIN_NAMES) and set(TL.ICONS) <= names
+    I.export_builtin(names, str(tmp_path / "built-in"))
+    assert {n + ".png" for n in TL.ICONS} <= set(os.listdir(tmp_path / "built-in"))
+    d = TL.customize(w, "sketch")
+    buttons = [b for b in d.findChildren(QToolButton) if b.property("icon_name")]
+    assert {b.property("icon_name") for b in buttons} == {"tb_move_up", "tb_move_down", "tb_group", "tb_ungroup",
+                                                         "tb_reset"}
+    assert all(not b.icon().isNull() for b in buttons)
+    assert all(b.icon().isNull() for b in d.findChildren(QPushButton))     # Close: words only, no style's icon
+    # your own icon replaces the built-in one in the window too, once the icons are reloaded
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#f00"/></svg>'
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    for n in ("tb_reset", "tb_divider", "tb_customize"):
+        (mine / f"{n}.svg").write_text(svg)
+    monkeypatch.setenv("FREESHAPE_ICONS", str(mine))
+    w.reload_icons()
+
+    def red(ic):
+        c = ic.pixmap(32, 32).toImage().pixelColor(16, 16)
+        return (c.red(), c.green(), c.blue()) == (255, 0, 0)
+    assert red(d.b_reset.icon()) and red(_rows(d)["divider1"].icon(0))
+    assert red(TL.toolbar_menu(w, 1).actions()[0].icon())
+    monkeypatch.delenv("FREESHAPE_ICONS")
+    I.icon.cache_clear()
