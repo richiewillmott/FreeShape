@@ -1,7 +1,9 @@
 """Customize toolbar (#45): put each toolbar's tools where you want them, as in Onshape. Right-click a toolbar and pick
 Customize toolbar… (or View ▸ Customize toolbar…). While its window is open:
 
-- drag tools along the toolbar to move them; let go of one over the middle of another and they share a ▾ button;
+- drag tools along the toolbar: a line shows where one will go, and it goes there when you let go; let go of one
+  over the middle of another (it's outlined) and they share a ▾ button;
+- open a ▾ (its arrow) and drag its tools up or down in it, a line showing where;
 - drag a tool off the toolbar onto the window to take it off, and a row from the window's list onto the toolbar to
   put it there;
 - in the window's list (the toolbar from its left end to its right end, a ▾'s tools under it), drag rows to move them,
@@ -23,7 +25,7 @@ import os
 
 from PySide6.QtCore import Qt, QEvent, QObject, QSize, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
-                               QPushButton, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+                               QMenu, QPushButton, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from . import theme
 from .icons import icon
@@ -380,14 +382,20 @@ class ToolbarLayout:
     def move_in_group(self, tool, step):
         """Move a tool one place earlier (-1) or later (+1) in its ▾ (the first is the one it shows)."""
         e = self.entry_of(tool)
+        if e is None or not 0 <= e.index(tool) + step < len(e):
+            return False
+        return self.reorder_group(tool, e.index(tool) + step)
+
+    def reorder_group(self, tool, index):
+        """Move a tool to `index` among the others in its ▾ (0: first, the one it shows). False if that's where it
+        is."""
+        e = self.entry_of(tool)
         if e is None:
             return False
-        i = e.index(tool)
-        j = i + step
-        if not 0 <= j < len(e):
+        new = [n for n in e if n != tool]
+        new.insert(max(0, min(index, len(new))), tool)
+        if new == e:
             return False
-        new = list(e)
-        new[i], new[j] = new[j], new[i]
         hidden = {new[0] if k == e[0] else k for k in self.hidden}
         self.apply([new if x is e else x for x in self.entries], hidden)
         return True
@@ -472,18 +480,30 @@ def refresh_dialog(win):
 
 # ---------------------------------------------------------------------- with the mouse, on the toolbar
 class _DragAlong(QObject):
-    """While the Customize toolbar window is open, the toolbar's tools are moved with the mouse (a click doesn't run
-    one then, it picks it in the window's list). Drag one along the toolbar and it follows, landing between the ones
-    it passes; let go of it over the middle of another tool and they share a ▾; let go of it over the window and it
-    comes off the toolbar. The toolbar also takes rows dragged onto it from the window's list."""
+    """While the Customize toolbar window is open, the toolbar's tools are moved with the mouse, as in Onshape (a click
+    doesn't run one then, it picks it in the window's list):
+
+    - hold a tool and drag it: a line between two tools (or before the first, after the last) shows where it will go,
+      and it goes there when you let go;
+    - over the middle of another tool, that one is outlined instead: let go and they share a ▾;
+    - over the window: let go and it comes off the toolbar;
+    - click a ▾ button's arrow: its menu opens; hold a tool in it and drag it up or down, a line shows where it will
+      go in the ▾, and it goes there when you let go.
+
+    The toolbar also takes rows dragged onto it from the window's list, with the same line."""
 
     def __init__(self, dialog):
         super().__init__(dialog)
         self.dialog = dialog
-        self.key = None
+        self.key = None                                 # the entry being dragged along the toolbar
         self.start = None
         self.target = None                              # the entry a let-go would join, under one ▾
+        self.before = None                              # the entry a let-go would put it before (None: the end)
+        self.line = None                                # the line showing where
+        self.menu_drag = None                           # (menu, the tool held in it, where the press was)
+        self.menu_line = None
 
+    # ------------------------------------------------------------------ events
     def eventFilter(self, obj, e):
         d = self.dialog
         tl = d.layout_
@@ -491,13 +511,18 @@ class _DragAlong(QObject):
             return False
         if obj is tl.inner:
             return self._list_drop(e)
+        if isinstance(obj, QMenu):
+            return self._menu_event(obj, e)
         t = e.type()
         key = obj.property("toolbar_key")
         if key is None or tl.in_use.get(key) is not obj:
             return False
         if t in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and e.button() == Qt.LeftButton:
+            if on_arrow(obj, e.position().toPoint()):
+                d.select(key)
+                return False                            # (the ▾ opens its menu, to move tools in it)
             # (a press soon after a click comes as a double-click: it starts a drag all the same)
-            self.key, self.start = key, e.globalPosition().toPoint()
+            self.key, self.start, self.before = key, e.globalPosition().toPoint(), None
             obj.setCursor(Qt.ClosedHandCursor)
             d.select(key)
             return True
@@ -512,18 +537,17 @@ class _DragAlong(QObject):
             return True
         return t in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.ContextMenu)
 
+    # ------------------------------------------------------------------ along the toolbar
     def moved(self, gp):
-        """The tool being dragged is at gp (on the screen): over the window, over another tool's middle, or along
-        the toolbar."""
+        """The tool being dragged is at gp (on the screen): over the window, over another tool's middle, or between
+        two tools."""
         d, tl = self.dialog, self.dialog.layout_
         over = d.frameGeometry().contains(gp)
         d.drop_hint(over)
-        if over:
-            self._mark(None)
-            return
         p = tl.inner.mapFromGlobal(gp)
-        if not -30 <= p.y() <= tl.inner.height() + 30:
+        if over or not -30 <= p.y() <= tl.inner.height() + 30:
             self._mark(None)
+            self._show_line(False)
             return
         under = next((k for k, w in tl.in_use.items() if k != self.key and w is not None and w.isVisible() and
                       w.geometry().left() <= p.x() <= w.geometry().right()), None)
@@ -531,20 +555,26 @@ class _DragAlong(QObject):
             g = tl.in_use[under].geometry()
             if abs(p.x() - g.center().x()) <= g.width() * 0.25:
                 self._mark(under)
+                self._show_line(False)
                 return
         self._mark(None)
-        d.drag_to(self.key, p.x())
+        self.before = d._entry_at(p.x(), {self.key})
+        self._show_line(True, self.key)
 
     def let_go(self, gp):
         d = self.dialog
-        key, target = self.key, self.target
+        key, target, before = self.key, self.target, self.before
+        shown = self.line is not None and self.line.isVisible()
         self.key = None
         self._mark(None)
+        self._show_line(False)
         d.drop_hint(False)
         if d.frameGeometry().contains(gp):
             d.take_off(key)
         elif target is not None:
             d.join(key, target)
+        elif shown and d._put_before(key, before):
+            d._done(key)
 
     def _mark(self, key):
         """Outline the button a let-go would share a ▾ with (or none)."""
@@ -558,21 +588,144 @@ class _DragAlong(QObject):
         if key is not None:
             tl.in_use[key].setStyleSheet("QToolButton { border: 2px solid %s; border-radius: 4px; }" % theme.ACCENT)
 
+    def line_x(self, before, leaving=None):
+        """Where the line goes for a drop before the entry `before` (None: after the last): between the two shown
+        tools it falls between."""
+        tl = self.dialog.layout_
+        keys = [k for k in tl.keys() if k != leaving]
+        stop = keys.index(before) if before in keys else len(keys)
+        if before is not None and before != SPACE and tl.in_use.get(before) is not None:
+            return tl.in_use[before].geometry().left() - 2
+        prev = [tl.in_use[k] for k in keys[:stop] if tl.in_use.get(k) is not None and tl.in_use[k].isVisible()]
+        return prev[-1].geometry().right() + 1 if prev else 1
+
+    def _show_line(self, on, leaving=None):
+        tl = self.dialog.layout_
+        if self.line is not None and self.line.parent() is not tl.inner:
+            self.line.deleteLater()
+            self.line = None
+        if not on:
+            if self.line is not None:
+                self.line.hide()
+            return
+        if self.line is None:
+            self.line = QFrame(tl.inner)
+            self.line.setObjectName("toolbarDropLine")
+            self.line.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.line.setStyleSheet("QFrame#toolbarDropLine { background: %s; border-radius: 1px; }" % theme.ACCENT)
+        x = self.line_x(self.before, leaving)
+        self.line.setGeometry(max(0, x - 1), 3, 3, max(10, tl.inner.height() - 6))
+        self.line.raise_()
+        self.line.show()
+
+    # ------------------------------------------------------------------ rows from the list
     def _list_drop(self, e):
-        """A row of the window's list dragged onto the toolbar: put where it's dropped (and on, if it was off)."""
+        """A row of the window's list dragged onto the toolbar: a line shows where, and it goes there (and on, if it
+        was off) when dropped."""
         d = self.dialog
         t = e.type()
+        if t == QEvent.DragLeave:
+            self._show_line(False)
+            return False
         if t not in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop) or e.source() is not d.tree:
             return False
         e.setDropAction(Qt.CopyAction)                  # (so the list doesn't take the row out itself)
         e.accept()
+        it = d.tree.currentItem()
+        if it is None:
+            return True
+        kind, val = it.data(0, ROLE)
+        x = int(e.position().x())
         if t == QEvent.Drop:
-            it = d.tree.currentItem()
-            if it is not None:
-                kind, val = it.data(0, ROLE)
-                x = int(e.position().x())
-                QTimer.singleShot(0, lambda: d.drop_from_list(kind, val, x))
+            self._show_line(False)
+            QTimer.singleShot(0, lambda: d.drop_from_list(kind, val, x))
+        else:
+            self.before = d._entry_at(x, {val})
+            self._show_line(True, val)
         return True
+
+    # ------------------------------------------------------------------ inside a ▾
+    def _menu_event(self, menu, e):
+        """A ▾ button's menu, open while customizing: its tools are moved up and down with the mouse (a click picks
+        one in the list rather than starting it)."""
+        d, tl = self.dialog, self.dialog.layout_
+        button = menu.parent()
+        key = button.property("toolbar_key") if isinstance(button, QToolButton) else None
+        entry = tl.entry(key) if key is not None else None
+        if entry is None or len(entry) != len(menu.actions()):
+            return False
+        t = e.type()
+        if t in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) and e.button() == Qt.LeftButton:
+            a = menu.actionAt(e.position().toPoint())
+            if a is None:
+                return False
+            name = entry[menu.actions().index(a)]
+            self.menu_drag = (menu, name, e.position().toPoint(), False)
+            d.select(("tool", name))
+            return True
+        if t == QEvent.MouseMove and self.menu_drag is not None and self.menu_drag[0] is menu:
+            m, name, start, moving = self.menu_drag
+            if moving or (e.position().toPoint() - start).manhattanLength() >= QApplication.startDragDistance():
+                self.menu_drag = (m, name, start, True)
+                self._show_menu_line(menu, self.menu_index(menu, e.position().y(), name))
+            return True
+        if t == QEvent.MouseButtonRelease and self.menu_drag is not None and self.menu_drag[0] is menu:
+            m, name, _start, moving = self.menu_drag
+            self.menu_drag = None
+            self._show_menu_line(menu, None)
+            if moving:
+                index = self.menu_index(menu, e.position().y(), name)
+                menu.close()
+                QTimer.singleShot(0, lambda: d.reorder_in_group(name, index))    # (once the menu has closed)
+            return True
+        if t == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            return True                                 # (nor from the keyboard)
+        return False
+
+    def menu_index(self, menu, y, name):
+        """Where in its ▾ a tool let go of at y (in the menu) goes: among the others, by their middles."""
+        acts = menu.actions()
+        tl = self.dialog.layout_
+        entry = tl.entry_of(name) or []
+        others = [(menu.actionGeometry(a), n) for a, n in zip(acts, entry) if n != name]
+        return sum(1 for g, _n in others if g.center().y() < y)
+
+    def _show_menu_line(self, menu, index):
+        """The line in a ▾'s menu showing where the tool held goes (index among the others; None: no line)."""
+        if self.menu_line is not None and self.menu_line.parent() is not menu:
+            self.menu_line.deleteLater()
+            self.menu_line = None
+        if index is None:
+            if self.menu_line is not None:
+                self.menu_line.hide()
+            return
+        if self.menu_line is None:
+            self.menu_line = QFrame(menu)
+            self.menu_line.setObjectName("menuDropLine")
+            self.menu_line.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.menu_line.setStyleSheet("QFrame#menuDropLine { background: %s; border-radius: 1px; }" % theme.ACCENT)
+        name = self.menu_drag[1] if self.menu_drag else None
+        tl = self.dialog.layout_
+        entry = tl.entry_of(name) or []
+        geos = [menu.actionGeometry(a) for a, n in zip(menu.actions(), entry) if n != name]
+        if not geos:
+            return
+        y = geos[index].top() if index < len(geos) else geos[-1].bottom() + 1
+        self.menu_line.setGeometry(4, max(0, y - 1), menu.width() - 8, 3)
+        self.menu_line.raise_()
+        self.menu_line.show()
+
+
+def on_arrow(button, pos):
+    """Is pos (in the button) on a ▾ button's arrow, the part that opens its menu?"""
+    if not isinstance(button, QToolButton) or button.menu() is None or \
+            button.popupMode() != QToolButton.MenuButtonPopup:
+        return False
+    from PySide6.QtWidgets import QStyle, QStyleOptionToolButton
+    opt = QStyleOptionToolButton()
+    button.initStyleOption(opt)
+    r = button.style().subControlRect(QStyle.CC_ToolButton, opt, QStyle.SC_ToolButtonMenu, button)
+    return r.contains(pos)
 
 
 # ---------------------------------------------------------------------- the window
@@ -620,9 +773,10 @@ class CustomizeToolbarDialog(QDialog):
         self.which.currentIndexChanged.connect(lambda _i: self.set_toolbar(self.which.currentData()))
         top.addWidget(self.which, 1)
         lay.addLayout(top)
-        hint = QLabel("Drag tools along the toolbar to move them, onto the middle of another to share its ▾, or onto "
-                      "this window to take them off. In the list (its top is the toolbar's left end), drag rows to "
-                      "move them, a tool onto another to share a ▾ or out of one to give it its own button, and "
+        hint = QLabel("Drag tools along the toolbar: a line shows where one will go when you let go. Let go over the "
+                      "middle of another tool to share its ▾, or over this window to take it off. Open a ▾ with its "
+                      "arrow to drag its tools up or down. In the list (its top is the toolbar's left end), drag rows "
+                      "to move them, a tool onto another to share a ▾ or out of one to give it its own button, and "
                       "untick what you don't want on the toolbar. While this window is open, clicking a tool picks "
                       "it here instead of starting it.")
         hint.setWordWrap(True)
@@ -691,12 +845,17 @@ class CustomizeToolbarDialog(QDialog):
         for w in list(tl._made.values()) + list(tl.fixed_widgets.values()):
             if w is None or isinstance(w, QFrame) and w.objectName() == "sep":
                 continue
+            menu = w.menu() if isinstance(w, QToolButton) and w.popupMode() == QToolButton.MenuButtonPopup else None
             if on:
                 w.installEventFilter(self.drag)
                 w.setCursor(Qt.OpenHandCursor)
+                if menu is not None:
+                    menu.installEventFilter(self.drag)
             else:
                 w.removeEventFilter(self.drag)
                 w.unsetCursor()
+                if menu is not None:
+                    menu.removeEventFilter(self.drag)
         tl.inner.setAcceptDrops(on)
         if on:
             tl.inner.installEventFilter(self.drag)
@@ -890,6 +1049,11 @@ class CustomizeToolbarDialog(QDialog):
         self.say("Those can't share a ▾: sketch tools and commands don't mix, and a few buttons stay on their own.")
         return False
 
+    def reorder_in_group(self, name, index):
+        """A tool moved within its ▾ (index among the others; 0: first, the one the button shows)."""
+        if self.layout_.reorder_group(name, index):
+            self._done(("tool", name))
+
     def take_off(self, key):
         """Take an entry off the toolbar (it stays in the list, unticked)."""
         tl = self.layout_
@@ -968,6 +1132,7 @@ class CustomizeToolbarDialog(QDialog):
 
     def closeEvent(self, e):
         self.drag._mark(None)
+        self.drag._show_line(False)
         self._watch(False)
         if getattr(self.win, "_toolbar_dialog", None) is self:
             self.win._toolbar_dialog = None          # (it is deleted once closed)

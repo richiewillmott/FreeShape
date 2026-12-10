@@ -436,6 +436,120 @@ def test_dragging_a_tool_along_the_toolbar(win):
     w.cancel_dialog()
 
 
+def test_a_line_shows_where_a_dragged_tool_will_go_and_it_goes_there_when_let_go(win):
+    """otaolafranc on #114: while a tool is dragged, a line between two tools (or before the first, after the last)
+    shows where it will go; nothing moves until the mouse is let go, and then it goes there."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    app, w = win
+    tl, d = _shown_window(app, w, "studio")
+    line = lambda: d.drag.line                              # noqa: E731
+
+    def hold(button, x, y=10):
+        QTest.mousePress(button, Qt.LeftButton, Qt.NoModifier, QPoint(5, 5))
+        QTest.mouseMove(button, button.mapFrom(tl.inner, QPoint(x, y)))
+        app.processEvents()
+
+    def let_go(button, x, y=10):
+        QTest.mouseRelease(button, Qt.LeftButton, Qt.NoModifier, button.mapFrom(tl.inner, QPoint(x, y)))
+        app.processEvents()
+    fillet, revolve = tl.in_use["fillet"], tl.in_use["revolve"]
+    before = tl.keys()
+    x = revolve.geometry().left() + 2                       # between Extrude and Revolve
+    hold(fillet, x)
+    assert tl.keys() == before and _laid_out(tl) == before   # nothing moves while it's held
+    assert line().isVisible() and d.drag.before == "revolve"
+    assert abs(line().geometry().center().x() - (revolve.geometry().left() - 2)) <= 2
+    assert tl.in_use["extrude"].geometry().right() <= line().geometry().center().x() <= revolve.geometry().left()
+    let_go(fillet, x)
+    assert not line().isVisible()
+    assert tl.keys().index("fillet") == tl.keys().index("revolve") - 1 and _laid_out(tl) == tl.keys()
+    assert _saved(w, "studio")["items"][tl.keys().index("fillet")] == ["fillet"]
+    app.processEvents()
+    hold(fillet, 1)                                         # before the first
+    assert d.drag.before == "undo" and line().isVisible() and line().geometry().right() < tl.in_use["undo"].x()
+    let_go(fillet, 1)
+    assert tl.keys()[0] == "fillet"
+    app.processEvents()
+    end = tl.inner.width() - 2
+    hold(fillet, end)                                       # after the last
+    assert d.drag.before is None and line().geometry().left() >= tl.in_use["iso"].geometry().right() - 1
+    let_go(fillet, end)
+    assert tl.keys()[-1] == "fillet"
+    app.processEvents()
+    chamfer = tl.in_use["chamfer"]                          # over the middle of a tool: outlined, no line
+    hold(fillet, chamfer.geometry().center().x())
+    assert d.drag.target == "chamfer" and chamfer.styleSheet() != "" and not line().isVisible()
+    hold(fillet, chamfer.geometry().center().x(), 400)      # (moved well away: neither)
+    assert d.drag.target is None and not line().isVisible() and chamfer.styleSheet() == ""
+    keys = tl.keys()
+    let_go(fillet, chamfer.geometry().center().x(), 400)    # let go there: nothing changes
+    assert tl.keys() == keys
+
+
+def test_tools_move_up_and_down_inside_an_open_dropdown(win):
+    """otaolafranc on #114: click a ▾ and hold one of its tools: dragged up or down, a line shows where it will go in
+    the ▾, and it goes there when let go. Clicks in it don't start tools while customizing."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    app, w = win
+    tl, d = _shown_window(app, w, "studio")
+    begun = []
+    w.start_feature = lambda t: begun.append(t)
+    button = tl.in_use["linear_pattern"]
+    assert TL.on_arrow(button, QPoint(button.width() - 4, button.height() // 2))
+    assert not TL.on_arrow(button, QPoint(6, button.height() // 2))
+    assert not TL.on_arrow(tl.in_use["fillet"], QPoint(tl.in_use["fillet"].width() - 4, 10))
+    menu = button.menu()
+    menu.popup(button.mapToGlobal(QPoint(0, button.height())))
+    app.processEvents()
+    acts = menu.actions()
+    assert [a.text() for a in acts] == ["Linear pattern", "Circular pattern", "Curve pattern", "Point pattern"]
+    QTest.mouseClick(menu, Qt.LeftButton, Qt.NoModifier, menu.actionGeometry(acts[1]).center())
+    app.processEvents()
+    assert begun == [] and d.current() == ("tool", "circular_pattern")    # picked in the list, not started
+    menu.setActiveAction(acts[2])
+    QTest.keyClick(menu, Qt.Key_Return)
+    app.processEvents()
+    assert begun == []                                      # (nor from the keyboard)
+    QTest.mousePress(menu, Qt.LeftButton, Qt.NoModifier, menu.actionGeometry(acts[3]).center())   # Point pattern
+    top = menu.actionGeometry(acts[0]).top() + 2
+    QTest.mouseMove(menu, QPoint(30, top))
+    app.processEvents()
+    mline = d.drag.menu_line
+    assert mline is not None and mline.isVisible() and abs(mline.geometry().center().y() - menu.actionGeometry(
+        acts[0]).top()) <= 2
+    assert tl.entry("linear_pattern")[0] == "linear_pattern"     # nothing moves while it's held
+    QTest.mouseRelease(menu, Qt.LeftButton, Qt.NoModifier, QPoint(30, top))
+    for _ in range(3):
+        app.processEvents()
+    assert begun == [] and not menu.isVisible() and not mline.isVisible()
+    assert tl.entry("point_pattern") == ["point_pattern", "linear_pattern", "circular_pattern", "curve_pattern"]
+    assert tl.in_use["point_pattern"].property("icon_name") == "point_pattern"   # the one it shows now
+    assert d.current() == ("tool", "point_pattern") and _saved(w, "studio") is not None
+    b2 = tl.in_use["point_pattern"]                         # and to the end, in the new button's menu
+    m2 = b2.menu()
+    m2.popup(b2.mapToGlobal(QPoint(0, b2.height())))
+    app.processEvents()
+    a2 = m2.actions()
+    QTest.mousePress(m2, Qt.LeftButton, Qt.NoModifier, m2.actionGeometry(a2[0]).center())
+    bottom = m2.actionGeometry(a2[-1]).bottom() - 2
+    QTest.mouseMove(m2, QPoint(30, bottom))
+    QTest.mouseRelease(m2, Qt.LeftButton, Qt.NoModifier, QPoint(30, bottom))
+    for _ in range(3):
+        app.processEvents()
+    assert tl.entry("linear_pattern") == ["linear_pattern", "circular_pattern", "curve_pattern", "point_pattern"]
+    d.close()                                               # closed: the menu's tools start again
+    app.processEvents()
+    b3 = tl.in_use["linear_pattern"]
+    m3 = b3.menu()
+    m3.popup(b3.mapToGlobal(QPoint(0, b3.height())))
+    app.processEvents()
+    QTest.mouseClick(m3, Qt.LeftButton, Qt.NoModifier, m3.actionGeometry(m3.actions()[1]).center())
+    app.processEvents()
+    assert begun == ["circular_pattern"]
+
+
 def test_letting_go_of_a_tool_on_another_puts_them_under_one_dropdown(win):
     app, w = win
     tl, d = _shown_window(app, w, "studio")

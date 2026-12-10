@@ -60,10 +60,12 @@ menus and plugins included; add, remove and drag them into order. *Reset to defa
 set. (In a sketch, `S` used to pick Select; `Esc` does that.)
 
 **Customize toolbar**: right-click a toolbar (or View → *Customize toolbar…*) to lay its tools out the way you want,
-as in Onshape. While that window is open, drag tools along the toolbar to move them; let go of one over the middle of
-another (it's outlined) and they share a ▾ button; drag one onto the window to take it off the toolbar, and a row
-from the window's list onto the toolbar to put it there. Clicking a tool then picks it in the list rather than
-starting it. The list runs from the toolbar's left end (top) to its right end, with a ▾ button's tools under it: drag
+as in Onshape. While that window is open, hold a tool and drag it along the toolbar: a line shows where it will go,
+and it goes there when you let go (before the first tool or after the last too). Let go of it over the middle of
+another tool (it's outlined) and they share a ▾ button; let go of it over the window and it comes off the toolbar.
+Open a ▾ with its arrow and drag its tools up or down in it, a line showing where (the first is the one the button
+shows). A row dragged from the window's list onto the toolbar goes where the line shows. Clicking a tool then picks
+it in the list rather than starting it. The list runs from the toolbar's left end (top) to its right end, with a ▾ button's tools under it: drag
 rows to move them, a tool onto another to share a ▾ or out of its ▾ to give it a button of its own, and untick what
 you don't want on the toolbar. The buttons under the list do the same from the keyboard (`Alt+Up` / `Alt+Down`,
 `Alt+Right` into the ▾ above, `Alt+Left` out of a ▾). A ▾ holds sketch tools or commands, not both, and a few
