@@ -1,0 +1,158 @@
+"""Sekme grupları: + menüsündeki "Create Group…", gruba sekme ekleme / çıkarma, grubun penceresinde arama, gruptaki
+sekmelerin şeritte gizlenmesi, grubun içinde yeni sekme açma, yeniden adlandırma ve silme."""
+import os
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+
+import pytest  # noqa: E402
+
+from frame_helpers import add_box, new_doc  # noqa: E402
+
+
+@pytest.fixture()
+def win():
+    """Üç sekmeli pencere: içinde kutu olan "Parts", boş "Bracket" ve "Asm" montajı."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    app = QApplication.instance() or QApplication([])
+    QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.No)
+    from freeshape.ui.mainwindow import MainWindow
+    w = MainWindow()
+    w.resize(1200, 800)
+    doc = new_doc()
+    add_box(doc, 0, 0, 100, 100, 50)
+    doc.name = "Parts"
+    w._add_tab(doc)
+    w.new_doc()
+    w.doc.name = "Bracket"
+    w.new_assembly()
+    w.doc.name = "Asm"
+    app.processEvents()
+    yield w
+    w.asm.insert_panel.hide() if hasattr(w.asm, "insert_panel") and w.asm.insert_panel is not None else None
+    for d in w.docs.values():
+        d.dirty = False
+    w.close()
+
+
+def key_of(w, name):
+    return next(k for k, d in w.docs.items() if d.name == name)
+
+
+def strip(w):
+    """Şeritte görünen sekmelerin adları."""
+    t = w.tabs
+    return [w.docs[t.tabData(i)].name for i in range(t.count()) if t.isTabVisible(i)]
+
+
+def test_the_plus_menu_creates_a_group(win, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    tg = win.tab_groups
+    create = next(a for a in win._plus_menu.actions() if a.text() == "Create Group…")
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Steel", True)))
+    create.trigger()
+    assert [g.name for g in tg.groups] == ["Steel"] and [b.text() for b in tg.buttons] == ["Steel (0)"]
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (k.get("text", ""), False)))
+    create.trigger()                                                   # vazgeçilirse grup açılmaz
+    assert len(tg.groups) == 1
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Steel", True)))
+    create.trigger()                                                   # aynı ad: ayırt edilir
+    assert [g.name for g in tg.groups] == ["Steel", "Steel (2)"]
+
+
+def test_tabs_go_into_a_group_and_come_out(win):
+    tg = win.tab_groups
+    names = [n for n in strip(win)]
+    assert {"Parts", "Bracket", "Asm"} <= set(names)
+    g = tg.new_group("Frame")
+    tg.add(g, key_of(win, "Parts"))
+    tg.add(g, key_of(win, "Asm"))                                      # açık sekme: grupta ama şeritte görünür
+    assert [win.docs[k].name for k in g.keys] == ["Parts", "Asm"]
+    assert "Parts" not in strip(win) and "Asm" in strip(win) and "Bracket" in strip(win)
+    assert tg.buttons[0].text() == "Frame (2)" and tg.buttons[0].isChecked()
+    win.tabs.setCurrentIndex(win._tab_index(win.docs[key_of(win, "Bracket")]))
+    assert "Asm" not in strip(win) and "Parts" not in strip(win) and not tg.buttons[0].isChecked()
+    tg.open_tab(key_of(win, "Parts"))                                  # gruptan açılan sekme şeritte görünür
+    assert win.doc.name == "Parts" and "Parts" in strip(win) and tg.buttons[0].isChecked()
+    other = tg.new_group("Other")
+    tg.add(other, key_of(win, "Asm"))                                  # bir sekme tek grupta: taşınır
+    assert [win.docs[k].name for k in g.keys] == ["Parts"] and [win.docs[k].name for k in other.keys] == ["Asm"]
+    tg.take_out(key_of(win, "Asm"))
+    assert other.keys == [] and "Asm" in strip(win)
+    win.docs[key_of(win, "Parts")].dirty = False
+    win.close_tab(win._tab_index(win.docs[key_of(win, "Parts")]))      # kapanan sekme gruptan düşer
+    assert g.keys == [] and tg.buttons[0].text() == "Frame (0)"
+
+
+def test_the_group_window_lists_searches_adds_and_removes(win):
+    from PySide6.QtWidgets import QApplication
+    tg = win.tab_groups
+    g = tg.new_group("Frame", keys=[key_of(win, "Parts")])
+    win.show()
+    tg.buttons[0].click()
+    pop = tg.popup
+    QApplication.processEvents()
+    assert pop.isVisible() and pop.title.text() == "Frame"
+    rows = pop.visible_rows()
+    assert rows[0] == ("Parts", True) and ("Bracket", False) in rows and ("Asm", False) in rows
+    pop.search.setText("br")                                           # arama: adı içerenler kalır
+    assert pop.visible_rows() == [("Bracket", False)]
+    pop.search.setText("zzz")
+    assert pop.visible_rows() == [] and not pop.empty.isHidden() and "zzz" in pop.empty.text()
+    pop.search.setText("")
+    add = next(side for key, member, _row, _name, side in pop.rows if key == key_of(win, "Bracket"))
+    assert add.text() == "+"
+    add.click()                                                        # + : gruba ekler, pencere açık kalır
+    assert [win.docs[k].name for k in g.keys] == ["Parts", "Bracket"] and pop.isVisible()
+    assert pop.visible_rows()[:2] == [("Parts", True), ("Bracket", True)]
+    out = next(side for key, member, _row, _name, side in pop.rows if key == key_of(win, "Parts"))
+    assert out.text() == "×"
+    out.click()                                                        # × : gruptan çıkarır, sekme açık kalır
+    assert [win.docs[k].name for k in g.keys] == ["Bracket"] and "Parts" in strip(win)
+    name = next(name for key, member, _row, name, _side in pop.rows if key == key_of(win, "Bracket"))
+    name.click()                                                       # ada tıklamak sekmeyi açar, pencereyi kapatır
+    assert win.doc.name == "Bracket" and not pop.isVisible()
+
+
+def test_new_tabs_can_be_created_inside_a_group(win):
+    tg = win.tab_groups
+    g = tg.new_group("Frame")
+    count = win.tabs.count()
+    tg.create_in(g, "studio")
+    assert win.tabs.count() == count + 1 and g.keys == [id(win.doc)] and win.doc.kind == "studio"
+    tg.create_in(g, "assembly")
+    assert win.doc.kind == "assembly" and len(g.keys) == 2
+    win.show()
+    pop = tg.show_popup(g)
+    assert set(pop.new_buttons) == {"studio", "assembly", "drawing"}
+    pop.new_buttons["studio"].click()
+    assert len(g.keys) == 3 and not pop.isVisible()
+
+
+def test_groups_are_renamed_deleted_and_offered_on_the_tab_menu(win, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMenu
+    tg = win.tab_groups
+    g = tg.new_group("Frame", keys=[key_of(win, "Parts")])
+    tg.rename(g, "Steel")
+    assert tg.buttons[0].text() == "Steel (1)"
+    m = QMenu()
+    tg.fill_tab_menu(m, key_of(win, "Bracket"))
+    move = next(a for a in m.actions() if a.text() == "Move to group").menu()
+    assert [a.text() for a in move.actions() if a.text()] == ["Steel", "New group…"]
+    next(a for a in move.actions() if a.text() == "Steel").trigger()
+    assert [win.docs[k].name for k in g.keys] == ["Parts", "Bracket"]
+    m = QMenu()
+    tg.fill_tab_menu(m, key_of(win, "Bracket"))
+    next(a for a in m.actions() if a.text() == "Take out of “Steel”").trigger()
+    assert [win.docs[k].name for k in g.keys] == ["Parts"]
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Loose", True)))
+    m = QMenu()
+    tg.fill_tab_menu(m, key_of(win, "Asm"))
+    move = next(a for a in m.actions() if a.text() == "Move to group").menu()
+    next(a for a in move.actions() if a.text() == "New group…").trigger()
+    assert [x.name for x in tg.groups] == ["Steel", "Loose"] and tg.groups[1].keys == [key_of(win, "Asm")]
+    tg.delete(g)                                                       # silinen grubun sekmeleri şeride döner
+    assert [x.name for x in tg.groups] == ["Loose"] and "Parts" in strip(win) and len(tg.buttons) == 1
+    assert win.tabs.count() >= 3

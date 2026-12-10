@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Tab groups** — the **+** beside the tabs also offers *Create Group…*. A group is a button on the tab strip that
+  holds any of your open tabs (Part Studios, Assemblies, Drawings); its tabs stay off the strip, except the one you
+  are in. Click the group to search its tabs, open one, take one out (×), add another tab (+) or create a new Part
+  Studio, Assembly or Drawing inside it; right-click a tab for *Move to group*, or a group to rename or delete it
+  (its tabs stay open). Groups last for the session, as open tabs do.
 - **Selection boxes show what a row is** — with the mouse over a pick's row in a feature dialog's selection box, that
   pick (edge, corner, face, part, sketch curve …) stands out in red in the view, over everything else, so it is plain
   what the row's × will take out. In the Frame tool a face, part or sketch on the path shows by the edges Frame
