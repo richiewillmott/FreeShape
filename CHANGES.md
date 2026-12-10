@@ -1,5 +1,15 @@
 # FreeShape revisions
 
+
+## Unreleased
+
+- **Clicks in an open feature land on the parts before it** (#109, PR #110 by Tanops) — while a feature's dialog is
+  open, the view shows the parts as they were before it, and that's what you pick on; the feature's result is drawn
+  over them, see-through, as in Onshape. A face clicked in a Fillet's or Chamfer's edges box is the face before the
+  fillet, so a bigger radius no longer gives "Missing edge reference", and a face whose edges are partly picked gets
+  the rest added rather than swapped (all picked: the click takes them out). A pattern's copies can't be picked into
+  that pattern, from the view or the Parts list. Thanks to otaolafranc for spotting the real cause.
+
 ## 3.1.0
 
 **FreeShape 3.1: features that follow your edits.** Faces and edges are named after the sketch curves they came from,
