@@ -503,8 +503,44 @@ def test_tag_alignment_points_and_hidden_default_points():
     _f, why = add_frame(doc, path, expect_error=True, align="tl", **params)
     assert "hides the default alignment points" in why
     doc.delete_features([doc.features[-1]["id"]])
+    _f, why = add_frame(doc, path, expect_error=True, align="corner:0", **params)      # köşeler de gizlenir
+    assert "hides the default alignment points" in why
+    doc.delete_features([doc.features[-1]["id"]])
     _f, why = add_frame(doc, path, expect_error=True, align="tag:3", **params)
     assert "alignment point" in why
+
+
+def test_alignment_at_a_picked_sketch_point_of_the_profile():
+    doc = new_doc()
+    fid, region, pts = profile_sketch(doc)
+    path, (lines, _) = add_sketch(doc, polyline([(100, 100), (200, 100)]))
+    path = [curve(path, lines[0])]
+    params = dict(source="sketch", profile=[region])
+    corner_pt = sketch_vertex(doc, fid, pts[2])                                # çizimde (30, 20)
+
+    def spans(parts):
+        lo, hi = bbox(parts[0].shape)
+        return sorted([(round(float(lo[k] - c), 6) + 0.0, round(float(hi[k] - c), 6) + 0.0)
+                       for k, c in ((1, 100), (2, 0))])
+
+    labels = [lab for v, lab in FR.align_options(doc.state, params) if v.startswith("corner:")]
+    assert labels == ["Corner 1 (0, 20)", "Corner 2 (30, 20)", "Corner 3 (0, 0)", "Corner 4 (30, 0)"]
+    _f, parts = add_frame(doc, path, align="corner:1", **params)               # listeden: (30, 20) köşesi yolda
+    assert spans(parts) == [(-30.0, 0.0), (-20.0, 0.0)]
+    _f, parts = add_frame(doc, path, align="bl", align_at=[corner_pt], **params)   # seçilen nokta listedekinin yerine
+    assert spans(parts) == [(-30.0, 0.0), (-20.0, 0.0)]
+    _f, parts = add_frame(doc, path, align_at=[corner_pt], align_offset=True, align_dx=30.0, align_dy=20.0, **params)
+    assert spans(parts) == [(0.0, 20.0), (0.0, 30.0)]                          # ofsetle köşe yerine orijin yolda
+    _f, mirrored = add_frame(doc, path, align_at=[corner_pt], mirror=True, **params)
+    _f, by_box = add_frame(doc, path, align="tl", mirror=True, **params)       # aynalı kesitte o köşe sol üstte
+    assert np.allclose(bbox(mirrored), bbox(by_box), atol=1e-6)
+    # kütüphane profilinde seçilen nokta kullanılmaz
+    _f, a = add_frame(doc, path, align_at=[corner_pt], **SHARP_TUBE)
+    _f, b = add_frame(doc, path, **SHARP_TUBE)
+    assert np.allclose(bbox(a), bbox(b), atol=1e-6)
+    other, (_l, opts) = add_sketch(doc, polyline([(0, 0), (5, 5)]), plane="Top")
+    _f, why = add_frame(doc, path, expect_error=True, align_at=[sketch_vertex(doc, other, opts[1])], **params)
+    assert "isn't on the profile's sketch plane" in why
 
 
 def test_default_points_stay_available_with_a_tag():

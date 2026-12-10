@@ -7,13 +7,14 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
-                               QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout)
+                               QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import frames as FR
 from .. import units as U
+from . import theme
 
 FEATURES = ("frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list")
 
@@ -67,14 +68,27 @@ def schemas(num, choice, check, flip, sel, segments):
         num("c_tf", "Flange thickness", visible=custom("c_tf"), minimum=0.01),
         num("c_r", "Corner radius", visible=custom("c_r"), minimum=0),
         sel("profile", "Sketch profile (closed sketch region)", {"region"}, visible=lambda p: not library(p)),
-        sel("path", "Sketch curves, edges, faces and vertices to follow", {"edge", "vertex", "sketch_edge"}),
-        {**choice("align", "Alignment", lambda dlg: FR.align_options(dlg.base_state, dlg.feature["params"])),
-         "live": True},
+        # (edge_only + face + part: a face or a part stays one pick, and the frame follows its edges; "sketch": a
+        #  sketch clicked in the feature list is one pick too, and the frame follows all of its curves)
+        sel("path", "Sketches, sketch curves, edges, faces, parts and vertices to follow",
+            {"edge_only", "face", "part", "vertex", "sketch_edge", "sketch"}),
+        # the profile as it sits on the path, with every alignment point on it (corners numbered); click to choose
+        {"t": "widget", "key": "_picture", "make": ProfilePicture,
+         "visible": lambda p: library(p) or bool(p.get("profile"))},
+        # (live: the points of a tagged sketch profile and the corners of the profile chosen are listed too)
+        {**choice("align", "Alignment", lambda dlg: FR.align_options(dlg.base_state, dlg.feature["params"]),
+                  visible=lambda p: library(p) or not p.get("align_at")), "live": True},
+        sel("align_at", "Or align at a sketch point of the profile (optional)", {"sketch_vertex"}, multi=False,
+            visible=lambda p: not library(p)),
+        check("align_offset", "Offset from the alignment point"),
+        num("align_dx", "Offset X", visible=lambda p: bool(p.get("align_offset"))),
+        num("align_dy", "Offset Y", visible=lambda p: bool(p.get("align_offset"))),
         check("lock", "Lock profile faces"),
         sel("lock_faces", "Faces the profile stays square to", {"face"}, visible=lambda p: bool(p.get("lock"))),
         check("merge", "Merge tangent segments"),
-        num("angle", "Angle", unit="deg"),
+        # (the angle is measured from the reference: no reference, no turn — so its box comes with the reference)
         sel("ref", "Angle reference (edge, axis or plane; optional)", {"axis", "plane"}, multi=False),
+        num("angle", "Angle", unit="deg", visible=lambda p: bool(p.get("ref"))),
         check("mirror", "Mirror across Y axis"),
         choice("corner", "Default corner type", FR.CORNERS),
         flip("flip", "Flip corner", inline="corner", visible=lambda p: p.get("corner") in ("butt", "coped")),
@@ -82,9 +96,9 @@ def schemas(num, choice, check, flip, sel, segments):
     ]
     for key, label in (("ov_miter", "Miter at"), ("ov_butt", "Butt at"), ("ov_coped", "Coped butt at"),
                        ("ov_none", "None at"), ("ov_flip", "Flip corner at")):
-        frame.append(sel(key, label + " (corners)", {"vertex"}, visible=overrides))
+        frame.append(sel(key, label + " (corners)", {"corner"}, visible=overrides))    # (see corner_click)
     frame += [
-        info("_corners", lambda p: "Click one of the corner boxes, then the corner markers on the path."
+        info("_corners", lambda p: "Click one of the corner boxes, then the corner points on the path."
              if overrides(p) else ""),
         check("limit", "Limit frame ends"),
         sel("limit_start", "Start limit (plane, face or part)", {"plane", "face", "part"}, multi=False,
@@ -201,6 +215,157 @@ def schemas(num, choice, check, flip, sel, segments):
             "cut_list": cut_list}
 
 
+class ProfilePicture(QWidget):
+    """Frame diyaloğundaki kesit resmi: kesit yola yerleştirileceği gibi (X sağa, Y yukarı; aynalama uygulanmış),
+    üzerinde "Alignment" listesindeki bütün noktalar — köşeler listedeki numaralarıyla — ve seçili olan. Ofset
+    verildiyse yolun geçtiği yer artı işaretiyle gösterilir. Bir noktaya tıklamak onu listede seçer."""
+    HEIGHT, MARGIN, REACH = 136, 20, 9.0
+    DOT, DOT_PICKED = 3.5, 5.5
+
+    def __init__(self, dialog):
+        super().__init__()
+        self.dialog, self.data, self.hover = dialog, None, None
+        self.setFixedHeight(self.HEIGHT)
+        self.setMouseTracking(True)
+        self.refresh()
+
+    def refresh(self):
+        d = self.dialog
+        try:
+            self.data = FR.profile_picture(d.base_state, d.feature["params"])
+        except Exception:                                  # resim yardımcıdır: diyaloğu hiçbir zaman durdurmaz
+            self.data = None
+        self.hover = None
+        self.update()
+
+    def clickable(self):
+        """Noktalar tıklanabilir mi: çizimde bir nokta seçildiyse hizalama odur, liste (ve resim) seçmez."""
+        return self.data is not None and not self.data["picked"]
+
+    def _mapper(self):
+        data = self.data
+        every = list(data["loops"]) + [np.array([xy for _v, _l, xy in data["points"]], float).reshape(-1, 2)]
+        if data["path"] is not None:
+            every.append(np.array([data["path"], data["at"]], float))
+        pts = np.vstack(every)
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+        span = np.maximum(hi - lo, 1e-9)
+        k = min((self.width() - 2 * self.MARGIN) / span[0], (self.height() - 2 * self.MARGIN) / span[1])
+        mid, cx, cy = (lo + hi) / 2, self.width() / 2, self.height() / 2
+        return lambda q: QPointF(cx + (q[0] - mid[0]) * k, cy - (q[1] - mid[1]) * k)
+
+    def position(self, value):
+        """Bir "Alignment" seçeneğinin resimdeki yeri (QPointF); yoksa None."""
+        if self.data is None:
+            return None
+        to = self._mapper()
+        return next((to(xy) for v, _l, xy in self.data["points"] if v == value), None)
+
+    def _at(self, pos):
+        """İmlecin altındaki nokta: (seçenek, adı) ya da None. Üst üste gelenlerde köşeler, etiket noktaları önce."""
+        if self.data is None:
+            return None
+        to, best = self._mapper(), (self.REACH, None)
+        for value, label, xy in reversed(self.data["points"]):
+            q = to(xy)
+            d = float(np.hypot(q.x() - pos.x(), q.y() - pos.y()))
+            if d < best[0] - 1e-9:
+                best = (d, (value, label))
+        return best[1]
+
+    def mouseMoveEvent(self, e):
+        hit = self._at(e.position())
+        self.hover = hit[0] if hit else None
+        self.setToolTip(hit[1] if hit else "")
+        self.setCursor(Qt.PointingHandCursor if hit and self.clickable() else Qt.ArrowCursor)
+        self.update()
+
+    def leaveEvent(self, _e):
+        self.hover = None
+        self.update()
+
+    def mousePressEvent(self, e):
+        hit = self._at(e.position())
+        if e.button() != Qt.LeftButton or hit is None or not self.clickable():
+            return
+        cb = self.dialog.widgets.get("align")
+        i = cb.findData(hit[0]) if cb is not None else -1
+        if i >= 0:
+            cb.setCurrentIndex(i)                          # (diyaloğun kendi yolu: ayar, önizleme, yenileme)
+
+    def _label_spot(self, q, shape, taken):
+        """Bir noktanın numarasının yeri: çevresindeki sekiz yönden, öteki noktalardan ve numaralardan en uzak,
+        tercihen kesitin dışında ve resmin içinde kalanı."""
+        best = (-1e9, q)
+        for k in range(8):
+            a = math.pi / 4 * k
+            c = QPointF(q.x() + 12 * math.cos(a), q.y() - 12 * math.sin(a))
+            score = min(math.hypot(c.x() - t.x(), c.y() - t.y()) for t in taken if t is not q)
+            score -= 6 if shape.contains(c) else 0
+            score -= 40 if not (8 <= c.x() <= self.width() - 8 and 7 <= c.y() <= self.height() - 7) else 0
+            if score > best[0] + 1e-9:
+                best = (score, c)
+        return best[1]
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(theme.BORDER), 1))
+        p.setBrush(QColor(theme.PANEL_ALT))
+        p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 4, 4)
+        data = self.data
+        if data is None:
+            p.setPen(QColor(theme.TEXT_MUTED))
+            p.drawText(self.rect(), Qt.AlignCenter, "No profile to show")
+            return
+        to = self._mapper()
+        rgb = lambda c: QColor.fromRgbF(*c)                # noqa: E731
+        shape = QPainterPath()
+        shape.setFillRule(Qt.OddEvenFill)                  # iç hatlar boşluk olur
+        for loop in data["loops"]:
+            shape.addPolygon(QPolygonF([to(q) for q in loop]))
+            shape.closeSubpath()
+        p.setPen(QPen(QColor(theme.TEXT), 1.2))
+        p.setBrush(QColor(theme.ACCENT_SOFT))
+        p.drawPath(shape)
+        font = QFont(self.font())
+        font.setPointSizeF(max(6.5, font.pointSizeF() - 1.5))
+        p.setFont(font)
+        rim = QPen(rgb(theme.EDGE), 1)
+        at = data["at"]
+        current = None if data["picked"] else self.dialog.feature["params"].get("align") or "origin"
+        taken = [to(xy) for _v, _l, xy in data["points"]]  # numaraların üstüne gelmemesi gerekenler
+        for value, _label, xy in data["points"]:
+            q, chosen = to(xy), value == current
+            r = self.DOT_PICKED if chosen else self.DOT
+            p.setPen(rim)
+            p.setBrush(rgb(theme.SELECT) if chosen else rgb(theme.HOVER) if value == self.hover and self.clickable()
+                       else rgb(theme.SKETCH_FREE))
+            p.drawEllipse(q, r, r)
+            text = ""
+            if value.startswith("corner:"):                # listedeki "Corner 3" → 3
+                text = str(int(value[7:]) + 1)
+            elif value.startswith("tag:"):                 # etiketin "Profile point 2"si → P2
+                text = "P" + str(int(value[4:]) + 1)
+            if text:
+                c = self._label_spot(q, shape, taken)
+                taken.append(c)
+                p.setPen(QColor(theme.TEXT))
+                p.drawText(QRectF(c.x() - 12, c.y() - 8, 24, 16), Qt.AlignCenter, text)
+        if data["picked"] and at is not None:              # çizimde seçilen nokta
+            p.setPen(rim)
+            p.setBrush(rgb(theme.SELECT))
+            p.drawEllipse(to(at), self.DOT_PICKED, self.DOT_PICKED)
+        path = data["path"]
+        if path is not None and at is not None and tuple(path) != tuple(at):      # ofset: yolun geçtiği yer
+            a, b = to(at), to(path)
+            p.setPen(QPen(QColor(theme.TEXT_MUTED), 1, Qt.DashLine))
+            p.drawLine(a, b)
+            p.setPen(QPen(QColor(theme.ERROR), 1.6))
+            p.drawLine(QPointF(b.x() - 6, b.y()), QPointF(b.x() + 6, b.y()))
+            p.drawLine(QPointF(b.x(), b.y() - 6), QPointF(b.x(), b.y() + 6))
+
+
 def cut_list_summary(dialog):
     """Cut list diyaloğunun bilgi satırı: tablo kaç satır, kaç parça olacak."""
     try:
@@ -214,56 +379,86 @@ def cut_list_summary(dialog):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Frame diyaloğu: köşeleri ekrandan seçmek
+# Frame diyaloğu: yol vurguları ve köşeleri ekrandan seçmek
 # ---------------------------------------------------------------------------------------------------------
-# FreeShape, diyalogdaki seçimleri ekranda vurgular ve bir vurguya tıklamayı "bu seçimi kaldır" sayar. Yolun
-# köşeleri seçili eğrilerin tam üzerindedir; bu yüzden bir köşe kutusu ("Miter at", "Flip corner at"…) etkinken
-# köşeye tıklamak köşeyi seçmek yerine yol eğrisini seçimden çıkarırdı. FeatureDialog bu iki işlevi çağırır:
+# FeatureDialog bu üç işlevi çağırır:
 #
-#   with_corner_markers  "Corner overrides" açıkken yolun her köşesine bir işaret (tel kafes elmas) koyar ve yol
-#                        vurgularını köşelerde biraz kısaltır. İşaretler FreeShape'in kendi vurgularıdır: fare
-#                        üzerine gelince renk değiştirir, tıklanabilir.
-#   corner_click         bir köşe işaretine (ya da yol eğrisinin ucuna) tıklamayı etkin köşe kutusuna köşe olarak
-#                        ekler; köşe zaten o kutudaysa çıkarır. Çizim gizliyken de çalışır.
+#   frame_overlays  Yol kutusundaki yüz, parça (nesne) ve çizim seçimlerini kenarlarıyla vurgular: Frame onların
+#                   kenarlarını izler. "Corner overrides" açıkken yolun her köşesine çizimdeki noktalar gibi ekranda
+#                   sabit boyutlu bir nokta koyar; bir köşe kutusunda seçili köşenin noktası seçim rengindedir ve
+#                   biraz büyüktür. Bir köşe kutusu etkinken öteki vurgular yalnızca görünür (tıklanmaz).
+#   through_highlight  etkin olmayan bir kutunun vurgusuna gelen tıklamayı alttaki geometriye çevirir.
+#   corner_click    köşe noktasına tıklamayı etkin köşe kutusuna köşe olarak ekler; köşe zaten o kutudaysa çıkarır.
+#                   Köşe kutusu etkinken başka hiçbir şey seçilmez (kutuların seçim türü "corner"dır: modelde
+#                   hiçbir şeyi seçilebilir yapmaz).
+#
+# Köşeler motorun kendi yol ağından gelir (frames.Network): bir segment ucunun başka bir uçla ya da içinden geçen
+# bir segmentle buluştuğu düğümler. Teğet birleşip tek segment olan eğrilerin ek yeri köşe değildir.
 TYPE_BOXES = ("ov_miter", "ov_butt", "ov_coped", "ov_none")
 CORNER_BOXES = TYPE_BOXES + ("ov_flip",)
-CORNER_RADIUS = 14.0                                # ekranda piksel: yol eğrisinin ucu sayılacak uzaklık
-MARK = "_frame_corner"                              # köşe işaretlerinin vurgu anahtarı
+MARK = "_frame_corner"                              # köşe noktalarının vurgu anahtarı
+DOT, DOT_PICKED = 7.0, 9.0                          # ekranda piksel (çizim noktaları gibi)
+WHOLE = ("face", "part", "sketch")                  # tek seçim olarak duran, kenarları izlenen yol öğeleri
 _TOL = 10 * FR.NODE_TOL
 
 
-def _vertex_item(state, ref, point):
-    """Bir yol seçiminin (çizim eğrisi ya da parça kenarı) `point` ucundaki köşe: ("vertex", ref) ya da None."""
+def _path_items(dialog):
+    return [tuple(it) for it in dialog.fields["path"].items]
+
+
+def _corners(dialog):
+    """Yolun köşe konumları. Yol ve "Merge tangent segments" değişmedikçe yeniden hesaplanmaz."""
+    items = _path_items(dialog)
+    merge = bool(dialog.feature["params"].get("merge", True))
+    key = (id(dialog.base_state), repr(items), merge)
+    cached = dialog.__dict__.get("_frame_net")
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    corners = []
+    if items:
+        try:
+            ctx = FR._ctx(dialog.base_state, {"id": dialog.feature["id"], "params": {"path": items}})
+            net = FR.Network(FR.path_edges(ctx), merge)
+            corners = [np.asarray(net.pos[n], float) for n in range(len(net.pos))
+                       if net.ends[n] and len(net.ends[n]) + len(net.through[n]) >= 2]
+        except Exception:                               # eksik ya da bozuk seçim: hata satırı zaten söyler
+            corners = []
+    dialog._frame_net = (key, corners)
+    return corners
+
+
+def _corner_item(dialog, point):
+    """`point` konumundaki köşe, köşe kutusu seçimi olarak: yolun çizimlerinden birinin o noktadaki çizim noktası
+    (çizimi izler), yoksa yolun parçalarından birinin o noktadaki köşesi. ("vertex", ref) ya da None."""
     from .. import features as F
-    if ref.get("kind") == "sketch_curve":
-        sr = state.sketches[ref["sketch"]]
+    from .. import kernel as K
+    state = dialog.base_state
+    sketches, parts = [], []
+    for kind, ref in _path_items(dialog):
+        if kind == "sketch":
+            sketches.append(ref)
+        elif kind == "part":
+            parts.append(ref)
+        elif isinstance(ref, dict):
+            if ref.get("sketch") is not None:
+                sketches.append(ref["sketch"])
+            elif ref.get("part") is not None:
+                parts.append(ref["part"])
+    for sid in dict.fromkeys(sketches):
+        sr = state.sketches.get(sid)
+        if sr is None:
+            continue
         for point_id, uv in sr.sketch.points.items():
             if np.linalg.norm(np.asarray(sr.plane.to_world(*uv), float) - point) < FR.NODE_TOL:
-                return ("vertex", F.sketch_point_ref(sr, ref["sketch"], point_id))
-        return None
-    part = state.parts[ref["part"]]
-    return ("vertex", F.make_vertex_ref(part.id, point, part.shape))
-
-
-def _corner_item(dialog, item, xy):
-    """Seçili bir yol eğrisinin tıklamaya yakın ucu, köşe seçimi olarak: ("vertex", ref) ya da None."""
-    from .. import features as F
-    kind, ref = item
-    if kind != "edge":
-        return None
-    state, cam = dialog.base_state, dialog.main.viewport.cam
-    _part, shape = F.resolve(state, ref, "edge")
-    best, best_d = None, CORNER_RADIUS
-    for sub in FR._edges(shape):
-        edge = FR.Edge(sub)
-        if edge.closed:
+                return ("vertex", F.sketch_point_ref(sr, sid, point_id))
+    for pid in dict.fromkeys(parts):
+        part = state.parts.get(pid)
+        if part is None:
             continue
-        for p in (edge.p0, edge.p1):
-            sx, sy = cam.to_screen(np.array([p], float))[0][:2]
-            d = math.hypot(float(sx) - xy[0], float(sy) - xy[1])
-            if d < best_d:
-                best, best_d = p, d
-    return None if best is None else _vertex_item(state, ref, best)
+        every = np.asarray(K.vertex_points(part.shape), float).reshape(-1, 3)
+        if len(every) and float(np.linalg.norm(every - point, axis=1).min()) < FR.NODE_TOL:
+            return ("vertex", F.make_vertex_ref(pid, point, part.shape))
+    return None
 
 
 def _toggle_corner(dialog, box, item):
@@ -279,94 +474,89 @@ def _toggle_corner(dialog, box, item):
             for old in list(other.items):
                 if np.linalg.norm(np.asarray(old[1].get("c", here + 1.0), float) - here) < FR.NODE_TOL:
                     other.toggle(old)
+    for old in list(box.items):                         # aynı köşe başka bir seçimle (parça köşesi / çizim noktası)
+        if np.linalg.norm(np.asarray(old[1].get("c", here + 1.0), float) - here) < FR.NODE_TOL:
+            box.toggle(old)
+            return
     box.toggle(item)
 
 
-def corner_click(dialog, pick):
-    """Köşe işaretine ya da (köşe kutusu etkinken) yol vurgusuna gelen tıklama; True: işlendi."""
-    if dialog.ftype != "frame" or pick.kind != "overlay":
-        return False
+def on_corner_box(dialog):
     active = dialog.active_field
-    on_box = active is not None and active.key in CORNER_BOXES
-    if pick.key[0] == MARK:
-        if on_box:
-            ref, point = dialog.__dict__.get("_frame_corners", [])[pick.key[1]]
-            _toggle_corner(dialog, active, _vertex_item(dialog.base_state, ref, point))
-        else:
+    return dialog.ftype == "frame" and active is not None and active.key in CORNER_BOXES
+
+
+def corner_click(dialog, pick):
+    """Frame diyaloğunda köşe noktasına gelen tıklama; True: işlendi (ya da bir köşe kutusu etkinken yok sayıldı:
+    köşe kutuları yalnızca köşe alır)."""
+    if dialog.ftype != "frame":
+        return False
+    on_box = on_corner_box(dialog)
+    if pick.kind == "overlay" and isinstance(pick.key, tuple) and pick.key[0] == MARK:
+        corners = dialog.__dict__.get("_frame_corners", [])
+        if not on_box:
             dialog.main.status.showMessage(
                 "Click one of the corner boxes first (Miter at, Butt at…), then the corner.", 6000)
+        elif pick.key[1] < len(corners):
+            _toggle_corner(dialog, dialog.active_field, _corner_item(dialog, corners[pick.key[1]]))
         return True
-    if on_box and pick.key[0] in CORNER_BOXES and pick.key[0] != active.key:
-        # başka bir köşe kutusunda seçili köşe: etkin kutuya geçer (yoksa ikisinde birden kalırdı)
-        _toggle_corner(dialog, active, dialog.fields[pick.key[0]].items[pick.key[1]])
-        return True
-    if on_box and pick.key[0] == "path":
-        _toggle_corner(dialog, active, _corner_item(dialog, dialog.fields["path"].items[pick.key[1]],
-                                                    dialog.main.viewport.last_click))
-        return True
-    return False
+    return on_box
 
 
-def _marker(point, r, picked=False):
-    """Köşe işareti: `point` çevresinde r yarıçaplı tel kafes sekiz yüzlü (her yönden elmas görünür). Bir köşe
-    kutusunda seçili köşeninki iç içe iki elmastır: daha büyük ve dolu görünür."""
-    x, y, z = np.eye(3) * r
-    wire = [x, y, -x, -y, x, z, -x, -z, x, y, z, -y, -z, y]
-    if picked:
-        wire = [d * 1.5 for d in wire] + [y * 1.5] + wire
-    return np.array([point + d for d in wire])
+def through_highlight(dialog, pick):
+    """Frame diyaloğunda başka bir kutunun vurgusuna gelen tıklama o kutuyu değiştirmez: tıklama, vurgunun
+    altındaki geometriye — etkin kutunun alabileceği şeye — gider. (FreeShape'te vurguya tıklamak seçimi kutusundan
+    çıkarır; "Angle reference" etkinken yoldaki bir çizgiye tıklamak çizgiyi yoldan çıkarırdı.) Döndürdüğü:
+    işlenecek seçim, ya da None (altta etkin kutunun alacağı bir şey yok: yok sayılır)."""
+    if dialog.ftype != "frame" or pick.kind != "overlay" or not isinstance(pick.key, tuple):
+        return pick
+    box, active = dialog.fields.get(pick.key[0]), dialog.active_field
+    if box is None or active is None or box is active or not dialog._field_shown(active):
+        return pick
+    vp = dialog.main.viewport
+    xy = getattr(vp, "last_click", None)
+    if xy is None:
+        return None
+    return vp.pick(xy[0], xy[1], kinds=set(vp.select_filter or ()))    # (türler verilince vurgular atlanır)
 
 
-def _shorten(poly, at_end, gap):
-    """Çoklu çizginin başından (ya da sonundan) `gap` kadarını atar; çizgi bunun için fazla kısaysa dokunmaz."""
-    pts = poly[::-1] if at_end else poly
-    steps = np.linalg.norm(np.diff(pts, axis=0), axis=1)
-    along = np.concatenate([[0.0], np.cumsum(steps)])
-    if along[-1] < 4.0 * gap:
-        return poly
-    k = int(np.searchsorted(along, gap, side="right"))
-    start = pts[k - 1] + (pts[k] - pts[k - 1]) * ((gap - along[k - 1]) / max(steps[k - 1], 1e-12))
-    pts = np.vstack([start, pts[k:]])
-    return pts[::-1] if at_end else pts
-
-
-def with_corner_markers(dialog, overlays):
-    """"Corner overrides" açıkken Frame diyaloğunun vurgularına yolun köşe işaretlerini ekler."""
+def frame_overlays(dialog, overlays):
+    """Frame diyaloğunun vurguları: yüz ve parça seçimleri kenarlarıyla, köşeler sabit boyutlu noktalarla."""
     dialog.__dict__.pop("_frame_corners", None)
-    if dialog.ftype != "frame" or not dialog.feature["params"].get("overrides"):
+    if dialog.ftype != "frame":
         return overlays
-    out, nodes = list(overlays), []                     # düğümler: [konum, [(vurgu no, sonu mu)]]
-    for n, (key, (kind, g)) in enumerate(out):
-        if not (isinstance(key, tuple) and key[0] == "path" and kind == "poly" and len(g) >= 2):
+    from .. import kernel as K
+    from . import theme
+    state, items = dialog.base_state, _path_items(dialog)
+    marked = bool(dialog.feature["params"].get("overrides"))
+    passive = on_corner_box(dialog)
+    out = []
+    for key, g in overlays:
+        if isinstance(key, tuple) and key[0] in CORNER_BOXES and marked:
+            continue                                    # seçili köşeler: aşağıdaki noktalar
+        if isinstance(key, tuple) and key[0] == "path" and key[1] < len(items) and items[key[1]][0] in WHOLE:
+            continue                                    # aşağıda kenarlarıyla
+        out.append((None if passive else key, g))
+    for i, (kind, ref) in enumerate(items):
+        if kind not in WHOLE:
             continue
-        g = np.asarray(g, float)
-        if np.linalg.norm(g[0] - g[-1]) < _TOL:
-            continue                                    # kapalı eğri: ucu yok
-        for at_end in (False, True):
-            p = g[-1] if at_end else g[0]
-            node = next((nd for nd in nodes if np.linalg.norm(nd[0] - p) < _TOL), None)
-            if node is None:
-                nodes.append([p, [(n, at_end)]])
-            else:
-                node[1].append((n, at_end))
-    corners = [nd for nd in nodes if len(nd[1]) >= 2]   # en az iki ucun buluştuğu düğümler
-    if not corners:
-        return overlays
-    every = np.vstack([np.asarray(out[n][1][1], float) for nd in nodes for n, _e in nd[1]])
-    r = float(min(max(0.012 * np.linalg.norm(every.max(0) - every.min(0)), 2.0), 25.0))
-    marks, picks = [], []
-    items = dialog.fields["path"].items
+        try:
+            edges = FR.item_edges(state, kind, ref)
+        except Exception:                               # kayıp yüz / parça / çizim: hata satırı söyler
+            continue
+        for e in edges:
+            out.append((None if passive else ("path", i), ("poly", K.discretize_edge(e))))
+    if not marked:
+        return out
+    corners = _corners(dialog)
     chosen = [np.asarray(ref["c"], float) for box in CORNER_BOXES if box in dialog.fields
-              for _kind, ref in dialog.fields[box].items if "c" in ref]
-    for k, (p, members) in enumerate(corners):
-        for n, at_end in members:
-            key, (kind, g) = out[n]
-            out[n] = (key, (kind, _shorten(np.asarray(g, float), at_end, 1.6 * r)))
+              for _kind, ref in dialog.fields[box].items if isinstance(ref, dict) and "c" in ref]
+    for k, p in enumerate(corners):
         picked = any(np.linalg.norm(c - p) < _TOL for c in chosen)
-        marks.append(((MARK, k), ("poly", _marker(p, r, picked))))
-        picks.append((items[out[members[0][0]][0][1]][1], p))
-    dialog._frame_corners = picks
-    return marks + out                                  # işaretler önde: eşit uzaklıkta tıklamayı onlar alır
+        out.append(((MARK, k), ("point", (p, DOT_PICKED if picked else DOT,
+                                          theme.SELECT if picked else theme.SKETCH_FREE))))
+    dialog._frame_corners = corners
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------

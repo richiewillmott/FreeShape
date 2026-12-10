@@ -331,15 +331,15 @@ Following [issue #27](https://github.com/richiewillmott/FreeShape/issues/27): fe
 
 - ✅ Library profiles — EN sizes: square, rectangular and round tube, angle, UPN, IPE, HEA, HEB, flat, square and round bar — or a custom size of any of them
 - ✅ Sketch profile *(shared: Profile picking)* — a closed sketch region; Tag profile names it
-- ✅ Sketch curves, edges, faces and vertices as the path — straight and curved segments
-- ✅ Alignment — profile origin, centroid, the nine box points, a tagged profile's own points
+- ✅ Sketch curves, edges, faces and vertices as the path — straight and curved segments; a face, a part or a whole sketch (clicked in the feature list) gives its edges
+- ✅ Alignment — profile origin, centroid, the nine box points, a tagged profile's own points; also the profile's own corners, a sketch point picked on the profile, and an X / Y offset; a picture of the profile in the dialog shows every point (corners numbered) and takes clicks
 - ✅ Lock profile faces
 - ✅ Merge tangent segments
-- ✅ Angle and angle reference *(shared: Axis / direction picking)*
+- ✅ Angle and angle reference *(shared: Axis / direction picking)* — the angle is measured from the reference (no reference: no turn)
 - ✅ Mirror across Y axis
 - ✅ Default corner type: miter / butt / coped butt / none
 - ✅ Flip corner *(shared: Opposite direction)*
-- ✅ Corner overrides — click a corner box, then the corner markers on the path
+- ✅ Corner overrides — click a corner box, then the corner points on the path (only corners can be picked)
 - ✅ Limit frame ends — a plane, face or part at the start and at the end
 - ✅ Segments named by profile and cut length *(shared: Frame segment records)*
 

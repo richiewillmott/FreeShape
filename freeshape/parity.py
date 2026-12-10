@@ -305,15 +305,21 @@ FEATURES = {
         ("Library profiles", None, DONE, "EN sizes: square, rectangular and round tube, angle, UPN, IPE, HEA, "
          "HEB, flat, square and round bar — or a custom size of any of them"),
         ("Sketch profile", "profiles", DONE, "a closed sketch region; Tag profile names it"),
-        ("Sketch curves, edges, faces and vertices as the path", None, DONE, "straight and curved segments"),
-        ("Alignment", None, DONE, "profile origin, centroid, the nine box points, a tagged profile's own points"),
+        ("Sketch curves, edges, faces and vertices as the path", None, DONE,
+         "straight and curved segments; a face, a part or a whole sketch (clicked in the feature list) gives "
+         "its edges"),
+        ("Alignment", None, DONE, "profile origin, centroid, the nine box points, a tagged profile's own points; "
+         "also the profile's own corners, a sketch point picked on the profile, and an X / Y offset; a picture of "
+         "the profile in the dialog shows every point (corners numbered) and takes clicks"),
         ("Lock profile faces", None, DONE, ""),
         ("Merge tangent segments", None, DONE, ""),
-        ("Angle and angle reference", "axis", DONE, ""),
+        ("Angle and angle reference", "axis", DONE,
+         "the angle is measured from the reference (no reference: no turn)"),
         ("Mirror across Y axis", None, DONE, ""),
         ("Default corner type: miter / butt / coped butt / none", None, DONE, ""),
         ("Flip corner", "flip", DONE, ""),
-        ("Corner overrides", None, DONE, "click a corner box, then the corner markers on the path"),
+        ("Corner overrides", None, DONE,
+         "click a corner box, then the corner points on the path (only corners can be picked)"),
         ("Limit frame ends", None, DONE, "a plane, face or part at the start and at the end"),
         ("Segments named by profile and cut length", "frame_record", DONE, ""),
     ]),

@@ -211,7 +211,7 @@ def item_label(doc, item):
     if kind == "part":
         p = doc.state.parts.get(ref)
         return p.name if p else ref
-    if kind == "feature":
+    if kind in ("feature", "sketch"):             # (sketch: a whole sketch as a Frame's path)
         f = doc.feature(ref)
         return f["name"] if f else ref
     if kind == "plane":
@@ -1448,6 +1448,11 @@ def _frame_schemas():
 SCHEMAS.update(_frame_schemas())
 
 
+def _frame_corner_boxes():
+    from . import frames_ui
+    return frames_ui.CORNER_BOXES
+
+
 def params_to_fields(ftype, p):
     """Selection-field contents for a feature's params."""
     f = {}
@@ -1996,6 +2001,10 @@ class FeatureDialog(_ResizableFrame):
             h.addStretch(1)
             self.widgets[spec["key"]] = b
             return row
+        if t == "widget":                                 # a row the feature draws itself (Frame's profile picture)
+            w = spec["make"](self)
+            self.widgets[spec["key"]] = w
+            return w
         if t == "info":
             lab = QLabel("")
             lab.setWordWrap(True)
@@ -2224,6 +2233,9 @@ class FeatureDialog(_ResizableFrame):
             w.setVisible(True if vis is None else bool(vis(p)))
             if spec.get("live") and spec["t"] == "choice":
                 self._refresh_choice(spec)
+        for spec, w in self.rows:                         # (after the live choices: they may have changed a setting)
+            if spec["t"] == "widget" and hasattr(w, "refresh"):
+                w.refresh()
         for f in self.fields.values():
             f.refresh(self.doc)
         self.adjustSize()
@@ -2382,6 +2394,9 @@ class FeatureDialog(_ResizableFrame):
             f.refresh(self.doc)
         if prev is not field and any(k == "part" for f in self.fields.values() for k, _r in f.items):
             self.schedule_preview()                  # part highlights follow the active box
+        if self.ftype == "frame" and prev is not None and prev is not field \
+                and {prev.key, field.key} & set(_frame_corner_boxes()):
+            self._show_overlays()                    # a corner box takes corners only: the other highlights go quiet
         self.main.viewport.update()
 
     def _default_hole_size(self, p):
@@ -2424,7 +2439,10 @@ class FeatureDialog(_ResizableFrame):
             return
         if self.ftype == "frame":
             from . import frames_ui
-            if frames_ui.corner_click(self, pick):       # a corner marker: into the active corner box
+            if frames_ui.corner_click(self, pick):       # a corner dot: into the active corner box (corners only)
+                return
+            pick = frames_ui.through_highlight(self, pick)    # another box's highlight: what's under it, for this box
+            if pick is None:
                 return
         if pick.kind == "overlay":
             key, i = pick.key
@@ -3147,7 +3165,7 @@ class FeatureDialog(_ResizableFrame):
                     out.append(((key, i), g))
         if self.ftype == "frame":
             from . import frames_ui
-            out = frames_ui.with_corner_markers(self, out)    # Corner overrides: a marker at each corner of the path
+            out = frames_ui.frame_overlays(self, out)    # a face or part by its edges; a dot at each path corner
         return out
 
     # ------------------------------------------------------------------ drag arrows

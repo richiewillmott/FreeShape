@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from .. import kernel as K
 from .. import units as U
 from .. import features as F
+from .. import frames as FR
 from ..document import Document
 from ..assembly import AssemblyDoc
 from ..drawing import DrawingDoc
@@ -1553,6 +1554,11 @@ class MainWindow(QMainWindow):
         if base is not None:
             self.viewport.see_through = {pid for pid, pt in st.parts.items()
                                          if pid not in base.parts or not pt.shape.IsSame(base.parts[pid].shape)}
+        # the bodies a Frame tool is making can't be picked: none of their faces, edges or corners is a selection
+        self.viewport.no_pick = ({pid for pid in st.parts if pid not in base.parts}
+                                 if base is not None and feature["type"] in FR.RUNNERS else set())
+        # … and the parts a Frame's path lies on are see-through, so members that sit inside them show
+        self.viewport.glass = FR.path_parts(feature["params"]) if feature["type"] == "frame" else set()
         if self.dialog is not None and getattr(self.dialog, "is_new", False):
             # Parts lists what the new feature would make, as the view shows it (#98)
             made = {pid for pid in st.parts if base is None or pid not in base.parts}
@@ -1569,8 +1575,9 @@ class MainWindow(QMainWindow):
         if ax.get("kind") == "sketch_line":
             show.add(ax["sketch"])
         if feature["type"] in ("frame", "tag_profile"):     # the path's and the profile's sketches
-            for key in ("path", "profile", "points"):
+            for key in ("path", "profile", "points", "align_at", "ref"):
                 show |= {r["sketch"] for _k, r in p.get(key) or [] if isinstance(r, dict) and r.get("sketch")}
+            show |= {r for k, r in p.get("path") or [] if k == "sketch"}       # (a whole sketch as the path)
         self._show_state(st, also_show=show)
         self.viewport.overlays = overlays
         self.viewport.update()
@@ -1626,6 +1633,8 @@ class MainWindow(QMainWindow):
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()
+        vp.no_pick = set()
+        vp.glass = set()
         vp._manip_drag = None
         vp.clear_selection()
         self._populate_lists()
@@ -3176,6 +3185,13 @@ class MainWindow(QMainWindow):
         outline, with any holes in it) is used. Returns True if the click was used."""
         d = self.dialog
         fld = getattr(d, "active_field", None) if d is not None else None
+        if fld is not None and "sketch" in fld.want and self.mode == "dialog":
+            # a Frame's path: the sketch as one pick — the frame follows all of its curves, as they are after edits
+            if fid not in d.base_state.sketches:
+                self.status.showMessage("Pick a sketch from above this feature in the list.", 6000)
+            else:
+                fld.toggle(("sketch", fid))
+            return True
         if fld is None or "region" not in fld.want:
             return False
         sr = self.doc.state.sketches.get(fid)
@@ -3270,6 +3286,8 @@ class MainWindow(QMainWindow):
     def _part_clicked(self, pid, _):
         # (idle: the parts list's selection is the view's — see _parts_list_selection)
         if self.mode == "dialog" and self.dialog:
+            if pid in self.viewport.no_pick:              # a body the open Frame tool is making: not a selection
+                return
             self.dialog.handle_pick(Pick("part", (pid,)))
 
     def _list_space(self):
