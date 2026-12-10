@@ -1530,6 +1530,9 @@ class MainWindow(QMainWindow):
         if base is not None:
             self.viewport.see_through = {pid for pid, pt in st.parts.items()
                                          if pid not in base.parts or not pt.shape.IsSame(base.parts[pid].shape)}
+            # the parts before it that it changes or removes: the Preview slider fades them out towards After (#94)
+            self.viewport.replaced = {pid for pid in base.parts
+                                      if pid not in st.parts or pid in self.viewport.see_through}
         if self.dialog is not None and getattr(self.dialog, "is_new", False):
             # Parts lists what the new feature would make, as the view shows it (#98)
             made = {pid for pid in st.parts if base is None or pid not in base.parts}
@@ -1598,6 +1601,8 @@ class MainWindow(QMainWindow):
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()
+        vp.replaced = set()
+        vp.preview_mix = vp.DEFAULT_PREVIEW_MIX
         vp.set_preview([])
         vp._manip_drag = None
         vp.clear_selection()

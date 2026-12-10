@@ -156,6 +156,11 @@ click anywhere in a box makes it the one being picked for, and `Space` empties i
 box turns its value up or down (1 a notch, `Shift` 10, `Ctrl` 0.1). Take the plane out of a sketch's *Sketch plane*
 box and the next plane or flat face you click is the new one — what's drawn comes with it.
 
+**Preview slider**: at the foot of each feature's dialog, as in Onshape. It starts in the middle: the feature's
+result drawn see-through over the parts as they were before it (which are what your clicks land on). Slide it left
+to see the model before the feature; slide it right and the parts the feature changes or removes fade out until you
+see the model after it. Double-click it to put it back in the middle.
+
 **Direction** — Extrude and Plane show a **blue arrow you can drag** to set the depth / offset (drag back past the
 start to flip the direction; hold Shift for finer, unsnapped values). **Click the arrow** to flip the direction;
 Revolve shows one too, pointing the way it turns. In the dialogs the direction is an **arrow button** at the right of
