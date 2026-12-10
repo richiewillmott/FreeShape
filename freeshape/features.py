@@ -325,23 +325,6 @@ def resolve_pieces(state, ref, kind):
     return out
 
 
-def refs_finding(state, refs, edges, pid=None):
-    """For each edge, the indices of the edge references that find it in the model now (each piece of an edge split
-    since it was picked counts). An old pick of an edge that has grown or moved still finds it; one whose reference
-    is gone finds nothing. pid: the part the edges are on, so picks on other parts aren't looked up (each look-up of a
-    pick on a part without face names goes through all its edges)."""
-    found = []
-    for r in refs:
-        if pid is not None and r.get("part") in state.parts and r.get("part") != pid:
-            found.append([])
-            continue
-        try:
-            found.append([e for _pid, e in resolve_pieces(state, r, "edge")])
-        except K.KernelError:
-            found.append([])
-    return [{i for i, got in enumerate(found) if any(g.IsSame(e) for g in got)} for e in edges]
-
-
 # how much each unit of (1 - cos) between a stored edge's face normals and a candidate's adds to its score: faces
 # turned right round add 0.6 each (no match); turned 45° (an edited rotation upstream), about 0.18 in all
 _ADJ_WEIGHT = 0.3

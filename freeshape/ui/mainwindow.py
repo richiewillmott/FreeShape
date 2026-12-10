@@ -1456,7 +1456,10 @@ class MainWindow(QMainWindow):
         if self.doc is not None and hasattr(self.doc, "set_plane_rect"):
             self.doc.set_plane_rect(key, rect)
 
-    def _show_state(self, state, active_sketch=None, also_show=()):
+    def _show_state(self, state, active_sketch=None, also_show=(), before=None):
+        """Show a state. before: the parts as they were before an open feature (its dialog's base_state). Those are
+        what the view shows solid and what clicks land on, as in Onshape; the parts the feature makes or changes
+        (viewport.see_through) are drawn over them, see-through (#109)."""
         if self.is_dwg:
             return
         if self.is_asm:
@@ -1465,15 +1468,19 @@ class MainWindow(QMainWindow):
         hidden = set(self.doc.hidden_parts)
         if self.mode == "simulation" and self.sim_panel is not None:
             hidden |= self.sim_panel.hidden_parts()          # its results are drawn in its place
-        parts = [(p.id, self._flat_or_folded(state, p), p.color,
-                  None if self._flat_on(state, p) else p.face_colors)
-                 for p in state.parts.values() if p.id not in hidden]
+        solid = before if before is not None else state
+        parts = [(p.id, self._flat_or_folded(solid, p), p.color,
+                  None if self._flat_on(solid, p) else p.face_colors)
+                 for p in solid.parts.values() if p.id not in hidden]
         sketches = []
         for fid, sr in state.sketches.items():
             if fid in self.doc.hidden_features and fid != active_sketch and fid not in also_show:
                 continue
             sketches.append((fid, sr))
         self.viewport.set_scene(parts, self._planes_for(state), sketches)
+        made = self.viewport.see_through if before is not None else ()
+        self.viewport.set_preview([(p.id, self._flat_or_folded(state, p), p.color)
+                                   for p in state.parts.values() if p.id in made and p.id not in hidden])
         # mate connectors: small X / Y / Z triads (hidden ones and those past the rollback bar left out)
         self.viewport.triads = [dict(o=fr["o"], x=fr["x"], y=fr["y"], z=fr["z"], size_px=26, width=2.2)
                                 for fid, fr in getattr(state, "connectors", {}).items()
@@ -1516,7 +1523,9 @@ class MainWindow(QMainWindow):
 
     def show_preview(self, feature, index, overlays):
         st, err = self.doc.preview(feature, index)
-        # what the feature makes or changes is drawn see-through while it's open: lines inside it stay pickable
+        # what the feature makes or changes is drawn see-through while it's open, over the parts as they were before
+        # it, which are what a click lands on (#109): a fillet's own round, or a copy a pattern has just made, can't
+        # be picked into that feature
         base = getattr(self.dialog, "base_state", None)
         if base is not None:
             self.viewport.see_through = {pid for pid, pt in st.parts.items()
@@ -1536,7 +1545,7 @@ class MainWindow(QMainWindow):
         ax = p.get("axis") or {}
         if ax.get("kind") == "sketch_line":
             show.add(ax["sketch"])
-        self._show_state(st, also_show=show)
+        self._show_state(st, also_show=show, before=base)
         self.viewport.overlays = overlays
         self.viewport.update()
         return err
@@ -1589,6 +1598,7 @@ class MainWindow(QMainWindow):
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()
+        vp.set_preview([])
         vp._manip_drag = None
         vp.clear_selection()
         self._populate_lists()
@@ -3231,6 +3241,12 @@ class MainWindow(QMainWindow):
     def _part_clicked(self, pid, _):
         # (idle: the parts list's selection is the view's — see _parts_list_selection)
         if self.mode == "dialog" and self.dialog:
+            base = getattr(self.dialog, "base_state", None)
+            if base is not None and pid not in base.parts:
+                # a part the open feature makes (the list shows them, #98): it isn't there before the feature, so
+                # it can't be picked into it, as in the view (#109)
+                self.status.showMessage("That part is made by this feature, so it can't be picked for it", 5000)
+                return
             self.dialog.handle_pick(Pick("part", (pid,)))
 
     def _list_space(self):

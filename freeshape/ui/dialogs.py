@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
 
 from .. import kernel as K
 from .. import features as F
-from .. import naming
 from .icons import icon, dialog_button
 from . import theme
 from .numparse import parse_number, fmt, has_vars
@@ -589,15 +588,12 @@ class SelectionField(QFrame):
         self.items.append(item)
         self.changed.emit()
 
-    def toggle_face(self, refs, have=None):
+    def toggle_face(self, refs):
         """A face clicked in an edges box (Fillet, Chamfer; sheet metal's Flange, Hem and Jog) stands for all its
         edges, as in Onshape: if the box has every one of them already, the click takes them out; otherwise it adds
         the ones it hasn't got and leaves the rest. (#109: each edge used to be toggled on its own, so a click on a
-        face whose edges were partly picked took the picked ones out and put the others in.) have: for each of the
-        face's edges, the indices of the picks in the box that are that edge (the dialog works them out on the
-        model); without it, picks made at the same place."""
-        if have is None:
-            have = [{i for i, ex in enumerate(self.items) if _same(ex, ("edge", r))} for r in refs]
+        face whose edges were partly picked took the picked ones out and put the others in.)"""
+        have = [{i for i, ex in enumerate(self.items) if _same(ex, ("edge", r))} for r in refs]
         if refs and all(have):
             gone = set().union(*have)
             self.items = [it for i, it in enumerate(self.items) if i not in gone]
@@ -2436,32 +2432,7 @@ class FeatureDialog(_ResizableFrame):
                 and item[0] == "path"):
             self._toggle_sketch_line(fld, *pick.key)
             return
-        self._toggle_pick(fld, pick, item)
-
-    def _toggle_pick(self, fld, pick, item):
-        if item[0] == "edges" and pick.kind == "face":
-            self._toggle_face(fld, pick, item[1])
-        else:
-            fld.toggle(item)
-
-    def _toggle_face(self, fld, pick, refs):
-        """A face clicked in an edges box: its edges, taken from the part as it is before this feature (#109). While
-        a fillet or chamfer is open the view shows it made, so the face clicked is the rounded one, whose edges run
-        where the rounds meet it, set in from the part's edges by the radius. Looked up in the part before the fillet
-        by position, those were too far off with a bigger radius ("Missing edge reference"); clearing the box (so the
-        fillet failed and the view showed the part without it) and clicking again was the only way round. The picks
-        already in the box are matched by the edge each finds now, so an old pick of an edge that has since grown
-        isn't added again. A face the feature made itself (a round) has no face before it: its edges as shown."""
-        pid, fi = pick.key
-        shown = self.main.viewport.part_shapes[pid]           # (pick_to_item found the face there)
-        before = self.base_state.parts.get(pid)
-        face = naming.face_before(shown, K.faces(shown)[fi], before.shape) if before is not None else None
-        if face is None:
-            fld.toggle_face(refs)
-            return
-        edges = K.edges(face)
-        fld.toggle_face([F.make_ref(pid, e, "edge", before.shape) for e in edges],
-                        F.refs_finding(self.base_state, [r for _k, r in fld.items], edges, pid))
+        fld.toggle(item)
 
     def _field_shown(self, f):
         """Does the dialog show this selection box for the current choices?"""
@@ -2491,7 +2462,7 @@ class FeatureDialog(_ResizableFrame):
                 if item is None:
                     continue
                 used.add(i)
-                self._toggle_pick(fld, pk, item)
+                fld.toggle(item)
         self.main.viewport.clear_selection()
         prof, curves = self.fields.get("profiles"), self.fields.get("curves")
         if curves is not None and self.ftype in ("extrude", "revolve", "sweep"):

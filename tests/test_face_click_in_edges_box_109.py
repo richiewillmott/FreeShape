@@ -1,14 +1,16 @@
-"""#109: clicking a face in a Fillet's (or Chamfer's) edges box while it is open. The view shows the fillet made, so
-the face clicked was the rounded one, whose edges run where the rounds meet it, set in from the part's edges by the
-radius. Those were looked up in the part before the fillet by position, and with a bigger radius they were too far
-off: "Missing edge reference". Clearing the box (so the view showed the part without the fillet) and clicking again
-was the only way round. It showed most after an edit upstream: a rectangle added to the sketch, so the face grew and
-the fillet had to be told about its new edges.
+"""#109: clicking a face in a Fillet's (or Chamfer's) edges box while it is open. The view showed the fillet made,
+and clicks landed on what it showed: the face clicked was the rounded one, whose edges run where the rounds meet it,
+set in from the part's edges by the radius. Those were looked up in the part before the fillet by position, and with
+a bigger radius they were too far off: "Missing edge reference". Clearing the box (so the view showed the part
+without the fillet) and clicking again was the only way round. It showed most after an edit upstream: a rectangle
+added to the sketch, so the face grew and the fillet had to be told about its new edges.
 
-Now the face clicked is found in the part before the fillet (by its name, or for a face without one by the surface it
-lies on) and its edges are taken from there. A face click adds the edges the box hasn't got, matching the picks
-already in it by the edge each finds now, rather than toggling each edge on its own (which swapped the picked ones
-for the others); a face the box has all of is taken out, as in Onshape."""
+The cause was wider than fillets: while a feature is open, clicks landed on what the feature is making (a point
+pattern's open dialog could pick corners of the copies it had just made). Now, as in Onshape, the view shows the
+parts as they were before the open feature, and that is what clicks land on; the feature's result is drawn over them,
+see-through. A face clicked in an edges box is the face before the feature, and its edges are the right ones as they
+are. A face click adds the edges the box hasn't got rather than toggling each on its own (which swapped the picked
+ones for the others); a face the box has all of is taken out, as in Onshape."""
 import os
 import sys
 
@@ -18,7 +20,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 import pytest  # noqa: E402
 
-from freeshape import features as F, kernel as K, naming as N  # noqa: E402
+from freeshape import features as F, kernel as K  # noqa: E402
 from freeshape.document import Document  # noqa: E402
 from freeshape.sketch import Sketch  # noqa: E402
 from freeshape.ui.viewport import Pick  # noqa: E402
@@ -32,10 +34,6 @@ def _top(shape):
     """Index of the top face (the biggest face centred at z = 10)."""
     fs = [(i, f) for i, f in enumerate(K.faces(shape)) if abs(K.face_info(f)["c"][2] - 10) < 1e-6]
     return max(fs, key=lambda t: K.face_info(t[1])["area"])[0]
-
-
-def _bottom(shape):
-    return next(f for f in K.faces(shape) if abs(K.face_info(f)["c"][2]) < 1e-6)
 
 
 def _box(nurbs=False):
@@ -59,64 +57,6 @@ def _imported(doc, shape):
 def _t_rectangle(s):
     """A 46 x 16 rectangle against the block's right side: with the block, a T."""
     _rect(s, x=40, y=7, w=46, h=16)
-
-
-# ---------------------------------------------------------------------------------------------- the model side
-
-def _block_and_fillet(doc_and_part):
-    """The part before and after a fillet on every edge of its top face."""
-    doc, pid, shape = doc_and_part
-    top = K.faces(shape)[_top(shape)]
-    _add(doc, "fillet", edges=[F.make_ref(pid, e, "edge", shape) for e in K.edges(top)], radius=R)
-    return shape, doc.state.parts[pid].shape
-
-
-def _extruded():
-    doc, *_ = _block(_rect)
-    (pid,) = doc.state.parts
-    return doc, pid, doc.state.parts[pid].shape
-
-
-def _imported_doc(nurbs):
-    doc = Document()
-    _imported(doc, _box(nurbs))
-    (pid,) = doc.state.parts
-    return doc, pid, doc.state.parts[pid].shape
-
-
-@pytest.mark.parametrize("make", [_extruded, lambda: _imported_doc(False), lambda: _imported_doc(True)],
-                         ids=["extruded (named faces)", "imported", "imported, freeform faces"])
-def test_face_before_finds_the_face_a_fillet_trimmed(make):
-    before, after = _block_and_fillet(make())
-    top_before = K.faces(before)[_top(before)]
-    got = N.face_before(after, K.faces(after)[_top(after)], before)
-    assert got is not None and got.IsSame(top_before)
-    assert N.face_before(after, _bottom(after), before).IsSame(_bottom(before))    # one the fillet didn't touch
-    # the rounds: between the sides (now 0 to 10 - R high) and the top
-    rounds = [f for f in K.faces(after) if 10 - R + 1e-6 < K.face_info(f)["c"][2] < 10 - 1e-6]
-    assert rounds
-    assert all(N.face_before(after, f, before) is None for f in rounds)   # made by the fillet: none before it
-
-
-def test_refs_finding_matches_an_old_pick_by_the_edge_it_finds_now():
-    doc, f, e, _ = _block(_rect)
-    (pid,) = doc.state.parts
-    shape = doc.state.parts[pid].shape
-    right = next(x for x in K.edges(K.faces(shape)[_top(shape)]) if abs(K.edge_info(x)["c"][0] - 40) < 1e-6)
-    old = F.make_ref(pid, right, "edge", shape)                     # the top's right edge, 30 long
-    gone = dict(old, name="nothing|here", c=[500.0, 500.0, 500.0])  # a pick whose edge is no longer there
-    _edit_sketch(doc, f, _t_rectangle)
-    sr = doc.state.sketches[f["id"]]
-    ex = doc.feature(e["id"])
-    doc.replace_feature(dict(ex, params=dict(ex["params"], regions=[F.region_ref(sr, f["id"], r)
-                                                                       for r in sr.regions])))
-    assert not doc.errors, doc.errors
-    shape = doc.state.parts[pid].shape
-    edges = K.edges(K.faces(shape)[_top(shape)])
-    found = F.refs_finding(doc.state, [old, gone], edges)
-    pieces = [i for i in range(len(edges)) if found[i]]
-    assert len(pieces) == 2 and all(found[i] == {0} for i in pieces)  # the T splits it: both pieces are that pick
-    assert all(abs(K.edge_info(edges[i])["c"][0] - 40) < 1e-6 for i in pieces)
 
 
 def test_a_face_click_without_the_model_adds_what_the_box_hasnt_got():
@@ -149,18 +89,24 @@ def _pid(w):
     return pid
 
 
-def _shows_it_made(w, vp, pid):
-    """Does the view show the open feature made (the part different from the part before it)?"""
-    return not vp.part_shapes[pid].IsSame(w.dialog.base_state.parts[pid].shape)
+def _picks_the_part_before(w, vp, pid):
+    """Do clicks land on the part as it was before the open feature (what the view shows solid)?"""
+    return vp.part_shapes[pid].IsSame(w.dialog.base_state.parts[pid].shape)
+
+
+def _shows_it_made(vp, pid):
+    """Is the open feature's result drawn over the part, see-through?"""
+    return pid in vp.see_through and any(p == pid for p, _m, _c in vp.preview)
 
 
 def _click(app, w, vp, face_index, made):
-    """Click a face as the view shows it, once the dialog's preview has run (as it has by the time anyone clicks),
-    checking first whether the view shows the feature made: when it does, the face clicked is the rounded one."""
+    """Click a face, once the dialog's preview has run (as it has by the time anyone clicks), checking first that
+    the click lands on the part before the feature, and whether the feature's result is drawn over it."""
     w.dialog._do_preview()
     app.processEvents()
     pid = _pid(w)
-    assert _shows_it_made(w, vp, pid) == made
+    assert _picks_the_part_before(w, vp, pid)
+    assert _shows_it_made(vp, pid) == made
     w.dialog.handle_pick(Pick("face", (pid, face_index(vp.part_shapes[pid]))))
     app.processEvents()
 
@@ -212,8 +158,8 @@ def test_two_edges_then_the_face_gives_all_four_and_a_second_click_takes_the_fac
         d.handle_pick(Pick("edge", (pid, next(i for i, x in enumerate(K.edges(shape)) if x.IsSame(e)))))
     app.processEvents()
     assert _picked(w) == 2
-    _click_top(app, w, vp, made=True)              # (the top as shown: those two edges rounded)
-    assert _picked(w) == 4                         # it used to give 6: rounded face's edges, found again by place
+    _click_top(app, w, vp, made=True)              # (the top, those two edges rounded over it)
+    assert _picked(w) == 4                         # it used to give 6: the rounded face's edges, found again by place
     assert _preview_error(w) is None
     assert abs(_volume(w.doc.preview(d.feature, d.index)[0]) - _volume(_whole_top(w.doc, d.feature))) < 1e-6
     _click_top(app, w, vp, made=True)
@@ -246,7 +192,7 @@ def test_clicking_a_face_that_grew_upstream_fillets_all_of_it():
     w.edit_feature(fid)
     app.processEvents()
     w.dialog.activate(w.dialog.fields["edges"])
-    _click_top(app, w, vp, made=True)              # (the top as shown, its old edges rounded)
+    _click_top(app, w, vp, made=True)              # (the top, its old edges rounded over it)
     w.commit_dialog()
     app.processEvents()
     assert not w.doc.errors, w.doc.errors          # it used to be "Missing edge reference"
@@ -292,27 +238,16 @@ def _tops(shape):
 
 
 @pytest.mark.parametrize("make", [_frame_and_island, _imported_frame_and_island], ids=["extruded", "imported"])
-def test_face_before_tells_apart_faces_on_one_plane(make):
-    doc = make()
-    (pid,) = doc.state.parts
-    before = doc.state.parts[pid].shape
-    island, frame = (K.faces(before)[i] for i in _tops(before))
-    _add(doc, "fillet", edges=[F.make_ref(pid, e, "edge", before) for e in K.edges(island)], radius=2.0)
-    after = doc.state.parts[pid].shape
-    island2, frame2 = (K.faces(after)[i] for i in _tops(after))
-    assert N.face_before(after, island2, before).IsSame(island)      # it used to give the frame's top
-    assert N.face_before(after, frame2, before).IsSame(frame)
-
-
-def test_clicking_the_island_doesnt_pick_the_frame_round_it():
-    app, w, vp = _window(_frame_and_island())
+def test_clicking_the_island_doesnt_pick_the_frame_round_it(make):
+    """Both tops lie on one plane (and from one Extrude have one name): a click on the island is the island."""
+    app, w, vp = _window(make())
     w.start_feature("fillet")
     app.processEvents()
     w.dialog._set("radius", 2.0)
     _click(app, w, vp, lambda sh: _tops(sh)[0], made=False)
     assert _picked(w) == 4
-    _click(app, w, vp, lambda sh: _tops(sh)[0], made=True)      # (the island's top as shown, rounded)
-    assert _picked(w) == 0                     # the island's edges taken out; it used to add the frame's 8 instead
+    _click(app, w, vp, lambda sh: _tops(sh)[0], made=True)      # (the island's top, rounded over it)
+    assert _picked(w) == 0                     # the island's edges taken out
     w.cancel_dialog()
 
 
@@ -342,9 +277,117 @@ def test_a_face_click_in_a_sheet_metal_edges_box(ftype):
     w.dialog.handle_pick(Pick("edge", (pid, front)))
     app.processEvents()
     assert _picked(w) == 1
-    _click(app, w, vp, top, made=True)          # (the sheet as shown, with the flange on that edge)
+    _click(app, w, vp, top, made=True)          # (the sheet, with the flange on that edge drawn over it)
     assert _picked(w) == 4                     # it used to give 3, then 9 on a second click
     _click(app, w, vp, top, made=True)
     assert _picked(w) == 0
     w.cancel_dialog()
 
+
+
+# ---------------------------------------------------------------------------------- any feature, while it's open
+
+def _corner_on_screen(vp, shape):
+    """Where a box-shaped part's corner nearest the viewer is on screen."""
+    import itertools
+    import numpy as np
+    lo, hi = K.bbox(shape)
+    corners = [np.array([(lo, hi)[i][0], (lo, hi)[j][1], (lo, hi)[k][2]], float)
+               for i, j, k in itertools.product((0, 1), repeat=3)]
+    scr = max((vp.cam.to_screen(c) for c in corners), key=lambda q: q[2])
+    return float(scr[0]), float(scr[1])
+
+
+def test_an_open_pattern_cant_pick_the_copies_it_makes():
+    """While a Point pattern is open, the corners of the copies it has just made can't be picked, say as more
+    points for it: they aren't there before it. (They used to be: the view's clicks landed on its preview.)"""
+    doc, *_ = _block(_rect)
+    s = Sketch()
+    for x, y in ((100.0, 0.0), (100.0, 80.0), (0.0, 80.0)):
+        s.add_point_entity(s.add_point(x, y))
+    s.solve()
+    sk = _add(doc, "sketch", sketch=s.to_dict())
+    sr = doc.state.sketches[sk["id"]]
+    locs = [{"kind": "sketch_point", "sketch": sk["id"], "point": e["p"]}
+            for e in sr.sketch.entities.values() if e["type"] == "point"]
+    app, w, vp = _window(doc)
+    seed = _pid(w)
+    w.start_feature("point_pattern")
+    app.processEvents()
+    d = w.dialog
+    d.fields["parts"].items = [("part", seed)]
+    d.fields["locations"].items = [("vertex", r) for r in locs]
+    d._fields_changed()
+    d._do_preview()
+    app.processEvents()
+    st, err = w.doc.preview(d.feature, d.index)
+    assert err is None, err
+    copies = [pid for pid in st.parts if pid not in d.base_state.parts]
+    assert len(copies) == 3
+    assert all(_shows_it_made(vp, pid) for pid in copies)                 # drawn, see-through
+    assert set(vp.part_shapes) == set(d.base_state.parts)                # but not what clicks land on
+    vp.fit(animate=False)
+    d.activate(d.fields["locations"])
+    for pid in copies:
+        x, y = _corner_on_screen(vp, st.parts[pid].shape)
+        got = vp.pick(x, y, kinds={"vertex"})
+        assert got is None or got.key[0] not in copies
+        n = len(d.fields["locations"].items)
+        if got is not None:
+            d.handle_pick(got)
+        assert all(not (k == "vertex" and r.get("part") in copies) for k, r in d.fields["locations"].items)
+        assert len(d.fields["locations"].items) >= n - 1
+    # the Parts list shows the copies it would make (#98), but clicking one there doesn't pick it either
+    w._part_clicked(copies[0], None)
+    assert d.fields["parts"].items == [("part", seed)]
+    w.cancel_dialog()
+
+
+@pytest.mark.parametrize("op", ["remove", "add"])
+def test_editing_an_extrude_picks_the_part_before_it(op):
+    """Editing a cut (or a boss): the view shows the block as it was before it, with the cut drawn over it, and a click
+    on the top is the top of the block before the cut, whole."""
+    doc, *_ = _block(_rect)
+    s = Sketch()
+    s.add_circle(s.add_point(20.0, 15.0), 5.0)
+    s.solve()
+    sk = _add(doc, "sketch", sketch=s.to_dict())
+    sr = doc.state.sketches[sk["id"]]
+    params = dict(regions=[F.region_ref(sr, sk["id"], sr.regions[0])], op=op, depth=5.0)
+    if op == "remove":
+        params.update(end="through", flip=True)
+    else:
+        params.update(offset_start=None)
+    ex = _add(doc, "extrude", **params)
+    app, w, vp = _window(doc)
+    pid = _pid(w)
+    w.edit_feature(ex["id"])
+    app.processEvents()
+    _click_top(app, w, vp, made=True)
+    shown = vp.part_shapes[pid]
+    before = w.dialog.base_state.parts[pid].shape
+    assert shown.IsSame(before)
+    top = K.faces(shown)[_top(shown)]
+    assert abs(K.face_info(top)["area"] - 40 * 30) < 1e-6               # the whole top: no hole in it yet
+    w.cancel_dialog()
+
+
+@pytest.mark.parametrize("ftype", sorted(__import__("freeshape.ui.dialogs", fromlist=["SCHEMAS"]).SCHEMAS))
+def test_every_feature_dialog_picks_the_parts_before_it(ftype):
+    """Whatever feature is open, clicks land on the parts as they were before it, and its result (if it has one
+    yet) is drawn over them, see-through."""
+    app, w, vp = _window()
+    w.start_feature(ftype)
+    app.processEvents()
+    d = w.dialog
+    if d is None:
+        pytest.skip(f"{ftype} has no dialog of this kind")
+    d._do_preview()
+    app.processEvents()
+    base = d.base_state.parts
+    shown = {pid for pid in base if pid not in w.doc.hidden_parts}
+    assert set(vp.part_shapes) == shown
+    assert all(vp.part_shapes[pid].IsSame(base[pid].shape) for pid in shown)
+    assert {pid for pid, _m, _c in vp.preview} <= vp.see_through
+    w.cancel_dialog()
+    assert not vp.preview and not vp.see_through
