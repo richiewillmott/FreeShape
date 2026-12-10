@@ -597,8 +597,7 @@ class SelectionField(QFrame):
     def toggle(self, item):
         kind, ref = item
         if kind == "edges":
-            for r in ref:
-                self.toggle(("edge", r))
+            self.toggle_face(ref)
             return
         for i, ex in enumerate(self.items):
             if _same(ex, item):
@@ -608,6 +607,19 @@ class SelectionField(QFrame):
         if not self.multi:
             self.items = []
         self.items.append(item)
+        self.changed.emit()
+
+    def toggle_face(self, refs):
+        """A face clicked in an edges box (Fillet, Chamfer; sheet metal's Flange, Hem and Jog) stands for all its
+        edges, as in Onshape: if the box has every one of them already, the click takes them out; otherwise it adds
+        the ones it hasn't got and leaves the rest. (#109: each edge used to be toggled on its own, so a click on a
+        face whose edges were partly picked took the picked ones out and put the others in.)"""
+        have = [{i for i, ex in enumerate(self.items) if _same(ex, ("edge", r))} for r in refs]
+        if refs and all(have):
+            gone = set().union(*have)
+            self.items = [it for i, it in enumerate(self.items) if i not in gone]
+        else:
+            self.items += [("edge", r) for r, h in zip(refs, have) if not h]
         self.changed.emit()
 
 

@@ -756,14 +756,16 @@ def test_frame_alignment_offset_corners_and_a_picked_point(windows):
 
 
 def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
-    """Önizlemedeki yeni elemanların yüzü, kenarı, köşesi seçilemez; parça listesinden de yola girmezler."""
+    """Önizlemedeki yeni elemanların yüzü, kenarı, köşesi seçilemez; parça listesinden de yola girmezler (görünüm
+    diyalog açıkken özellikten önceki parçaları gösterir, yeni elemanlar onların üstüne saydam çizilir: #109)."""
     _app, win, doc, ids = window
     win.start_feature("frame")
     d, vp = win.dialog, win.viewport
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))         # (0, 0) → (400, 0), SHS 40
     d._do_preview()
     made = {pid for pid in win._preview_parts[0].parts if pid not in d.base_state.parts}
-    assert len(made) == 1 and vp.no_pick == made and ids["box"].id not in vp.no_pick
+    assert len(made) == 1 and {pid for pid, _m, _c in vp.preview} == made
+    assert made.isdisjoint(pid for pid, _m, _c in vp.parts)                     # sahnede yoklar: seçilemezler
     solid = {"face", "edge", "vertex", "part"}
     spots = [(200, 10, 20), (200, 20, 20), (0, 20, 20), (400, -20, 20)]         # üst yüzü, kenarı, köşeleri
     for spot in spots:
@@ -772,10 +774,6 @@ def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
         got = vp.pick(sx, sy)                                                   # etkin kutunun süzgeciyle de
         assert got is None or got.kind in ("overlay", "sketch_line", "sketch_point"), (spot, got)
         assert not any(pk.key and pk.key[0] in made for pk in vp.pick_all(sx, sy))
-    vp.no_pick = set()                                                          # (engel olmasa oradan seçilirdi)
-    sx, sy = (float(v) for v in vp.cam.to_screen(np.array([spots[0]], float))[0][:2])
-    assert vp.pick(sx, sy, kinds=solid).key[0] in made
-    vp.no_pick = set(made)
     before = list(d.fields["path"].items)
     win._part_clicked(next(iter(made)), None)                                   # parça listesinde tıklamak
     assert d.fields["path"].items == before
@@ -788,7 +786,7 @@ def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
     assert d.fields["path"].items == before
     win.commit_dialog()
     assert not doc.errors, doc.errors
-    assert vp.no_pick == set() and vp.glass == set()                   # diyalog kapanınca her şey eskisi gibi
+    assert vp.preview == [] and vp.glass == set()                      # diyalog kapanınca her şey eskisi gibi
     sx, sy = (float(v) for v in vp.cam.to_screen(np.array([spots[0]], float))[0][:2])
     assert vp.pick(sx, sy, kinds=solid) is not None
 

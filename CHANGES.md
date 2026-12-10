@@ -1,5 +1,6 @@
 # FreeShape revisions
 
+
 ## Unreleased
 
 - **Tab groups** — the **+** beside the tabs also offers *Create Group…*. A group is a button on the tab strip that
@@ -22,15 +23,21 @@
   that meet at the edge, +Y out of one and +X out of the other, so a corner alignment closes the cage: bottom left
   outside the part, top right inside it), *Lock profile faces*, *Merge tangent segments*, miter / butt / coped butt /
   none corners with a flip arrow, per-corner overrides picked on the path's corner points (only corners can be
-  picked), and *Limit frame ends*; while the tool is open the parts its path lies on are drawn see-through (members
-  that sit inside them show) and the members being made can't be picked. **Frame trim** trims ordered groups of
-  segments against one another, or segments to a face or plane. **Gusset** adds triangle or rectangle plates at the
-  edges where two segments meet, centred or aligned. **End cap** closes segment ends with a matching, rectangular or
-  round plate, inside or on the end, with fillet or chamfer corners. **Tag profile** gives a sketch profile its
-  standard, description, alignment points and cut list columns. **Cut list** collects the segments, gussets and end
-  caps into a table (item, quantity, length, end angles, description, standard, your columns and overrides) that
-  follows the model: reorder and hide columns, copy it or export CSV, and click a row to select its parts. Frame
-  segments keep their cut list data through Transform, Mirror, patterns and booleans.
+  picked), and *Limit frame ends*; while the tool is open the parts its path lies on are drawn see-through, so members
+  that sit inside them show clearly. **Frame trim** trims ordered groups of segments against one another, or segments
+  to a face or plane. **Gusset** adds triangle or rectangle plates at the edges where two segments meet, centred or
+  aligned. **End cap** closes segment ends with a matching, rectangular or round plate, inside or on the end, with
+  fillet or chamfer corners. **Tag profile** gives a sketch profile its standard, description, alignment points and
+  cut list columns. **Cut list** collects the segments, gussets and end caps into a table (item, quantity, length, end
+  angles, description, standard, your columns and overrides) that follows the model: reorder and hide columns, copy it
+  or export CSV, and click a row to select its parts. Frame segments keep their cut list data through Transform,
+  Mirror, patterns and booleans.
+- **Clicks in an open feature land on the parts before it** (#109, PR #110 by Tanops) — while a feature's dialog is
+  open, the view shows the parts as they were before it, and that's what you pick on; the feature's result is drawn
+  over them, see-through, as in Onshape. A face clicked in a Fillet's or Chamfer's edges box is the face before the
+  fillet, so a bigger radius no longer gives "Missing edge reference", and a face whose edges are partly picked gets
+  the rest added rather than swapped (all picked: the click takes them out). A pattern's copies can't be picked into
+  that pattern, from the view or the Parts list. Thanks to otaolafranc for spotting the real cause.
 
 ## 3.1.0
 

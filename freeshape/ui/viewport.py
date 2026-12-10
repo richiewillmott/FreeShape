@@ -256,8 +256,9 @@ class Viewport(QOpenGLWidget):
         self._nav = None                     # what the current drag does: orbit / pan / zoom / None
         self._thumb = False            # drawing a clean picture for the home page
         self.hide_origin = False       # the origin's eye in the feature list is shut (#92)
-        self.see_through = set()       # parts the open feature makes or changes: they don't hide lines behind (#93)
-        self.no_pick = set()           # parts that can't be picked or hovered: what the open Frame tool is making
+        self.see_through = set()       # parts the open feature makes or changes: drawn see-through (#93, #109)
+        self.preview = []              # those parts as the feature leaves them: [(pid, Mesh, colour)] (#109)
+        self._preview_lines = None     # (their edges, as one array of line segments)
         self.glass = set()             # parts drawn see-through: those the open Frame tool's path lies on
         self._orbiting = False
         self.last_click = None
@@ -363,6 +364,16 @@ class Viewport(QOpenGLWidget):
             self.hover = None
         self.update()
 
+    def set_preview(self, parts):
+        """An open feature's result: [(pid, shape, colour)] of the parts it makes or changes, drawn see-through over
+        the scene, which then holds the parts as they were before the feature: what clicks land on (#109)."""
+        self.preview = [(pid, self.mesh_for(shape), color) for pid, shape, color in parts]
+        segs = [np.stack([p[:-1], p[1:]], axis=1).reshape(-1, 3)
+                for _pid, m, _c in self.preview for p in (np.asarray(q, np.float32) for q in m.edge_polys)
+                if len(p) > 1]
+        self._preview_lines = np.ascontiguousarray(np.concatenate(segs), np.float32) if segs else None
+        self.update()
+
     def _pick_exists(self, p: Pick):
         if p.kind in ("face", "edge", "part", "vertex"):
             return any(pid == p.key[0] for pid, _, _ in self.parts)
@@ -378,7 +389,7 @@ class Viewport(QOpenGLWidget):
 
     def model_bounds(self):
         lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
-        for _, m, _ in self.parts:
+        for _, m, _ in list(self.parts) + list(self.preview):        # (an open feature's result too)
             if len(m.verts):
                 lo = np.minimum(lo, m.verts.min(0))
                 hi = np.maximum(hi, m.verts.max(0))
@@ -990,6 +1001,48 @@ class Viewport(QOpenGLWidget):
             GL.glDepthFunc(GL.GL_LEQUAL)
             GL.glLineWidth(1.4)
 
+    PREVIEW_ALPHA = 0.42
+
+    def _draw_preview(self):
+        """The open feature's result over the parts as they were before it, as Onshape blends the model before and
+        after a feature: its nearest surfaces tinted see-through, then its edges. The result is drawn over those
+        parts (its own depth only), so what it removes shows too (a hole, a fillet's round inside the corner). Then
+        the parts before it hide what's behind them again, so their edges, highlights and the dialog's selections
+        are drawn on them as usual."""
+        mode = self.render_mode
+        GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
+        GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+        GL.glPolygonOffset(1.0, 1.0)
+        GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
+        for _pid, m, _c in self.preview:
+            self._draw_mesh(m)
+        GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
+        if mode != "unshaded":
+            GL.glEnable(GL.GL_LIGHTING)
+            GL.glDepthMask(GL.GL_FALSE)
+            for _pid, m, c in self.preview:
+                GL.glColor4f(*[float(x) for x in c[:3]], self.PREVIEW_ALPHA)
+                self._draw_mesh(m)
+            GL.glDepthMask(GL.GL_TRUE)
+        lines = self._preview_lines
+        if mode != "shaded" and lines is not None:
+            GL.glDisable(GL.GL_LIGHTING)
+            GL.glLineWidth(1.4)
+            GL.glColor3f(*theme.EDGE)
+            GL.glEnableClientState(GL.GL_VERTEX_ARRAY)          # (all its edges in one go: big parts stay quick)
+            GL.glVertexPointer(3, GL.GL_FLOAT, 0, lines)
+            GL.glDrawArrays(GL.GL_LINES, 0, len(lines))
+            GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
+            GL.glEnable(GL.GL_LIGHTING)
+        GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
+        b = self._batch
+        if mode != "translucent" and b is not None and b["ntri"]:
+            GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
+            self._bind_batch(colors=False)
+            GL.glDrawElements(GL.GL_TRIANGLES, b["ntri"] * 3, GL.GL_UNSIGNED_INT, self._idx_ptr(0))
+            self._unbind_batch()
+            GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
+
     def _draw_mesh(self, m, tris=None):
         if len(m.verts) == 0:
             return
@@ -1134,6 +1187,11 @@ class Viewport(QOpenGLWidget):
                                            GL.GL_ONE_MINUS_SRC_ALPHA)
                     GL.glDepthMask(GL.GL_TRUE)
             GL.glDisableClientState(GL.GL_COLOR_ARRAY)
+            if self.preview:
+                self._unbind_batch()
+                self._draw_preview()
+                self._bind_batch(colors=False)
+                GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
             # selected / hovered parts and faces drawn again on top in their highlight colour
             GL.glPolygonOffset(0.5, 0.5)
             picks = list(self.selection) + ([self.hover] if self.hover is not None else [])
@@ -1174,6 +1232,8 @@ class Viewport(QOpenGLWidget):
                                               self._idx_ptr(base + a_))
             self._unbind_batch()
             self._use_shiny(False)
+        elif self.preview:
+            self._draw_preview()                         # (a feature making the first part)
         GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
         GL.glDisable(GL.GL_LIGHTING)
 
@@ -1819,17 +1879,11 @@ class Viewport(QOpenGLWidget):
         hit = tmax >= np.maximum(tmin, 0.0)
         return [items[i] for i in np.nonzero(hit)[0]]
 
-    def _pick_parts(self, o, d, margin=0.0):
-        """The parts under the pick ray that can be picked: not the ones in `no_pick` (the bodies an open Frame
-        tool is previewing — nothing on them may go into its own selection boxes)."""
-        hit = self._ray_parts(o, d, margin)
-        return [it for it in hit if it[0] not in self.no_pick] if self.no_pick else hit
-
     def _segments_near(self, o, d):
         """Edge segments of the parts near the pick ray, plus all sketch segments."""
         A, B, owner = [], [], []
         margin = self.cam.scale * 10
-        for pid, m in self._pick_parts(o, d, margin):
+        for pid, m in self._ray_parts(o, d, margin):
             segs = self._part_segs.get(pid)
             if segs is None:
                 a_, b_, ow = [], [], []
@@ -1991,14 +2045,15 @@ class Viewport(QOpenGLWidget):
         hiding_t = np.inf             # the nearest face that hides what's behind it (edges, sketch lines, points)
         part_ok = allowed("part")
         if allowed("face") or part_ok or allowed("edge") or allowed("vertex"):
-            for pid, m in self._pick_parts(o, d):
+            for pid, m in self._ray_parts(o, d):
                 t, ti = _ray_tris(o, d, m.verts, m.tris) if self.section is None else \
                     _ray_tris_kept(o, d, m.verts, m.tris, self._kept)
                 if t < best_face[0]:
                     best_face = (t, Pick("part", (pid,)) if part_ok and not allowed("face")
                                  else Pick("face", (pid, int(m.tri_face[ti]))))
-                if t < hiding_t and pid not in self.see_through:
-                    # (the feature being made doesn't hide a sketch line inside it — you can see it there, #93)
+                if t < hiding_t:
+                    # (while a feature is open these are the parts before it: what it makes doesn't hide a sketch
+                    # line inside it, which you can see through it, #93)
                     hiding_t = t
         face_z = self.cam.view_z_of_t(hiding_t, d) if np.isfinite(hiding_t) else -np.inf
         tol_z = self.cam.scale * 3 + 1e-6
@@ -2006,7 +2061,7 @@ class Viewport(QOpenGLWidget):
         # vertices: the nearest corner (or sketch point) within a few pixels of the cursor, on the visible side
         best_v = (9.0, None)
         if allowed("vertex"):
-            for pid, m in self._pick_parts(o, d, self.cam.scale * 10):
+            for pid, m in self._ray_parts(o, d, self.cam.scale * 10):
                 V = getattr(m, "vertices", None)
                 if V is None or len(V) == 0:
                     continue
@@ -2103,7 +2158,7 @@ class Viewport(QOpenGLWidget):
         add(self.pick(x, y, kinds))
         near = []                                         # (screen distance, pick) of points
         if allowed("vertex"):
-            for pid, m in self._pick_parts(o, d, self.cam.scale * 10):
+            for pid, m in self._ray_parts(o, d, self.cam.scale * 10):
                 V = getattr(m, "vertices", None)
                 if V is None or len(V) == 0:
                     continue
@@ -2131,7 +2186,7 @@ class Viewport(QOpenGLWidget):
                         add(Pick(kind, key))
         hits = []                                         # (t, pick) of faces along the ray
         if allowed("face") or allowed("part"):
-            for pid, m in self._pick_parts(o, d):
+            for pid, m in self._ray_parts(o, d):
                 ts, tris = _ray_tris_all(o, d, m.verts, m.tris)
                 seen = set()
                 for t, ti in zip(ts, tris):
