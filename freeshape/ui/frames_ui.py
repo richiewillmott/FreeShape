@@ -381,13 +381,15 @@ def cut_list_summary(dialog):
 # ---------------------------------------------------------------------------------------------------------
 # Frame diyaloğu: yol vurguları ve köşeleri ekrandan seçmek
 # ---------------------------------------------------------------------------------------------------------
-# FeatureDialog bu üç işlevi çağırır:
+# FeatureDialog bu işlevleri çağırır:
 #
 #   frame_overlays  Yol kutusundaki yüz, parça (nesne) ve çizim seçimlerini kenarlarıyla vurgular: Frame onların
 #                   kenarlarını izler. "Corner overrides" açıkken yolun her köşesine çizimdeki noktalar gibi ekranda
 #                   sabit boyutlu bir nokta koyar; bir köşe kutusunda seçili köşenin noktası seçim rengindedir ve
 #                   biraz büyüktür. Bir köşe kutusu etkinken öteki vurgular yalnızca görünür (tıklanmaz).
 #   through_highlight  etkin olmayan bir kutunun vurgusuna gelen tıklamayı alttaki geometriye çevirir.
+#   row_geometry    yol kutusunda satırının üstüne gelinen yüz, parça ya da çizimi kenarlarıyla verir (o seçim
+#                   modelde belirginleşir: satırın ×'i neyi çıkaracak, belli olur).
 #   corner_click    köşe noktasına tıklamayı etkin köşe kutusuna köşe olarak ekler; köşe zaten o kutudaysa çıkarır.
 #                   Köşe kutusu etkinken başka hiçbir şey seçilmez (kutuların seçim türü "corner"dır: modelde
 #                   hiçbir şeyi seçilebilir yapmaz).
@@ -557,6 +559,16 @@ def frame_overlays(dialog, overlays):
                                           theme.SELECT if picked else theme.SKETCH_FREE))))
     dialog._frame_corners = corners
     return out
+
+
+def row_geometry(dialog, key, item):
+    """Yol kutusunda satırının üstüne gelinen seçimin modeldeki karşılığı: yüz, parça ve çizim kenarlarıyla
+    (Frame onları öyle kullanır). Öteki seçimler için None (diyaloğun genel yolu çizer)."""
+    from .. import kernel as K
+    kind, ref = item
+    if key != "path" or kind not in WHOLE:
+        return None
+    return [("poly", K.discretize_edge(e)) for e in FR.item_edges(dialog.base_state, kind, ref)]
 
 
 # ---------------------------------------------------------------------------------------------------------

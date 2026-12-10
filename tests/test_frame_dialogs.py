@@ -793,6 +793,107 @@ def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
     assert vp.pick(sx, sy, kinds=solid) is not None
 
 
+def over_row(app, field, i, at=None):
+    """Fareyi bir seçim kutusunun i. satırının üstüne (at: satırdaki nokta) getirir; None: kutudan çıkarır.
+    (Olay doğrudan gönderilir: ekransız ortamda pencere sisteminden geçen fare hareketi her zaman ulaşmaz.)"""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+    lst = field.list
+    if i is None:
+        QApplication.sendEvent(lst, QEvent(QEvent.Leave))
+    else:
+        pos = QPointF(at if at is not None else lst.visualItemRect(lst.item(i)).center())
+        move = QMouseEvent(QEvent.MouseMove, pos, lst.viewport().mapToGlobal(pos), Qt.NoButton, Qt.NoButton,
+                           Qt.NoModifier)
+        QApplication.sendEvent(lst.viewport(), move)
+    app.processEvents()
+
+
+def test_the_pick_under_the_mouse_in_a_selection_box_stands_out_in_the_view(window):
+    """Seçim kutusunda bir satırın üstüne gelince o seçim (kenar, köşe, yüz, nesne, çizim) modelde belirginleşir:
+    satırın ×'i neyi silecek, belli olur. Kutudan çıkınca, seçim silinince ve diyalog kapanınca vurgu kalkar."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    app, win, doc, ids = window
+    box = ids["box"]                                                    # x 500..600, y 0..100, z 0..50
+    win.show()
+    win.start_feature("frame")
+    d, vp = win.dialog, win.viewport
+    path = d.fields["path"]
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))                  # (0, 0)-(400, 0)
+    d.handle_pick(pick("face", *sub_index(doc, face_towards(doc, box, (0, 0, 1)), "face")))
+    d.handle_pick(pick("edge", *sub_index(doc, edge_ref(doc, box, (500, 0, 0), (500, 0, 50)), "edge")))
+    d.handle_pick(pick("vertex", box.id, vertex_index(doc, box, (600, 100, 0))))
+    win._tree_plane_clicked("feature:" + ids["sketch"])                 # özellik listesinden çizimin tamamı
+    app.processEvents()
+    assert kinds(path) == ["edge", "face", "edge", "vertex", "sketch"] and vp.overlay_focus == []
+
+    def ends(g):
+        return sorted(tuple(float(v) for v in np.round(p, 6)) for p in (g[0], g[-1]))
+
+    over_row(app, path, 0)                                              # çizim doğrusu
+    assert [kind for kind, _g in vp.overlay_focus] == ["poly"]
+    assert ends(vp.overlay_focus[0][1]) == [(0, 0, 0), (400, 0, 0)]
+    over_row(app, path, 1)                                              # yüz: Frame'in kullandığı dört kenarıyla
+    assert [kind for kind, _g in vp.overlay_focus] == ["poly"] * 4
+    assert all(np.allclose(np.asarray(g)[:, 2], 50) for _kind, g in vp.overlay_focus)
+    over_row(app, path, 2)                                              # kenar
+    assert [kind for kind, _g in vp.overlay_focus] == ["poly"]
+    assert ends(vp.overlay_focus[0][1]) == [(500, 0, 0), (500, 0, 50)]
+    over_row(app, path, 3)                                              # köşe: ekranda sabit boyutlu nokta
+    ((kind, (at, size, _rgb)),) = vp.overlay_focus
+    assert kind == "point" and np.allclose(at, (600, 100, 0)) and size > 9
+    over_row(app, path, 4)                                              # çizimin tamamı: dört doğrusu
+    assert [kind for kind, _g in vp.overlay_focus] == ["poly"] * 4
+    vp.grab()                                                           # (vurguyla birlikte çizilebiliyor)
+    over_row(app, path, None)                                           # kutudan çıkınca vurgu kalkar
+    assert vp.overlay_focus == []
+    # satırın ×'ine tıklamak: o seçim gider; fare yerinde durur, altına kayan satırın seçimi (köşe) belirginleşir
+    over_row(app, path, 2)
+    assert [kind for kind, _g in vp.overlay_focus] == ["poly"]
+    x = path.list._x_rect(2).center()
+    over_row(app, path, 2, x)
+    QTest.mouseClick(path.list.viewport(), Qt.LeftButton, Qt.NoModifier, x)
+    app.processEvents()
+    assert kinds(path) == ["edge", "face", "vertex", "sketch"]
+    assert [kind for kind, _g in vp.overlay_focus] == ["point"]
+    d._do_preview()                                                     # önizleme satırları yeniler: vurgu durur
+    assert [kind for kind, _g in vp.overlay_focus] == ["point"]
+    # başka bir kutunun satırları yenilenince bu kutunun vurgusu kalmaz / bozulmaz
+    over_row(app, path, 1)
+    assert len(vp.overlay_focus) == 4
+    d.fields["ref"].refresh(doc)
+    assert len(vp.overlay_focus) == 4
+    # nesne (parça) satırı: bütün kenarları
+    over_row(app, path, None)
+    d.handle_pick(pick("part", box.id))
+    app.processEvents()
+    over_row(app, path, len(path.items) - 1)
+    assert [kind for kind, _g in vp.overlay_focus] == ["poly"] * 12
+    win.cancel_dialog()
+    assert vp.overlay_focus == []
+
+
+def test_rows_of_other_dialogs_light_up_their_picks_too(window):
+    """Vurgu bütün özellik diyaloglarında aynıdır: Fillet'in kenar kutusunda satır → o kenar."""
+    app, win, doc, ids = window
+    box = ids["box"]
+    win.show()
+    win.start_feature("fillet")
+    d, vp = win.dialog, win.viewport
+    fld = d.active_field
+    d.handle_pick(pick("edge", *sub_index(doc, edge_ref(doc, box, (500, 0, 0), (500, 0, 50)), "edge")))
+    d.handle_pick(pick("edge", *sub_index(doc, edge_ref(doc, box, (600, 0, 0), (600, 0, 50)), "edge")))
+    app.processEvents()
+    over_row(app, fld, 1)
+    ((kind, g),) = vp.overlay_focus
+    assert kind == "poly" and np.allclose(np.asarray(g)[:, :2], (600, 0))
+    over_row(app, fld, None)
+    assert vp.overlay_focus == []
+    win.cancel_dialog()
+
+
 def test_frame_angle_box_comes_with_the_reference(window):
     """Açı referanstan ölçülür: referans yokken kutusu görünmez ve değeri etkisizdir."""
     _app, win, doc, ids = window

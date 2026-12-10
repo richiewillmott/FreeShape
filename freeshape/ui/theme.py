@@ -47,6 +47,7 @@ INLINE_MAP = {
 
 HOVER = (1.0, 0.62, 0.20)
 SELECT = (1.0, 0.78, 0.25)
+REMOVE = (0.90, 0.16, 0.14)      # the pick whose row in a selection box is under the mouse: what its × takes out
 SKETCH_BAD = (0.85, 0.15, 0.12)
 MODE = "light"
 

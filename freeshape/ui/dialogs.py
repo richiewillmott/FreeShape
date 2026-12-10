@@ -342,8 +342,10 @@ class _WheelSteps(QObject):
 class _PickList(QListWidget):
     """The picks in a selection box, one per row, each with a × at its right end to take it out again (as in
     Onshape): faint while the mouse is elsewhere, red under the mouse. Delete removes the highlighted row, and a
-    double-click still works."""
+    double-click still works. The pick whose row is under the mouse is told to the dialog (rowHovered), which
+    lights it up in the view: it is plain what the × would take out."""
     removeRequested = Signal(int)
+    rowHovered = Signal(int)        # the pick (its index in the box) whose row the mouse is over; -1: none
     clicked = Signal()              # a click anywhere in the list but a row's ×: the box it is in becomes active
     spacePressed = Signal()
     X_W = 20
@@ -352,6 +354,7 @@ class _PickList(QListWidget):
         super().__init__()
         self.setMouseTracking(True)
         self._hover = -1
+        self._mouse = None          # where the mouse is over the rows (None: not over them)
         self.setItemDelegate(_PickRowDelegate(self))
 
     def _x_rect(self, row):
@@ -381,17 +384,32 @@ class _PickList(QListWidget):
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
         it = self.itemAt(e.position().toPoint())
-        row = self.row(it) if it is not None else -1
-        if row != self._hover:
-            self._hover = row
-            self.viewport().update()
+        self._mouse = e.position().toPoint()
+        self._set_hover(self.row(it) if it is not None else -1)
         over = self._x_at(e.position().toPoint()) >= 0
         self.viewport().setCursor(Qt.PointingHandCursor if over else Qt.ArrowCursor)
 
     def leaveEvent(self, e):
         super().leaveEvent(e)
-        self._hover = -1
-        self.viewport().update()
+        self._mouse = None
+        self._set_hover(-1)
+
+    def _pick_at(self, row):
+        it = self.item(row) if row >= 0 else None
+        i = it.data(Qt.UserRole) if it is not None else None
+        return -1 if i is None else int(i)
+
+    def _set_hover(self, row, tell=False):
+        if row != self._hover or tell:
+            self._hover = row
+            self.viewport().update()
+            self.rowHovered.emit(self._pick_at(row))
+
+    def sync_hover(self):
+        """The rows changed under a still mouse (a pick was taken out, the next one moved up): look again at
+        which row it is over."""
+        it = self.itemAt(self._mouse) if self._mouse is not None else None
+        self._set_hover(self.row(it) if it is not None else -1, tell=True)
 
     def mousePressEvent(self, e):
         row = self._x_at(e.position().toPoint()) if e.button() == Qt.LeftButton else -1
@@ -462,6 +480,7 @@ class _PickRowDelegate(QStyledItemDelegate):
 class SelectionField(QFrame):
     activated = Signal(object)
     changed = Signal()
+    hovered = Signal(object, int)   # (this box, the pick whose row the mouse is over; -1: none)
 
     def __init__(self, key, label, want, multi=True, parent=None):
         super().__init__(parent)
@@ -493,6 +512,7 @@ class SelectionField(QFrame):
         self.list.removeRequested.connect(self.remove_at)
         self.list.clicked.connect(lambda: self.activated.emit(self))
         self.list.spacePressed.connect(self.clear)
+        self.list.rowHovered.connect(lambda i: self.hovered.emit(self, i))
         lay.addWidget(self.list)
         self.setProperty("hover", "false")
         self.set_active(False)
@@ -551,6 +571,7 @@ class SelectionField(QFrame):
         row_h = row_h if row_h > 0 else 22
         self._base_h = min(8, n) * row_h + 2 * self.list.frameWidth() + 2
         self.list.setFixedHeight(self._base_h + self.extra)
+        self.list.sync_hover()
 
     def set_extra(self, px):
         self.extra = max(0, int(px))
@@ -2016,6 +2037,7 @@ class FeatureDialog(_ResizableFrame):
             f = SelectionField(spec["key"], spec["label"], spec["want"], spec["multi"])
             f.activated.connect(self.activate)
             f.changed.connect(self._fields_changed)
+            f.hovered.connect(self._row_hovered)
             self.fields[spec["key"]] = f
             return f
         row = QWidget()
@@ -2794,6 +2816,36 @@ class FeatureDialog(_ResizableFrame):
         vp = self.main.viewport
         vp.overlays = self.overlays()
         vp.update()
+
+    def _row_hovered(self, fld, i):
+        """The mouse is over the row of pick i in a selection box (-1: over none): that pick lights up in the
+        view, so it is plain what the row's × (or Delete) would take out."""
+        cur = self.__dict__.get("_row_hover")
+        if i < 0 and (cur is None or cur[0] != fld.key):
+            return                                       # (another box's rows were rebuilt: not ours to clear)
+        self._row_hover = (fld.key, i) if i >= 0 else None
+        vp = self.main.viewport
+        vp.overlay_focus = self.row_geometry(fld.key, i) if i >= 0 else []
+        vp.update()
+
+    def row_geometry(self, key, i):
+        """What pick i of the box `key` is in the model, as the view draws it: [("mesh" | "poly" | "point", …)]."""
+        fld = self.fields.get(key)
+        if fld is None or not 0 <= i < len(fld.items):
+            return []
+        item = tuple(fld.items[i])
+        try:
+            if self.ftype == "frame":
+                from . import frames_ui
+                own = frames_ui.row_geometry(self, key, item)        # a face, part or sketch of the path: its edges
+                if own is not None:
+                    return own
+            if item[0] == "vertex":                      # a dot of a fixed size on screen, as a sketch point
+                return [("point", (np.asarray(F.resolve_point(self.base_state, item[1]), float), 11.0, None))]
+            g = item_geometry(self.base_state, item, self.main.viewport.plane_half())
+        except Exception:                                # (a pick whose reference is gone: nothing to show)
+            return []
+        return [g] if g is not None else []
 
     def _mc_nearest(self, cands, xy):
         """The place (index) nearest the screen point xy."""

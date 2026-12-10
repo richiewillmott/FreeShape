@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Selection boxes show what a row is** — with the mouse over a pick's row in a feature dialog's selection box, that
+  pick (edge, corner, face, part, sketch curve …) stands out in red in the view, over everything else, so it is plain
+  what the row's × will take out. In the Frame tool a face, part or sketch on the path shows by the edges Frame
+  follows.
 - **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
   along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
   sections (square, rectangular and round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar,

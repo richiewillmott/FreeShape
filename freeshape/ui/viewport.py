@@ -191,6 +191,9 @@ class Viewport(QOpenGLWidget):
         self.overlays = []        # [((field_key, index), ("mesh", Mesh) | ("poly", ndarray))] dialog selections
         #                           also ("point", (xyz, pixels, rgb or None)): a dot of a fixed size on screen, as
         #                           a sketch point. A key of None: drawn, but not under the mouse (no hover, no click)
+        # the pick whose row in a dialog's selection box is under the mouse, as [("mesh" | "poly" | "point", …)]
+        # (the same shapes as in overlays): drawn over everything, so it is plain what the row's × would take out
+        self.overlay_focus = []
         # lines a dialog draws to show something that isn't (yet) geometry — a fillet too big to make, in purple,
         # its edges in red, as Onshape does: [(polyline, (r, g, b), width)]. Not picked.
         self.outlines = []
@@ -1404,6 +1407,41 @@ class Viewport(QOpenGLWidget):
                         GL.glEnd()
                 GL.glEnable(GL.GL_DEPTH_TEST)
             GL.glDepthRange(0, 1)
+            GL.glLineWidth(1.4)
+
+        # ---- the pick whose row in a selection box is under the mouse: over the model and the other picks
+        if self.overlay_focus:
+            col = theme.REMOVE
+            for kind, g in self.overlay_focus:
+                if kind != "mesh" or not len(g.tris):
+                    continue
+                GL.glDepthRange(0, 0.997)                # (its face is also drawn as a pick: this one wins)
+                GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+                GL.glPolygonOffset(-2.0, -2.0)
+                GL.glColor4f(*col, 0.85)
+                self._draw_mesh(g)
+                GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
+                GL.glDepthRange(0, 1)
+            GL.glDisable(GL.GL_DEPTH_TEST)
+            GL.glColor3f(*col)
+            for kind, g in self.overlay_focus:
+                if kind == "mesh":
+                    GL.glLineWidth(3.0)
+                    for poly in g.edge_polys:
+                        self._draw_polyline(poly)
+                elif kind == "poly":
+                    GL.glLineWidth(5.0)
+                    self._draw_polyline(g)
+            for kind, g in self.overlay_focus:
+                if kind != "point":
+                    continue
+                for px, c in ((float(g[1]) + 3.0, theme.EDGE), (float(g[1]), col)):
+                    GL.glPointSize(px)
+                    GL.glColor3f(*c)
+                    GL.glBegin(GL.GL_POINTS)
+                    GL.glVertex3f(*[float(v) for v in g[0]])
+                    GL.glEnd()
+            GL.glEnable(GL.GL_DEPTH_TEST)
             GL.glLineWidth(1.4)
 
         # ---- a dialog's outlines (a fillet too big to make), over everything so they can be seen
