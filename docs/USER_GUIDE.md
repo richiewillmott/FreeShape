@@ -59,6 +59,12 @@ choose: *Customize…* at its top right (or View → *Customize the S menu…*) 
 menus and plugins included; add, remove and drag them into order. *Reset to default* goes back to the starting
 set. (In a sketch, `S` used to pick Select; `Esc` does that.)
 
+**Customize toolbar**: right-click a toolbar (or View → *Customize toolbar…*) to put its tools in the order you want,
+as in Onshape. While that window is open, drag tools along the toolbar, or up and down its list (top is the left
+end), to move them; untick a tool to take it off the toolbar. Clicking a tool then picks it in the list rather than
+starting it. The Part Studio, Sketch, Assembly and Drawing toolbars each keep their own order between sessions, and
+*Reset to default* (in the window or the right-click menu) puts one back as it came.
+
 **Sketching** — select a plane or flat face (or not — the dialog will ask) and press **Sketch** (`Shift+S`). On a
 face, the sketch's origin is where the world origin lies on it.
 The view turns to face the sketch plane — for a new sketch and when you open one to edit it — unless *Orient normal

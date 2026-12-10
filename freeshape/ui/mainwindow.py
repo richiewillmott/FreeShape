@@ -64,6 +64,7 @@ class _ToolStrip(QWidget):
         super().__init__()
         from PySide6.QtWidgets import QScrollArea, QFrame as _QF
         self.inner = inner
+        self.menu_hook = None             # () -> the right-click QMenu
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -104,6 +105,14 @@ class _ToolStrip(QWidget):
         d = e.angleDelta()
         self.scroll_by(-(d.y() or d.x()) // 2)
         e.accept()
+
+    def contextMenuEvent(self, e):
+        # right-click a toolbar (a tool on it, or between them): Customize toolbar… (#45)
+        if self.menu_hook is not None:
+            self.menu_hook().exec(e.globalPos())
+            e.accept()
+        else:
+            super().contextMenuEvent(e)
 
     def minimumSizeHint(self):
         return QSize(200, self.inner.minimumSizeHint().height())
@@ -212,9 +221,13 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
         self.tool_stack = QStackedWidget()
         self.tool_stack.setObjectName("toolbar")
-        for build in (self._build_feature_toolbar, self._build_sketch_toolbar, self._build_assembly_toolbar,
-                      self._build_drawing_toolbar):
-            self.tool_stack.addWidget(_ToolStrip(build()))     # scrolls sideways on a narrow screen
+        from . import toolbar_layout
+        for page, build in enumerate((self._build_feature_toolbar, self._build_sketch_toolbar,
+                                      self._build_assembly_toolbar, self._build_drawing_toolbar)):
+            strip = _ToolStrip(build())                            # scrolls sideways on a narrow screen
+            strip.menu_hook = lambda pg=page: toolbar_layout.toolbar_menu(self, pg)
+            self.tool_stack.addWidget(strip)
+        toolbar_layout.load_all(self)                              # in your order (#45)
         self.tool_stack.setFixedHeight(44)
         root.addWidget(self.tool_stack)
 
@@ -465,6 +478,7 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
             self.theme_actions[mode] = a
         vm.addSeparator()
+        self._add_action(vm, "Customize toolbar…", self.customize_toolbar)
         self._add_action(vm, "Customize the S menu…", self.customize_s_menu)
         im = submenu(vm, "Icons")
         im.addAction("Open my icons folder…", self.open_icons_folder)
@@ -676,6 +690,11 @@ class MainWindow(QMainWindow):
         from .shortcut_menu import ShortcutPopup, current_context
         self._s_popup = ShortcutPopup(self, current_context(self))
         self._s_popup.popup_at()
+
+    def customize_toolbar(self):
+        """View → Customize toolbar… (or right-click a toolbar): the toolbar shown, in your order (#45)."""
+        from . import toolbar_layout
+        return toolbar_layout.customize(self)
 
     def customize_s_menu(self):
         from .shortcut_menu import CustomizeDialog, current_context
