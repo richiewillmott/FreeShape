@@ -251,7 +251,9 @@ class Viewport(QOpenGLWidget):
         self._nav = None                     # what the current drag does: orbit / pan / zoom / None
         self._thumb = False            # drawing a clean picture for the home page
         self.hide_origin = False       # the origin's eye in the feature list is shut (#92)
-        self.xray_sketches = set()     # sketches the open feature uses: seen and picked through the parts in front
+        self.xray_sketches = set()     # sketches the open feature uses: seen through the parts in front
+        self.xray_pick = set()         # ... and those clicked through them: the active box's (#113)
+        self.overlay_box = None        # the open feature's active box (its picks' highlights are keyed (box, i))
         self.see_through = set()       # parts the open feature makes or changes: drawn see-through (#93, #109)
         self.preview = []              # those parts as the feature leaves them: [(pid, Mesh, colour)] (#109)
         self._preview_lines = None     # (their edges, as one array of line segments)
@@ -1204,8 +1206,8 @@ class Viewport(QOpenGLWidget):
         return None
 
     def _xray(self, key):
-        """Is this pick's (or overlay's) sketch one the open feature uses, so seen and picked through parts?"""
-        return bool(self.xray_sketches) and isinstance(key, tuple) and bool(key) and key[0] in self.xray_sketches
+        """Is this pick's sketch one the active box picks in, so picked through the parts in front of it?"""
+        return bool(self.xray_pick) and isinstance(key, tuple) and bool(key) and key[0] in self.xray_pick
 
     def _xray_shown(self):
         return [(fid, sr, meshes) for fid, sr, meshes in self.sketches
@@ -2173,8 +2175,8 @@ class Viewport(QOpenGLWidget):
                 S = self.cam.to_screen(P)
                 dv = np.hypot(S[:, 0] - x, S[:, 1] - y)
                 hid = S[:, 2] < face_z - tol_z * 4                 # hidden behind a face: not this one,
-                if self.xray_sketches:                             # unless the open feature uses its sketch
-                    hid &= ~np.array([o_[0] in self.xray_sketches for o_ in owner], bool)
+                if self.xray_pick:                                 # unless the active box picks in its sketch
+                    hid &= ~np.array([o_[0] in self.xray_pick for o_ in owner], bool)
                 dv[hid] = np.inf
                 i = int(np.argmin(dv))
                 if dv[i] < best_v[0]:
@@ -2216,8 +2218,8 @@ class Viewport(QOpenGLWidget):
                     continue
                 for ri, m in enumerate(meshes):
                     tt, _ = _ray_tris(o, d, m.verts, m.tris)
-                    # (one the open feature uses counts even behind a face: it is drawn through it)
-                    if tt < best[0] and (fid in self.xray_sketches or np.isfinite(tt) and
+                    # (one the active box picks in counts even behind a face: it is drawn through it)
+                    if tt < best[0] and (fid in self.xray_pick or np.isfinite(tt) and
                                          self.cam.view_z_of_t(tt, d) >= face_z - tol_z * 4):
                         best = (tt, Pick("region", (fid, ri)))
             if best[1] is not None:
@@ -2372,7 +2374,8 @@ class Viewport(QOpenGLWidget):
                 t, _ = _ray_tris(o, d, g.verts, g.tris)
                 if t < best_mesh[0]:
                     best_mesh = (t, key)
-                xray = getattr(g, "sketch", None) in self.xray_sketches
+                # (a pick in a sketch seen through the parts, held by the active box: clicked through them too)
+                xray = getattr(g, "sketch", None) in self.xray_pick and key[0] == self.overlay_box
                 if xray and np.isfinite(t) and (see is None or t < see[0]):
                     see = (t, key)
         if best_poly[1] is not None:

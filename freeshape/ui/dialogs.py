@@ -2392,6 +2392,9 @@ class FeatureDialog(_ResizableFrame):
         if "outline" in want:
             kinds |= {"region", "face"}
         self.main.viewport.select_filter = kinds
+        sync = getattr(self.main, "sync_xray", None)
+        if sync is not None:
+            sync()                                       # (what's clicked through the parts: this box's sketches)
         for f in self.fields.values():
             f.refresh(self.doc)
         if prev is not field and any(k == "part" for f in self.fields.values() for k, _r in f.items):

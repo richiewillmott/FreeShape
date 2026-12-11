@@ -1588,6 +1588,7 @@ class MainWindow(QMainWindow):
         # a plane inside the block it cuts can be unpicked and picked again
         show = self.viewport.xray_sketches | sketches_used(feature["params"], st.sketches)
         self.viewport.xray_sketches = show
+        self.sync_xray()
         self._show_state(st, also_show=show, before=base)
         self.viewport.overlays = overlays
         self.viewport.update()
@@ -1624,6 +1625,22 @@ class MainWindow(QMainWindow):
         self._close_dialog()
         self._show_state(self.doc.state)
 
+    def sync_xray(self):
+        """Which of the open feature's sketches can be clicked through the parts in front of them: those the box
+        being picked for has had picks in while it's open (#113). So with the profiles box active, the cut's circle
+        inside the block is unpicked and picked again; with another box active (Direction, say), a click there
+        takes the block's face as usual."""
+        vp = self.viewport
+        d = self.dialog
+        f = getattr(d, "active_field", None)
+        if f is None or not vp.xray_sketches:
+            vp.xray_pick, vp.overlay_box = set(), getattr(f, "key", None)
+            return
+        seen = d.__dict__.setdefault("_xray_seen", {})
+        box = seen.setdefault(f.key, set())
+        box |= sketches_used(list(f.items), vp.xray_sketches)
+        vp.xray_pick, vp.overlay_box = set(box), f.key
+
     def _close_dialog(self):
         if self.dialog:
             stop = getattr(self.dialog, "_stop_shift_filter", None)
@@ -1642,6 +1659,8 @@ class MainWindow(QMainWindow):
         vp.select_filter = None
         vp.overlays = []
         vp.xray_sketches = set()
+        vp.xray_pick = set()
+        vp.overlay_box = None
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()

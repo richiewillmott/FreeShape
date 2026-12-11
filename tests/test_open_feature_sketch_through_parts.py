@@ -98,6 +98,39 @@ def test_a_cuts_circle_inside_the_block_can_be_unpicked_and_picked_again():
     w.cancel_dialog()
 
 
+def test_with_another_box_active_a_click_there_takes_the_blocks_face():
+    """Richard on #113: with another box active (Direction, say), a click on the top face where the circle shows
+    through takes the face, as on master; it doesn't unpick the circle from the profiles box. The circle is clicked
+    through the block only for the box holding it (or that held it while the cut is open)."""
+    doc, sk, cut = _model()
+    app, w, vp, d = _edit(doc, cut["id"])
+    d._set("own_direction", True)
+    app.processEvents()
+    d.activate(d.fields["dir_sel"])
+    app.processEvents()
+    assert vp.overlay_box == "dir_sel" and vp.xray_pick == set() and sk["id"] in vp.xray_sketches
+    pk = vp.pick(*_at(vp, CENTRE))
+    assert pk is not None and pk.kind == "face"              # the block's top face, not the circle
+    d.handle_pick(pk)
+    app.processEvents()
+    assert len(d.fields["profiles"].items) == 1 and len(d.fields["dir_sel"].items) == 1
+    d.fields["dir_sel"].clear()                             # (its face's highlight would be clicked first)
+    app.processEvents()
+    d.activate(d.fields["profiles"])                        # back to the profiles box: the circle again
+    app.processEvents()
+    assert vp.overlay_box == "profiles" and vp.xray_pick == {sk["id"]}
+    assert _click(app, d, vp, CENTRE).kind == "overlay" and d.fields["profiles"].items == []
+    d.activate(d.fields["dir_sel"])
+    app.processEvents()
+    assert vp.xray_pick == set()
+    d.activate(d.fields["profiles"])                        # (it held the circle while open: still clicked through)
+    app.processEvents()
+    assert _click(app, d, vp, CENTRE).kind == "region" and len(d.fields["profiles"].items) == 1
+    w.cancel_dialog()
+    app.processEvents()
+    assert vp.xray_pick == set() and vp.overlay_box is None
+
+
 def test_its_curves_and_points_can_be_clicked_through_the_block_too():
     """(A click that could take a face too, so the faces in front count.)"""
     doc, sk, cut = _model()
