@@ -39,6 +39,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
 from . import api as fs
+from . import profile_library as PL
 
 NODE_TOL = 1e-3                                   # mm: two ends this close are the same node
 COS_TANGENT = math.cos(math.radians(0.5))         # two ends with directions this close count as tangent
@@ -342,92 +343,27 @@ def _g(x):
     return ("%g" % x)
 
 
-def _sizes(rows, fmt):
-    return [(fmt(*r), r) for r in rows]
-
-
-# Library: family → (label, short name, [(size label, dimensions)], maker, custom size fields).
-# Dimensions in mm; I and U profiles (h, b, tw, tf, r), angle (a, t, r1), box section (.., t), tube (d, t).
-_IPE = [(80, 46, 3.8, 5.2, 5), (100, 55, 4.1, 5.7, 7), (120, 64, 4.4, 6.3, 7), (140, 73, 4.7, 6.9, 7),
-        (160, 82, 5.0, 7.4, 9), (180, 91, 5.3, 8.0, 9), (200, 100, 5.6, 8.5, 12), (220, 110, 5.9, 9.2, 12),
-        (240, 120, 6.2, 9.8, 15), (270, 135, 6.6, 10.2, 15), (300, 150, 7.1, 10.7, 15)]
-_HEA = [(96, 100, 5, 8, 12), (114, 120, 5, 8, 12), (133, 140, 5.5, 8.5, 12), (152, 160, 6, 9, 15),
-        (171, 180, 6, 9.5, 15), (190, 200, 6.5, 10, 18), (230, 240, 7.5, 12, 21), (290, 300, 8.5, 14, 27)]
-_HEB = [(100, 100, 6, 10, 12), (120, 120, 6.5, 11, 12), (140, 140, 7, 12, 12), (160, 160, 8, 13, 15),
-        (180, 180, 8.5, 14, 15), (200, 200, 9, 15, 18), (240, 240, 10, 17, 21), (300, 300, 11, 19, 27)]
-_UPN = [(80, 45, 6, 8, 8), (100, 50, 6, 8.5, 8.5), (120, 55, 7, 9, 9), (140, 60, 7, 10, 10),
-        (160, 65, 7.5, 10.5, 10.5), (180, 70, 8, 11, 11), (200, 75, 8.5, 11.5, 11.5)]
-_HE_NAMES = (100, 120, 140, 160, 180, 200, 240, 300)
-
-FAMILIES = {
-    "shs": dict(
-        label="Square tube (SHS)", short="SHS",
-        sizes=_sizes([(20, 2), (25, 2), (30, 2), (30, 3), (40, 2), (40, 3), (40, 4), (50, 3), (50, 4), (50, 5),
-                      (60, 3), (60, 4), (60, 5), (70, 4), (80, 4), (80, 5), (80, 6), (100, 4), (100, 5), (100, 6),
-                      (100, 8), (120, 5), (120, 6), (150, 6), (150, 8)], lambda a, t: f"{_g(a)}x{_g(a)}x{_g(t)}"),
-        default="40x40x3", make=lambda a, t: rect_tube(a, a, t), uses=("c_w", "c_t", "c_r"),
-        custom=lambda c: (rect_tube(c["c_w"], c["c_w"], c["c_t"], c["c_r"]),
-                          f"{_g(c['c_w'])}x{_g(c['c_w'])}x{_g(c['c_t'])}")),
-    "rhs": dict(
-        label="Rectangular tube (RHS)", short="RHS",
-        sizes=_sizes([(30, 20, 2), (40, 20, 2), (40, 30, 3), (50, 30, 3), (60, 40, 3), (60, 40, 4), (80, 40, 3),
-                      (80, 40, 4), (80, 60, 4), (100, 50, 4), (100, 50, 5), (100, 60, 4), (120, 60, 5),
-                      (120, 80, 5), (150, 100, 6), (200, 100, 6)],
-                     lambda w, h, t: f"{_g(w)}x{_g(h)}x{_g(t)}"),
-        default="60x40x3", make=lambda w, h, t: rect_tube(w, h, t), uses=("c_w", "c_h", "c_t", "c_r"),
-        custom=lambda c: (rect_tube(c["c_w"], c["c_h"], c["c_t"], c["c_r"]),
-                          f"{_g(c['c_w'])}x{_g(c['c_h'])}x{_g(c['c_t'])}")),
-    "chs": dict(
-        label="Round tube (CHS)", short="CHS",
-        sizes=_sizes([(21.3, 2.6), (26.9, 2.6), (33.7, 3.2), (42.4, 3.2), (48.3, 3.2), (60.3, 3.6), (76.1, 3.6),
-                      (88.9, 4), (114.3, 4.5), (139.7, 5), (168.3, 6)], lambda d, t: f"{_g(d)}x{_g(t)}"),
-        default="48.3x3.2", make=lambda d, t: round_tube(d, t), uses=("c_w", "c_t"),
-        custom=lambda c: (round_tube(c["c_w"], c["c_t"]), f"{_g(c['c_w'])}x{_g(c['c_t'])}")),
-    "angle": dict(
-        label="Equal angle (L)", short="L",
-        sizes=_sizes([(20, 3, 3.5), (25, 3, 3.5), (30, 3, 5), (40, 4, 6), (50, 5, 7), (60, 6, 8), (70, 7, 9),
-                      (80, 8, 10), (100, 10, 12)], lambda a, t, r: f"{_g(a)}x{_g(a)}x{_g(t)}"),
-        default="40x40x4", make=lambda a, t, r: angle(a, a, t, r), uses=("c_w", "c_h", "c_t", "c_r"),
-        custom=lambda c: (angle(c["c_w"], c["c_h"], c["c_t"], c["c_r"]),
-                          f"{_g(c['c_w'])}x{_g(c['c_h'])}x{_g(c['c_t'])}")),
-    "upn": dict(
-        label="Channel (UPN)", short="UPN",
-        sizes=_sizes(_UPN, lambda h, b, tw, tf, r: _g(h)),
-        default="100", make=lambda h, b, tw, tf, r: channel(h, b, tw, tf, r, r / 2, 0.08),
-        uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (channel(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "ipe": dict(
-        label="I-beam (IPE)", short="IPE", sizes=_sizes(_IPE, lambda h, b, tw, tf, r: _g(h)), default="100",
-        make=i_beam, uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (i_beam(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "hea": dict(
-        label="Wide-flange beam (HEA)", short="HEA", sizes=[(str(n), r) for n, r in zip(_HE_NAMES, _HEA)],
-        default="100", make=i_beam, uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (i_beam(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "heb": dict(
-        label="Wide-flange beam (HEB)", short="HEB", sizes=[(str(n), r) for n, r in zip(_HE_NAMES, _HEB)],
-        default="100", make=i_beam, uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (i_beam(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "flat": dict(
-        label="Flat bar", short="Flat",
-        sizes=_sizes([(20, 3), (25, 5), (30, 5), (40, 5), (50, 5), (50, 8), (60, 8), (80, 10), (100, 10)],
-                     lambda w, h: f"{_g(w)}x{_g(h)}"),
-        default="40x5", make=flat_bar, uses=("c_w", "c_h"),
-        custom=lambda c: (flat_bar(c["c_w"], c["c_h"]), f"{_g(c['c_w'])}x{_g(c['c_h'])}")),
-    "square": dict(
-        label="Square bar", short="Square", sizes=_sizes([(10,), (12,), (16,), (20,), (25,), (30,), (40,)], _g),
-        default="20", make=lambda a: flat_bar(a, a), uses=("c_w",),
-        custom=lambda c: (flat_bar(c["c_w"], c["c_w"]), _g(c["c_w"]))),
-    "round": dict(
-        label="Round bar", short="Round",
-        sizes=_sizes([(8,), (10,), (12,), (16,), (20,), (25,), (30,), (40,), (50,)], _g),
-        default="20", make=round_bar, uses=("c_w",),
-        custom=lambda c: (round_bar(c["c_w"]), _g(c["c_w"]))),
+# Shape (profile_library.SHAPES) → what builds its faces from the shape's dimensions (mm)
+MAKERS = {
+    "square_tube": lambda a, t, r=None: rect_tube(a, a, t, r),
+    "rect_tube": lambda w, h, t, r=None: rect_tube(w, h, t, r),
+    "round_tube": round_tube,
+    "angle": lambda a, b, t, r=0.0, r2=None: angle(a, b, t, r, r2),
+    "channel": lambda h, b, tw, tf, r=0.0, r2=0.0, slope=0.0: channel(h, b, tw, tf, r, r2, slope),
+    "i_beam": lambda h, b, tw, tf, r=0.0: i_beam(h, b, tw, tf, r),
+    "flat_bar": flat_bar,
+    "square_bar": lambda a: flat_bar(a, a),
+    "round_bar": round_bar,
 }
+
+
+def section_faces(shape, dims):
+    """The faces of a library section: `shape` with the dimensions `dims` ({name: mm})."""
+    make = MAKERS.get(shape)
+    if make is None:
+        _fail(f"Unknown profile shape: {shape}")
+    return make(**dims)
+
 
 ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
               ("tl", "Top left"), ("tc", "Top centre"), ("tr", "Top right"),
@@ -435,12 +371,6 @@ ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
               ("bl", "Bottom left"), ("bc", "Bottom centre"), ("br", "Bottom right")]
 
 CORNERS = [("miter", "Miter"), ("butt", "Butt"), ("coped", "Coped butt"), ("none", "None")]
-
-
-# Size standards of the library families (the cut list's "Standard" column; left empty for custom sizes)
-STANDARDS = {"shs": "EN 10219", "rhs": "EN 10219", "chs": "EN 10219", "angle": "EN 10056", "upn": "EN 10365",
-             "ipe": "EN 10365", "hea": "EN 10365", "heb": "EN 10365", "flat": "EN 10058", "square": "EN 10059",
-             "round": "EN 10060"}
 
 
 class Profile:
@@ -480,20 +410,22 @@ def _alignment_point(faces, how):
 
 def _library_profile(ctx):
     family = ctx.get("family", "shs")
-    spec = FAMILIES.get(family)
-    if spec is None:
+    fam = PL.families().get(family)
+    if fam is None:
         _fail(f"Unknown profile type: {family}")
-    size = ctx.get("size_" + family, spec["default"])
+    size = ctx.get("size_" + family, fam["default"])
     if size == "custom":
-        values = {k: float(ctx.get(k, 0.0)) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r")}
-        if any(values[k] <= 0 for k in spec["uses"] if k != "c_r") or values["c_r"] < 0:
+        keys = PL.custom_keys(family)
+        values = {k: float(ctx.get(k, 0.0)) for k in keys}
+        if any(v < 0 if k == "c_r" else v <= 0 for k, v in values.items()):
             _fail("The profile's sizes must be more than 0")
-        faces, text = spec["custom"](values)
-        return Profile(faces, f"{spec['short']} {text}")
-    dims = dict(spec["sizes"]).get(size)
-    if dims is None:
-        _fail(f"Unknown {spec['short']} size: {size}")
-    return Profile(spec["make"](*dims), f"{spec['short']} {size}", STANDARDS.get(family, ""))
+        entry = PL.custom_entry(family, values)
+    else:
+        entry = PL.entry(family, size)
+        if entry is None:
+            _fail(f"Unknown {fam['short']} size: {size}")
+    return Profile(section_faces(entry["shape"], entry["dims"]), f"{entry['short']} {entry['name']}",
+                   entry["standard"])
 
 
 def profile_sketch(params):
@@ -2500,7 +2432,8 @@ def table_text(table, sep="\t", unit=None) -> str:
 # ---------------------------------------------------------------------------------------------------------
 DEFAULTS = {
     "frame": {
-        "source": "library", "family": "shs", **{"size_" + k: v["default"] for k, v in FAMILIES.items()},
+        "source": "library", "family": "shs",
+        **{"size_" + k: v["default"] for k, v in PL.families().items()},
         "c_w": 40.0, "c_h": 40.0, "c_t": 3.0, "c_tf": 5.0, "c_r": 0.0, "profile": [], "path": [],
         "align": "origin", "align_at": [], "align_offset": False, "align_dx": 0.0, "align_dy": 0.0, "lock": False,
         "lock_faces": [], "merge": True, "angle": 0.0, "ref": [],

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
                                QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import frames as FR
+from .. import profile_library as PL
 from .. import units as U
 from . import theme
 
@@ -44,7 +45,7 @@ def schemas(num, choice, check, flip, sel, segments):
     def custom(key):
         def visible(p):
             fam = p.get("family", "shs")
-            return library(p) and p.get("size_" + fam) == "custom" and key in FR.FAMILIES[fam]["uses"]
+            return library(p) and p.get("size_" + fam) == "custom" and key in PL.custom_keys(fam)
         return visible
 
     def overrides(p):
@@ -55,10 +56,10 @@ def schemas(num, choice, check, flip, sel, segments):
 
     frame = [
         segments("source", [("library", "Library"), ("sketch", "Sketch profile")], "library"),
-        choice("family", "Type", [(k, v["label"]) for k, v in FR.FAMILIES.items()], visible=library),
+        choice("family", "Type", [(k, v["label"]) for k, v in PL.families().items()], visible=library),
     ]
-    for key, spec in FR.FAMILIES.items():
-        options = [(label, label) for label, _dims in spec["sizes"]] + [("custom", "Custom…")]
+    for key, spec in PL.families().items():
+        options = [(name, name) for name in spec["sizes"]] + [("custom", "Custom…")]
         frame.append(choice("size_" + key, "Size", options,
                             visible=lambda p, key=key: library(p) and p.get("family", "shs") == key))
     frame += [

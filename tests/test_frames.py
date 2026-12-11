@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 
-from freeshape import features as F, frames as FR, kernel as K, units as U
+from freeshape import features as F, frames as FR, kernel as K, profile_library as PL, units as U
 from freeshape.document import Document
 
 from frame_helpers import (add_box, add_frame, add_sketch, bbox, curve, edge_ref, face_towards, frame_parts,
@@ -49,16 +49,16 @@ def test_frame_is_a_core_feature():
     ("flat", "40x5", 200), ("square", "20", 400), ("round", "20", 314.16),
 ])
 def test_library_profiles_match_the_standard_section_areas(family, size, area):
-    spec = FR.FAMILIES[family]
-    faces = spec["make"](*dict(spec["sizes"])[size])
+    entry = PL.entry(family, size)
+    faces = FR.section_faces(entry["shape"], entry["dims"])
     assert sum(K.face_info(f)["area"] for f in faces) == pytest.approx(area, rel=0.02)
 
 
 def test_every_library_size_builds():
-    for spec in FR.FAMILIES.values():
-        assert spec["default"] in dict(spec["sizes"])
-        for _label, dims in spec["sizes"]:
-            faces = spec["make"](*dims)
+    for fam in PL.families().values():
+        assert fam["default"] in fam["sizes"]
+        for dims in fam["sizes"].values():
+            faces = FR.section_faces(fam["shape"], dims)
             assert len(faces) == 1 and K.face_info(faces[0])["area"] > 0
 
 
