@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- **Selection boxes show what a row is** — with the mouse over a pick's row in a feature dialog's selection box, that
+  pick (edge, corner, face, part, sketch curve …) stands out in red in the view, over everything else, so it is plain
+  what the row's × will take out.
 - **Clicks in an open feature land on the parts before it** (#109, PR #110 by Tanops) — while a feature's dialog is
   open, the view shows the parts as they were before it, and that's what you pick on; the feature's result is drawn
   over them, see-through, as in Onshape. A face clicked in a Fillet's or Chamfer's edges box is the face before the

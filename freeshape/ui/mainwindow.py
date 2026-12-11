@@ -1621,6 +1621,7 @@ class MainWindow(QMainWindow):
         vp.pick_handler = None
         vp.select_filter = None
         vp.overlays = []
+        vp.overlay_focus = []
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()
