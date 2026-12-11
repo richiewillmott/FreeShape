@@ -1,6 +1,6 @@
-"""Frame araçlarının diyalogları gerçek FreeShape penceresinde (ekransız): satırlar ve koşullu görünürlük,
-ekrandan seçim, köşe işaretleri, + Add / − Remove düğmeleri, önizleme, onaylama, yeniden düzenleme ve Cut list
-tablosu."""
+"""Dialogs of the Frame tools in a real FreeShape window (headless): rows and conditional visibility,
+picking from the screen, corner marks, the + Add / − Remove buttons, preview, commit, re-editing and the Cut list
+table."""
 import os
 import sys
 
@@ -37,7 +37,7 @@ def open_window(doc):
 
 @pytest.fixture()
 def windows():
-    """open(doc) → (app, pencere); test bitince açık diyaloglar ve pencereler kapanır."""
+    """open(doc) → (app, window); when the test ends, open dialogs and windows are closed."""
     made = []
 
     def make(doc):
@@ -56,7 +56,7 @@ def windows():
 
 @pytest.fixture()
 def window(windows):
-    """Bir kutu ve dikdörtgen bir çizim içeren belgeyle açılmış ana pencere."""
+    """Main window opened with a document containing a box and a rectangular sketch."""
     doc = new_doc()
     box = add_box(doc, 500, 0, 600, 100, 50)
     fid, (lines, pts) = add_sketch(doc, polyline(RECT, closed=True))
@@ -83,7 +83,7 @@ def row(dialog, key):
 
 
 def choose(dialog, key, value):
-    """Bir açılır listeden ya da düğme sırasından seçim."""
+    """Pick from a drop-down list or a button row."""
     w = dialog.widgets[key]
     if hasattr(w, "buttons"):
         next(b for b in w.buttons if b.property("value") == value).click()
@@ -99,7 +99,7 @@ def type_in(dialog, key, text):
 
 
 def sub_index(doc, item, kind):
-    """Bir seçim öğesinin (yüz / kenar) parçasındaki sıra numarası: ekrandaki tıklamanın anahtarı."""
+    """Index of a selection item (face / edge) within its part: the key of an on-screen click."""
     pid, sub = F.resolve(doc.state, item[1], kind)
     every = K.faces(doc.state.parts[pid].shape) if kind == "face" else K.edges(doc.state.parts[pid].shape)
     return pid, next(i for i, s in enumerate(every) if s.IsSame(sub))
@@ -120,8 +120,9 @@ def test_frame_dialog_shows_the_rows_for_the_current_choices(window):
     win.start_feature("frame")
     d = win.dialog
     assert d is not None and d.ftype == "frame" and d.feature["name"] == "Frame 1"
-    assert {"path", "profile", "lock_faces", "ref", "ov_miter", "ov_flip", "limit_start", "limit_end"} <= set(d.fields)
-    # kütüphane: yalnızca seçili ailenin boyut listesi; özel ölçüler ve çizim bölgesi gizli
+    assert {"path", "profile", "lock_faces", "ref", "ov_miter", "ov_flip", "limit_start",
+            "limit_end"} <= set(d.fields)
+    # library: only the size list of the selected family; custom dimensions and the sketch region are hidden
     assert shown(d, "family") and shown(d, "size_shs") and not shown(d, "size_rhs")
     assert not shown(d, "c_w") and not shown(d, "profile") and not shown(d, "flip")
     assert not shown(d, "lock_faces") and not shown(d, "ov_butt") and not shown(d, "limit_start")
@@ -140,7 +141,7 @@ def test_frame_dialog_shows_the_rows_for_the_current_choices(window):
                         ("limit", ["limit_start", "limit_end"])):
         d.widgets[key].setChecked(True)
         assert d.feature["params"][key] is True and all(shown(d, f) for f in fields)
-    # diyalog satırları gerçekten gizlenip gösteriliyor; köşe çevirme FreeShape'in ok düğmesidir
+    # the dialog rows are really hidden and shown; the corner flip is FreeShape's arrow button
     d._sync_visibility()
     assert not row(d, "family").isVisibleTo(d) and row(d, "profile").isVisibleTo(d)
     flip = d.widgets["flip"]
@@ -155,21 +156,21 @@ def test_frame_path_is_picked_from_sketch_curves_edges_faces_and_vertices(window
     win.start_feature("frame")
     d, vp = win.dialog, win.viewport
     path = d.fields["path"]
-    assert d.active_field is path                                                  # ilk tıklama yola gider
+    assert d.active_field is path                                                  # the first click goes to the path
     assert {"sketch_line", "edge", "face", "part", "vertex", "sketch_point"} <= set(vp.select_filter)
     for line in ids["lines"]:
         d.handle_pick(pick("sketch_line", ids["sketch"], line))
     assert kinds(path) == ["edge"] * 4
     assert all(r["kind"] == "sketch_curve" and r["sketch"] == ids["sketch"] for _k, r in path.items)
-    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # yeniden tıklamak çıkarır
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # clicking again removes it
     assert len(path.items) == 3
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))
     box = ids["box"]
-    d.handle_pick(pick("face", box.id, 0))                                     # bir yüz: tek seçim, kenarları izlenir
+    d.handle_pick(pick("face", box.id, 0))                                 # a face: one pick, its edges are followed
     assert kinds(path)[4:] == ["face"] and path.items[4][1]["part"] == box.id
-    d.handle_pick(pick("face", box.id, 0))                                         # yeniden tıklamak çıkarır
+    d.handle_pick(pick("face", box.id, 0))                                         # clicking again removes it
     assert len(path.items) == 4
-    d.handle_pick(pick("part", box.id))                                            # Parts listesinden bir nesne
+    d.handle_pick(pick("part", box.id))                                            # an object from the Parts list
     assert path.items[4:] == [("part", box.id)]
     d.handle_pick(pick("part", box.id))
     assert len(path.items) == 4
@@ -190,15 +191,15 @@ def test_frame_is_previewed_committed_and_edited_in_the_window(window):
     choose(d, "family", "rhs")
     d._do_preview()
     assert not d.err.isVisibleTo(d) or not d.err.text()
-    assert len(win.viewport.see_through) == 4                                      # önizlemede dört parça
+    assert len(win.viewport.see_through) == 4                                      # four parts in the preview
     win.commit_dialog()
     f = next(f for f in doc.features if f["type"] == "frame")
     assert not doc.errors, doc.errors
     parts = frame_parts(doc, f)
     assert [p.name for p in parts] == [name("RHS 60x40x3", 460), name("RHS 60x40x3", 360)] * 2
     assert all(K.is_valid(p.shape) for p in parts)
-    assert ids["sketch"] not in doc.hidden_features                                # yol çizimi görünür kalır
-    # düzenleme: diyalog kayıtlı değerlerle açılır, köşe tipi değişince parçalar yeniden kurulur
+    assert ids["sketch"] not in doc.hidden_features                                # the path sketch stays visible
+    # editing: the dialog opens with the stored values; changing the corner type rebuilds the parts
     win.start_feature("frame", edit_fid=f["id"])
     d = win.dialog
     assert d is not None and not d.is_new and len(d.fields["path"].items) == 4
@@ -224,7 +225,7 @@ def test_frame_number_boxes_take_the_document_unit_and_expressions(window):
     type_in(d, "angle", "45")
     assert d.feature["params"]["c_w"] == pytest.approx(50) and d.feature["params"]["c_t"] == pytest.approx(5)
     assert d.feature["params"]["angle"] == pytest.approx(45)
-    type_in(d, "c_t", "0")                                                         # en az 0.01: kabul edilmez
+    type_in(d, "c_t", "0")                                                         # minimum is 0.01: rejected
     assert "c_t" in d._field_errors
     type_in(d, "c_t", "5")
     win.commit_dialog()
@@ -242,7 +243,7 @@ def test_frame_sizes_follow_variables():
                           c_r=0.0)
     assert parts[0].name == name("SHS 60x60x3", 300)
     g, _ = add(doc, "gusset", expect_error=True, length="#w", thickness="#w / 10")
-    assert "straight edge" in _                                                    # sayılar çözüldü: eksik olan seçim
+    assert "straight edge" in _                                    # the numbers resolved: what is missing is the pick
 
 
 def test_frame_region_and_limit_boxes_take_their_picks(window):
@@ -263,14 +264,14 @@ def test_frame_region_and_limit_boxes_take_their_picks(window):
     d.activate(d.fields["ref"])
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))
     assert kinds(d.fields["ref"]) == ["axis"]
-    d.handle_pick(pick("plane", "std", "Front"))                                   # tekli kutu: yenisi eskinin yerine
+    d.handle_pick(pick("plane", "std", "Front"))                       # single-pick box: the new one replaces the old
     assert kinds(d.fields["ref"]) == ["plane"]
-    p = d.feature["params"]                                                        # kutular [tür, öğe] olarak saklanır
+    p = d.feature["params"]                                                        # boxes are stored as [kind, item]
     assert p["limit_start"] == [["plane", {"kind": "std", "name": "Right"}]] and p["profile"][0][0] == "region"
 
 
 def click(win, point):
-    """Ekranda bir model noktasına tıklamak: FreeShape'in kendi seçim yolu (viewport.pick → diyalog)."""
+    """Click a model point on screen: FreeShape's own picking route (viewport.pick → dialog)."""
     vp = win.viewport
     sx, sy = (float(v) for v in vp.cam.to_screen(np.array([point], float))[0][:2])
     vp.last_click = (sx, sy)
@@ -281,7 +282,7 @@ def click(win, point):
 
 
 def hover(win, point):
-    """Fareyi bir model noktasının üzerine getirmek; FreeShape'in vurgulayacağı şeyi döndürür."""
+    """Move the mouse over a model point; returns what FreeShape would highlight."""
     vp = win.viewport
     vp._hover_xy = tuple(float(v) for v in vp.cam.to_screen(np.array([point], float))[0][:2])
     vp._do_hover()
@@ -302,7 +303,7 @@ def frame_dialog(win, ids, overrides=True):
 
 
 def under(win, point, dx=0.0, dy=0.0):
-    """Ekranda bir model noktasının (dx, dy piksel yanındaki) yerde tıklamanın seçeceği şey; yoksa None."""
+    """What a click at a model point on screen (offset by dx, dy pixels) would pick; None if nothing."""
     vp = win.viewport
     sx, sy = (float(v) for v in vp.cam.to_screen(np.array([point], float))[0][:2])
     return vp.pick(sx + dx, sy + dy)
@@ -313,26 +314,26 @@ def marks(win):
 
 
 def dots(win):
-    """Köşe noktaları: {(x, y): (boyut piksel, renk)}."""
+    """Corner points: {(x, y): (size in pixels, color)}."""
     return {tuple(int(round(v)) for v in g[0][:2]): (g[1], g[2]) for key, (kind, g) in win.viewport.overlays
             if key is not None and key[0] == "_frame_corner" and kind == "point"}
 
 
 def test_frame_corners_are_marked_and_highlight_under_the_mouse(window):
-    """"Corner overrides" açıkken yolun her köşesinde, fare üzerine gelince vurgulanan bir işaret vardır."""
+    """"Corner overrides" on: every corner of the path has a mark that is highlighted under the mouse."""
     app, win, doc, ids = window
     d = frame_dialog(win, ids, overrides=False)
     assert marks(win) == [] and hover(win, (400, 300, 0)).key[0] == "path"
     d.widgets["overrides"].setChecked(True)
     d._show_overlays()
-    assert len(marks(win)) == 4                                         # dikdörtgenin dört köşesi
+    assert len(marks(win)) == 4                                         # the four corners of the rectangle
     for corner in RECT:
         h = hover(win, (*corner, 0))
-        assert h.kind == "overlay" and h.key[0] == "_frame_corner"      # FreeShape bunu fare-üstü rengiyle çizer
+        assert h.kind == "overlay" and h.key[0] == "_frame_corner"      # FreeShape draws it in the hover color
     assert len({hover(win, (*c, 0)).key for c in RECT}) == 4
-    assert hover(win, (200, 0, 0)).key[0] == "path"                     # eğrinin ortası: yolun kendisi
+    assert hover(win, (200, 0, 0)).key[0] == "path"                     # middle of the curve: the path itself
     d.activate(d.fields["path"])
-    click(win, (200, 0, 0))                                             # bir kenar çıkınca iki köşe kalır
+    click(win, (200, 0, 0))                                             # with one edge removed, two corners remain
     d._show_overlays()
     assert len(d.fields["path"].items) == 3 and len(marks(win)) == 2
     d.widgets["overrides"].setChecked(False)
@@ -341,16 +342,16 @@ def test_frame_corners_are_marked_and_highlight_under_the_mouse(window):
 
 
 def test_frame_corner_overrides_are_picked_by_clicking_the_corners(window):
-    """Köşeler seçili yol eğrilerinin üzerindedir. Köşe kutusu etkinken köşeye tıklamak köşeyi seçmeli, yol
-    eğrisini seçimden çıkarmamalıdır."""
+    """The corners lie on the selected path curves. With a corner box active, clicking a corner must pick the
+    corner and must not deselect the path curve."""
     app, win, doc, ids = window
     d = frame_dialog(win, ids)
-    click(win, (400, 300, 0))                                           # yol kutusu etkin: köşe işareti bir şey yapmaz
+    click(win, (400, 300, 0))                                          # path box active: the corner mark does nothing
     assert len(d.fields["path"].items) == 4 and not any(d.fields[k].items for k in d.fields if k.startswith("ov_"))
     assert "corner boxes first" in win.status.currentMessage()
     d.activate(d.fields["ov_butt"])
     assert click(win, (400, 300, 0)).key[0] == "_frame_corner"
-    assert len(d.fields["path"].items) == 4                             # yol olduğu gibi duruyor
+    assert len(d.fields["path"].items) == 4                             # the path is unchanged
     assert [(k, r["kind"]) for k, r in d.fields["ov_butt"].items] == [("vertex", "sketch_point")]
     d.activate(d.fields["ov_none"])
     d._show_overlays()
@@ -359,18 +360,18 @@ def test_frame_corner_overrides_are_picked_by_clicking_the_corners(window):
     d._show_overlays()
     from freeshape.ui import theme
     got = dots(win)
-    assert len(got) == 4                                                # hepsi sabit boyutlu nokta
-    assert got[(400, 300)] == got[(0, 0)] == (9.0, theme.SELECT)        # seçili köşeler: seçim renginde, biraz büyük
+    assert len(got) == 4                                                # all are fixed-size points
+    assert got[(400, 300)] == got[(0, 0)] == (9.0, theme.SELECT)     # selected corners: selection color, a bit larger
     assert got[(400, 0)] == got[(0, 300)] == (7.0, theme.SKETCH_FREE)
-    # seçili köşeler yalnızca noktalarıyla gösterilir (model boyutunda artı işaretleri yok)
+    # selected corners are shown only by their points (no model-sized plus marks)
     assert not any(key is not None and key[0].startswith("ov_") for key, _g in win.viewport.overlays)
     win.commit_dialog()
     assert not doc.errors, doc.errors
     f = next(f for f in doc.features if f["type"] == "frame")
-    # (0,0) köşesi "None": iki uç da düğümde biter; (400,300) köşesi alın; diğer ikisi gönye
+    # corner (0,0) is "None": both ends stop at the node; corner (400,300) is butt; the other two are miter
     assert [p.name for p in frame_parts(doc, f)] == [name("SHS 40x40x3", n) for n in (420, 340, 400, 320)]
-    # düzenlemede de köşeler seçilir. Aynı köşeye yeniden tıklamak onu kutudan çıkarır
-    doc.hidden_features.add(ids["sketch"])                              # çizim gizliyken de
+    # corners can be picked while editing too. Clicking the same corner again removes it from the box
+    doc.hidden_features.add(ids["sketch"])                              # also while the sketch is hidden
     win.start_feature("frame", edit_fid=f["id"])
     d = win.dialog
     d._show_overlays()
@@ -378,11 +379,11 @@ def test_frame_corner_overrides_are_picked_by_clicking_the_corners(window):
     d.activate(d.fields["ov_butt"])
     click(win, (400, 300, 0))
     assert d.fields["ov_butt"].items == [] and len(d.fields["path"].items) == 4
-    assert under(win, (400, 150, 0)) is None                            # eğrinin ortası köşe değil: seçilemez
+    assert under(win, (400, 150, 0)) is None                            # mid-curve is not a corner: cannot be picked
     assert d.fields["ov_butt"].items == [] and len(d.fields["path"].items) == 4
     click(win, (400, 0, 0))
     assert [r["c"] for _k, r in d.fields["ov_butt"].items] == [[400.0, 0.0, 0.0]]
-    # bir köşenin tek tipi olur: başka bir tip kutusunda tıklanınca oraya taşınır; "Flip corner at" ayrı tutulur
+    # a corner has one type: clicked in another type box it moves there; "Flip corner at" is kept separately
     d.activate(d.fields["ov_coped"])
     d._show_overlays()
     click(win, (400, 0, 0))
@@ -392,23 +393,23 @@ def test_frame_corner_overrides_are_picked_by_clicking_the_corners(window):
     click(win, (400, 0, 0))
     assert len(d.fields["ov_coped"].items) == 1 and len(d.fields["ov_flip"].items) == 1
     d.activate(d.fields["path"])
-    click(win, (200, 0, 0))                                             # yol kutusunda FreeShape'in kendi davranışı
+    click(win, (200, 0, 0))                                             # in the path box, FreeShape's own behavior
     assert len(d.fields["path"].items) == 3
 
 
 def test_corner_boxes_take_only_corners(window):
-    """Bir köşe kutusu etkinken yalnızca yolun köşe noktaları seçilebilir: model, çizim ve öteki vurgular
-    fareye tepki vermez; başka yoldan gelen seçimler de kutuya girmez."""
+    """With a corner box active only the path's corner points can be picked: the model, the sketch and the other
+    highlights do not react to the mouse; picks arriving by other routes do not enter the box either."""
     app, win, doc, ids = window
     d = frame_dialog(win, ids)
     vp, box, path = win.viewport, ids["box"], d.fields["path"]
     for key in ("ov_miter", "ov_butt", "ov_coped", "ov_none", "ov_flip"):
         d.activate(d.fields[key])
-        assert vp.select_filter == set(), key                           # modelde hiçbir şey seçilemez
+        assert vp.select_filter == set(), key                           # nothing in the model can be picked
         assert vp.overlays and all(k is None or k[0] == "_frame_corner" for k, _g in vp.overlays)
-        assert under(win, (200, 0, 0)) is None                          # yol eğrisi
-        assert under(win, (550, 50, 50)) is None                        # kutunun üst yüzü
-        assert under(win, (600, 100, 50)) is None                       # kutunun köşesi
+        assert under(win, (200, 0, 0)) is None                          # path curve
+        assert under(win, (550, 50, 50)) is None                        # top face of the box
+        assert under(win, (600, 100, 50)) is None                       # corner of the box
         for stray in (pick("sketch_point", ids["sketch"], ids["points"][0]), pick("vertex", box.id, 0),
                       pick("edge", box.id, 0), pick("face", box.id, 0), pick("part", box.id),
                       pick("sketch_line", ids["sketch"], ids["lines"][0]), pick("overlay", "path", 0)):
@@ -418,26 +419,26 @@ def test_corner_boxes_take_only_corners(window):
         click(win, (400, 0, 0))
         assert [r["c"] for _k, r in d.fields[key].items] == [[400.0, 0.0, 0.0]], key
         d._show_overlays()
-        click(win, (400, 0, 0))                                         # yeniden tıklamak çıkarır
+        click(win, (400, 0, 0))                                         # clicking again removes it
         assert d.fields[key].items == []
-    d.activate(path)                                                    # yol kutusunda her şey eskisi gibi
+    d.activate(path)                                                    # in the path box everything is as before
     assert {"face", "edge", "part", "vertex", "sketch_line"} <= set(vp.select_filter)
     assert all(k is not None for k, _g in vp.overlays)
     assert hover(win, (200, 0, 0)).key[0] == "path" and under(win, (550, 50, 50)).kind == "face"
 
 
 def test_corner_points_are_only_at_real_corners_and_keep_their_size_on_screen(windows):
-    """Teğet birleşip tek eleman olan eğrilerin ek yeri köşe değildir. Noktalar çizim noktaları gibi ekranda
-    sabit boyuttadır: yakınlaştırınca büyümez, birkaç piksel yakınından tıklanır."""
+    """The joint of curves that merge tangentially into one member is not a corner. Like sketch points, the points
+    have a fixed size on screen: they do not grow when zooming in and are clicked from a few pixels away."""
     doc = new_doc()
     fid, (lines, pts) = add_sketch(doc, polyline([(0, 0), (200, 0), (400, 0), (400, 300)]))
     app, win = windows(doc)
     d = frame_dialog(win, dict(sketch=fid, lines=lines))
     vp = win.viewport
-    assert set(dots(win)) == {(400, 0)}                                 # (200, 0): iki doğru tek eleman olur
+    assert set(dots(win)) == {(400, 0)}                                 # (200, 0): the two lines become one member
     d.widgets["merge"].setChecked(False)
     d._show_overlays()
-    assert set(dots(win)) == {(200, 0), (400, 0)}                       # birleştirme kapalı: orada da iki uç buluşur
+    assert set(dots(win)) == {(200, 0), (400, 0)}                       # merge off: two ends meet there as well
     d.widgets["merge"].setChecked(True)
     d.activate(d.fields["ov_butt"])
     for zoom in (1.0, 0.2, 5.0):
@@ -456,8 +457,8 @@ def test_corner_points_are_only_at_real_corners_and_keep_their_size_on_screen(wi
 
 
 def test_frame_follows_the_edges_of_a_picked_face_or_part(window):
-    """Yola bir yüz ya da nesne seçilince Frame onun kenarlarını kullanır; vurgu da kenarlardır ve köşeler
-    onların köşeleridir."""
+    """When a face or an object is picked for the path, Frame uses its edges; the highlight is the edges too, and
+    the corners are their corners."""
     app, win, doc, ids = window
     box = ids["box"]                                                    # x 500..600, y 0..100, z 0..50
     win.viewport.set_standard_view("Isometric", animate=False)
@@ -471,20 +472,20 @@ def test_frame_follows_the_edges_of_a_picked_face_or_part(window):
     d._do_preview()
     assert kinds(path) == ["face"] and not d.err.text() and len(vp.see_through) == 4
     shown_as = [kind for key, (kind, _g) in vp.overlays if key == ("path", 0)]
-    assert shown_as == ["poly"] * 4                                     # dört kenar çizgisi (yüz dolgusu değil)
-    d.handle_pick(pick("face", *sub_index(doc, side, "face")))          # komşu yüz: ortak kenar bir kez kullanılır
+    assert shown_as == ["poly"] * 4                                     # four edge lines (not a face fill)
+    d.handle_pick(pick("face", *sub_index(doc, side, "face")))          # adjacent face: shared edge is used once
     d._do_preview()
     assert kinds(path) == ["face", "face"] and not d.err.text() and len(vp.see_through) == 7
-    got = click(win, (550, 0, 50))                                    # kenar vurgusuna tıklamak yüzü seçimden çıkarır
+    got = click(win, (550, 0, 50))                                    # clicking the edge highlight deselects the face
     assert got.kind == "overlay" and got.key == ("path", 0) and len(path.items) == 1
     d.handle_pick(pick("face", *sub_index(doc, side, "face")))
     assert path.items == []
-    d.handle_pick(pick("part", box.id))                                 # nesne: bütün kenarları
+    d.handle_pick(pick("part", box.id))                                 # object: all its edges
     d._do_preview()
     assert path.items == [("part", box.id)] and not d.err.text() and len(vp.see_through) == 12
     assert [kind for key, (kind, _g) in vp.overlays if key == ("path", 0)] == ["poly"] * 12
     d.handle_pick(pick("part", box.id))
-    # yüzün köşeleri de köşe noktası olur; seçilen köşe parçanın köşesidir
+    # the face's corners become corner points too; the picked corner is the part's vertex
     d.handle_pick(pick("face", *sub_index(doc, top, "face")))
     d.widgets["overrides"].setChecked(True)
     d._show_overlays()
@@ -497,12 +498,12 @@ def test_frame_follows_the_edges_of_a_picked_face_or_part(window):
     f = next(f for f in doc.features if f["type"] == "frame")
     assert f["params"]["path"][0][0] == "face"
     assert sorted(p.name for p in frame_parts(doc, f)) == sorted(
-        name("SHS 20x20x2", n) for n in (120, 120, 120, 100))           # üç gönye köşe, (600, 100)'de alın birleşim
+        name("SHS 20x20x2", n) for n in (120, 120, 120, 100))  # three miter corners, a butt joint at (600, 100)
 
 
 def test_a_sketch_clicked_in_the_feature_list_becomes_the_path(window):
-    """Yol kutusu etkinken özellik listesinde bir çizime tıklamak çizimi tek seçim olarak yola koyar: Frame bütün
-    eğrilerini izler. Köşeleri de köşe noktası olur."""
+    """With the path box active, clicking a sketch in the feature list puts the sketch into the path as one pick:
+    Frame follows all its curves. Its corners become corner points too."""
     app, win, doc, ids = window
     win.viewport.set_standard_view("Isometric", animate=False)
     win.viewport.fit(animate=False)
@@ -515,14 +516,14 @@ def test_a_sketch_clicked_in_the_feature_list_becomes_the_path(window):
     d._do_preview()
     assert not d.err.text() and len(vp.see_through) == 4
     assert [kind for key, (kind, _g) in vp.overlays if key == ("path", 0)] == ["poly"] * 4
-    win._tree_plane_clicked("feature:" + ids["sketch"])                 # yeniden tıklamak çıkarır
+    win._tree_plane_clicked("feature:" + ids["sketch"])                 # clicking again removes it
     assert path.items == []
     win._tree_plane_clicked("feature:" + ids["sketch"])
     d.widgets["overrides"].setChecked(True)
     d._show_overlays()
     assert set(dots(win)) == set(RECT)
     d.activate(d.fields["ov_butt"])
-    win._tree_plane_clicked("feature:" + ids["sketch"])                 # köşe kutusu çizim almaz
+    win._tree_plane_clicked("feature:" + ids["sketch"])                 # a corner box does not take a sketch
     assert d.fields["ov_butt"].items == [] and len(path.items) == 1
     click(win, (400, 300, 0))
     assert [(k, r["kind"]) for k, r in d.fields["ov_butt"].items] == [("vertex", "sketch_point")]
@@ -530,9 +531,9 @@ def test_a_sketch_clicked_in_the_feature_list_becomes_the_path(window):
     assert not doc.errors, doc.errors
     f = next(f for f in doc.features if f["type"] == "frame")
     assert f["params"]["path"] == [["sketch", ids["sketch"]]]
-    # (400, 300) köşesi alın: biri köşeye kadar uzar (300 + 20 + 20), öteki ona dayanır (400 + 20 - 20)
+    # corner (400, 300) is butt: one runs to the corner (300 + 20 + 20), the other butts against it (400 + 20 - 20)
     assert [p.name for p in frame_parts(doc, f)] == [name("SHS 40x40x3", n) for n in (440, 340, 400, 340)]
-    # sonradan gelen bir çizim yola alınamaz; düzenlemede seçim yerinde durur
+    # a sketch that comes later cannot go into the path; when editing, the selection stays in place
     later, _ = add_sketch(doc, polyline([(0, 500), (300, 500)]))
     win.start_feature("frame", edit_fid=f["id"])
     d = win.dialog
@@ -543,39 +544,39 @@ def test_a_sketch_clicked_in_the_feature_list_becomes_the_path(window):
 
 
 def test_a_click_on_the_path_highlight_goes_to_the_active_box(window):
-    """Başka bir kutu etkinken ("Angle reference", "Limit…") yoldaki bir eğriye ya da başka bir kutunun vurgusuna
-    tıklamak o kutuyu değiştirmez: alttaki geometri etkin kutuya girer."""
+    """With another box active ("Angle reference", "Limit…"), clicking a curve on the path or another box's
+    highlight does not change that box: the geometry underneath goes into the active box."""
     app, win, doc, ids = window
     d = frame_dialog(win, ids, overrides=False)
     path, ref = d.fields["path"], d.fields["ref"]
     before = list(path.items)
     d.activate(ref)
-    assert click(win, (200, 0, 0)).key[0] == "path"                     # tıklama yol vurgusuna geliyor
-    assert path.items == before                                         # yol olduğu gibi
+    assert click(win, (200, 0, 0)).key[0] == "path"                     # the click lands on the path highlight
+    assert path.items == before                                         # the path is unchanged
     assert [(k, r["kind"], r["line"]) for k, r in ref.items] == [("axis", "sketch_line", ids["lines"][0])]
     d._show_overlays()
-    click(win, (400, 150, 0))                                           # tekli kutu: yenisi eskinin yerine
+    click(win, (400, 150, 0))                                 # single-pick box: the new one replaces the old
     assert path.items == before and [r["line"] for _k, r in ref.items] == [ids["lines"][1]]
     d._show_overlays()
-    click(win, (400, 150, 0))                                           # aynısına yeniden tıklamak kutudan çıkarır
+    click(win, (400, 150, 0))                                # clicking the same one again removes it from the box
     assert path.items == before and ref.items == []
     click(win, (400, 150, 0))
     d._show_overlays()
-    # yol kutusu etkinken referansın vurgusuna tıklamak da referansı değil yolu değiştirir
+    # with the path box active, clicking the reference's highlight also changes the path, not the reference
     d.activate(path)
-    click(win, (400, 150, 0))                                           # çizgi iki kutuda da var: yoldan çıkar
+    click(win, (400, 150, 0))                                          # the line is in both boxes: it leaves the path
     d._show_overlays()
     assert len(ref.items) == 1 and len(path.items) == 3
-    click(win, (400, 150, 0))                                           # şimdi orada yalnızca referans çizgisi var
+    click(win, (400, 150, 0))                                           # now only the reference line is there
     d._show_overlays()
-    assert len(ref.items) == 1 and len(path.items) == 4                 # referans durur, çizgi yola girer
-    # etkin kutunun alamayacağı bir şeyin üstündeki vurgu: hiçbir şey değişmez
+    assert len(ref.items) == 1 and len(path.items) == 4                 # the reference stays, the line joins the path
+    # a highlight over something the active box cannot take: nothing changes
     d.widgets["limit"].setChecked(True)
     d.activate(d.fields["limit_start"])
     d._show_overlays()
     click(win, (200, 0, 0))
     assert len(path.items) == 4 and d.fields["limit_start"].items == []
-    # kutunun kendi vurgusu: FreeShape'in kendi davranışı (seçimden çıkar)
+    # the box's own highlight: FreeShape's own behavior (it is deselected)
     d.activate(path)
     d._show_overlays()
     click(win, (200, 0, 0))
@@ -594,7 +595,8 @@ def test_a_corner_with_two_override_types_is_reported():
 
 
 def test_other_dialogs_keep_their_own_picking(window):
-    """Köşe seçimi yalnızca Frame diyaloğundadır: başka bir özellikte vurguya tıklamak yine seçimi kaldırır."""
+    """Corner picking exists only in the Frame dialog: in another feature, clicking the highlight still removes
+    the pick."""
     _app, win, doc, ids = window
     win.start_feature("delete_part")
     d = win.dialog
@@ -621,12 +623,12 @@ def test_tag_profile_dialog(windows):
     d.handle_pick(pick("region", ids["profile"], 0))
     assert kinds(d.fields["profile"]) == ["region"]
     d.activate(d.fields["points"])
-    assert set(vp.select_filter) == {"sketch_point"}                               # yalnızca çizim noktaları
+    assert set(vp.select_filter) == {"sketch_point"}                               # sketch points only
     d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][2]))
     assert [r["kind"] for _k, r in d.fields["points"].items] == ["sketch_point"]
     type_in(d, "standard", "ACME 30x20")
     type_in(d, "description", "Solid bar 30x20")
-    # sütunlar: + Add column satır açar, − Remove last column sonuncuyu boşaltıp kapatır
+    # columns: + Add column opens a row, − Remove last column clears and closes the last one
     assert not shown(d, "col_1_header") and not shown(d, "_del_column") and shown(d, "_add_column")
     d.widgets["_add_column"].click()
     d.widgets["_add_column"].click()
@@ -638,7 +640,7 @@ def test_tag_profile_dialog(windows):
     d.widgets["_del_column"].click()
     assert d.feature["params"]["n_columns"] == 1 and d.feature["params"]["col_2_header"] == ""
     assert d.widgets["col_2_header"].text() == "" and not shown(d, "col_2_header")
-    for _ in range(FR.MAX_COLUMNS + 2):                                            # en çok 6 sütun
+    for _ in range(FR.MAX_COLUMNS + 2):                                            # at most 6 columns
         d.widgets["_add_column"].click()
     assert d.feature["params"]["n_columns"] == FR.MAX_COLUMNS and not shown(d, "_add_column")
     for _ in range(FR.MAX_COLUMNS - 1):
@@ -649,7 +651,7 @@ def test_tag_profile_dialog(windows):
     tag = doc.state.profile_tags[ids["profile"]]
     assert tag["standard"] == "ACME 30x20" and tag["description"] == "Solid bar 30x20"
     assert tag["columns"] == [["Material", "S235"]] and len(tag["points"]) == 1 and tag["default_points"] is True
-    # yeniden düzenleme: değerler geri gelir
+    # editing again: the values come back
     f = next(f for f in doc.features if f["type"] == "tag_profile")
     win.start_feature("tag_profile", edit_fid=f["id"])
     d = win.dialog
@@ -679,11 +681,11 @@ def test_frame_alignment_lists_the_points_of_a_tagged_profile(windows):
     choose(d, "source", "sketch")
     d.activate(d.fields["profile"])
     d.handle_pick(pick("region", ids["profile"], 0))
-    n = len(FR.ALIGNMENTS)                                                         # etiketin noktası, sonra köşeler
+    n = len(FR.ALIGNMENTS)                                                         # the tag's point, then the corners
     assert options(d, "align")[n:] == ["tag:0"] + [f"corner:{k}" for k in range(4)]
     assert d.widgets["align"].itemText(n) == "Profile point 1"
     choose(d, "align", "tag:0")
-    d.handle_pick(pick("region", ids["profile"], 0))                               # profil çıkınca nokta da gider
+    d.handle_pick(pick("region", ids["profile"], 0))                             # profile removed: the point goes too
     assert options(d, "align") == [v for v, _l in FR.ALIGNMENTS]
     assert d.feature["params"]["align"] == "origin" and d.widgets["align"].currentData() == "origin"
     d.handle_pick(pick("region", ids["profile"], 0))
@@ -694,8 +696,8 @@ def test_frame_alignment_lists_the_points_of_a_tagged_profile(windows):
     (part,) = frame_parts(doc, f)
     assert part.name == name("Bar 30x20", 100)
     lo, hi = bbox(part.shape)
-    assert (float(hi[1]), float(hi[2])) == pytest.approx((100, 0))                 # (30, 20) köşesi yolun üzerinde
-    win.start_feature("frame", edit_fid=f["id"])                                   # düzenlemede seçenek yerinde
+    assert (float(hi[1]), float(hi[2])) == pytest.approx((100, 0))                 # corner (30, 20) is on the path
+    win.start_feature("frame", edit_fid=f["id"])                                   # option still there when editing
     assert win.dialog.widgets["align"].currentData() == "tag:0"
 
 
@@ -705,28 +707,28 @@ def test_frame_alignment_offset_corners_and_a_picked_point(windows):
     win.start_feature("frame")
     d, n = win.dialog, len(FR.ALIGNMENTS)
     d.handle_pick(pick("sketch_line", ids["path"], ids["lines"][0]))
-    # ofset: kutu işaretlenince X / Y satırları
+    # offset: X / Y rows once the box is checked
     assert shown(d, "align_offset") and not shown(d, "align_dx") and not shown(d, "align_dy")
     d.widgets["align_offset"].setChecked(True)
     assert shown(d, "align_dx") and shown(d, "align_dy") and row(d, "align_dx").isVisibleTo(d)
     type_in(d, "align_dx", "10")
     type_in(d, "align_dy", "-5")
-    # kütüphane: yuvarlatılmış standart boruda köşe yok; köşeli özel boruda dört köşe listeye eklenir
+    # library: a rounded standard tube has no corners; a sharp custom tube adds four corners to the list
     assert options(d, "align") == [v for v, _l in FR.ALIGNMENTS] and not shown(d, "align_at")
     choose(d, "size_shs", "custom")
     assert options(d, "align")[n:] == [f"corner:{k}" for k in range(4)]
     assert d.widgets["align"].itemText(n) == "Corner 1 (-20, 20)"
     choose(d, "align", "corner:0")
-    type_in(d, "c_r", "5")                                                     # köşeler yuvarlanınca seçenek gider
+    type_in(d, "c_r", "5")                                                     # rounded corners: the option goes
     assert options(d, "align") == [v for v, _l in FR.ALIGNMENTS] and d.feature["params"]["align"] == "origin"
     type_in(d, "c_r", "0")
     choose(d, "align", "corner:0")
     win.commit_dialog()
     assert not doc.errors, doc.errors
     f = next(f for f in doc.features if f["type"] == "frame")
-    lo, hi = bbox(frame_parts(doc, f)[0].shape)                             # sol üst köşe yolda, sonra (10, -5) kayar
+    lo, hi = bbox(frame_parts(doc, f)[0].shape)                           # top-left on the path, then shifts (10, -5)
     assert (lo[1] - 100, hi[1] - 100, lo[2], hi[2]) == pytest.approx((10, 50, -45, -5), abs=1e-6)
-    # çizim profili: listeden köşe ya da çizimde tıklanan nokta
+    # sketch profile: a corner from the list or a point clicked in the sketch
     win.start_feature("frame", edit_fid=f["id"])
     d = win.dialog
     assert d.widgets["align_offset"].isChecked() and d.widgets["align"].currentData() == "corner:0"
@@ -738,16 +740,16 @@ def test_frame_alignment_offset_corners_and_a_picked_point(windows):
     assert d.widgets["align"].itemText(n + 1) == "Corner 2 (30, 20)"
     d.activate(d.fields["align_at"])
     assert "sketch_point" in win.viewport.select_filter
-    d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][2]))      # çizimde (30, 20)
-    assert kinds(d.fields["align_at"]) == ["vertex"] and not shown(d, "align")  # liste yerine seçilen nokta
-    d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][0]))      # tek nokta: yenisi eskinin yerine
+    d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][2]))      # (30, 20) in the sketch
+    assert kinds(d.fields["align_at"]) == ["vertex"] and not shown(d, "align")  # picked point replaces list
+    d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][0]))  # one point: new replaces the old
     assert len(d.fields["align_at"].items) == 1
     d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][2]))
     win.commit_dialog()
     assert not doc.errors, doc.errors
     lo, hi = bbox(frame_parts(doc, f)[0].shape)
-    assert (float(hi[1]), float(hi[2])) == pytest.approx((100, 0))             # (30, 20) köşesi yolun üzerinde
-    win.start_feature("frame", edit_fid=f["id"])                               # nokta bırakılınca liste geri gelir
+    assert (float(hi[1]), float(hi[2])) == pytest.approx((100, 0))             # corner (30, 20) is on the path
+    win.start_feature("frame", edit_fid=f["id"])                               # point released: the list is back
     d = win.dialog
     assert not shown(d, "align") and len(d.fields["align_at"].items) == 1
     d.activate(d.fields["align_at"])
@@ -756,8 +758,9 @@ def test_frame_alignment_offset_corners_and_a_picked_point(windows):
 
 
 def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
-    """Önizlemedeki yeni elemanların yüzü, kenarı, köşesi seçilemez; parça listesinden de yola girmezler (görünüm
-    diyalog açıkken özellikten önceki parçaları gösterir, yeni elemanlar onların üstüne saydam çizilir: #109)."""
+    """The faces, edges and vertices of the new members in the preview cannot be picked; they do not enter the path
+    from the part list either (while the dialog is open the view shows the parts from before the feature, and the
+    new members are drawn transparent on top of them: #109)."""
     _app, win, doc, ids = window
     win.start_feature("frame")
     d, vp = win.dialog, win.viewport
@@ -765,35 +768,35 @@ def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
     d._do_preview()
     made = {pid for pid in win._preview_parts[0].parts if pid not in d.base_state.parts}
     assert len(made) == 1 and {pid for pid, _m, _c in vp.preview} == made
-    assert made.isdisjoint(pid for pid, _m, _c in vp.parts)                     # sahnede yoklar: seçilemezler
+    assert made.isdisjoint(pid for pid, _m, _c in vp.parts)                     # not in the scene: unpickable
     solid = {"face", "edge", "vertex", "part"}
-    spots = [(200, 10, 20), (200, 20, 20), (0, 20, 20), (400, -20, 20)]         # üst yüzü, kenarı, köşeleri
+    spots = [(200, 10, 20), (200, 20, 20), (0, 20, 20), (400, -20, 20)]         # top face, edge, corners
     for spot in spots:
         sx, sy = (float(v) for v in vp.cam.to_screen(np.array([spot], float))[0][:2])
         assert vp.pick(sx, sy, kinds=solid) is None, spot
-        got = vp.pick(sx, sy)                                                   # etkin kutunun süzgeciyle de
+        got = vp.pick(sx, sy)                                                   # with the active box's filter too
         assert got is None or got.kind in ("overlay", "sketch_line", "sketch_point"), (spot, got)
         assert not any(pk.key and pk.key[0] in made for pk in vp.pick_all(sx, sy))
     before = list(d.fields["path"].items)
-    win._part_clicked(next(iter(made)), None)                                   # parça listesinde tıklamak
+    win._part_clicked(next(iter(made)), None)                                   # clicking in the part list
     assert d.fields["path"].items == before
-    assert vp.glass == set()                                                    # (yol çizimde: saydam parça yok)
-    win._part_clicked(ids["box"].id, None)                                      # var olan parça: yola girer
+    assert vp.glass == set()                                                    # (path in a sketch: no glass part)
+    win._part_clicked(ids["box"].id, None)                                      # existing part: joins the path
     assert kinds(d.fields["path"])[-1] == "part"
     d._do_preview()
-    assert vp.glass == {ids["box"].id}                 # yolun parçası saydam çizilir: içine oturan eleman görünür
+    assert vp.glass == {ids["box"].id}       # the path's part is drawn transparent: the member inside it shows
     win._part_clicked(ids["box"].id, None)
     assert d.fields["path"].items == before
     win.commit_dialog()
     assert not doc.errors, doc.errors
-    assert vp.preview == [] and vp.glass == set()                      # diyalog kapanınca her şey eskisi gibi
+    assert vp.preview == [] and vp.glass == set()             # once the dialog closes everything is as before
     sx, sy = (float(v) for v in vp.cam.to_screen(np.array([spots[0]], float))[0][:2])
     assert vp.pick(sx, sy, kinds=solid) is not None
 
 
 def over_row(app, field, i, at=None):
-    """Fareyi bir seçim kutusunun i. satırının üstüne (at: satırdaki nokta) getirir; None: kutudan çıkarır.
-    (Olay doğrudan gönderilir: ekransız ortamda pencere sisteminden geçen fare hareketi her zaman ulaşmaz.)"""
+    """Moves the mouse over row i of a selection box (at: a point in the row); None: moves it out of the box.
+    (The event is sent directly: headless, a mouse move routed through the window system does not always arrive.)"""
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtWidgets import QApplication
@@ -809,8 +812,9 @@ def over_row(app, field, i, at=None):
 
 
 def test_the_pick_under_the_mouse_in_a_selection_box_stands_out_in_the_view(window):
-    """Seçim kutusunda bir satırın üstüne gelince o seçim (kenar, köşe, yüz, nesne, çizim) modelde belirginleşir:
-    satırın ×'i neyi silecek, belli olur. Kutudan çıkınca, seçim silinince ve diyalog kapanınca vurgu kalkar."""
+    """Hovering a row in a selection box makes that pick (edge, vertex, face, object, sketch) stand out in the
+    model: it shows what the row's × will delete. The highlight clears on leaving the box, when the pick is
+    deleted and when the dialog closes."""
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     app, win, doc, ids = window
@@ -823,31 +827,32 @@ def test_the_pick_under_the_mouse_in_a_selection_box_stands_out_in_the_view(wind
     d.handle_pick(pick("face", *sub_index(doc, face_towards(doc, box, (0, 0, 1)), "face")))
     d.handle_pick(pick("edge", *sub_index(doc, edge_ref(doc, box, (500, 0, 0), (500, 0, 50)), "edge")))
     d.handle_pick(pick("vertex", box.id, vertex_index(doc, box, (600, 100, 0))))
-    win._tree_plane_clicked("feature:" + ids["sketch"])                 # özellik listesinden çizimin tamamı
+    win._tree_plane_clicked("feature:" + ids["sketch"])                 # the whole sketch from the feature list
     app.processEvents()
     assert kinds(path) == ["edge", "face", "edge", "vertex", "sketch"] and vp.overlay_focus == []
 
     def ends(g):
         return sorted(tuple(float(v) for v in np.round(p, 6)) for p in (g[0], g[-1]))
 
-    over_row(app, path, 0)                                              # çizim doğrusu
+    over_row(app, path, 0)                                              # sketch line
     assert [kind for kind, _g in vp.overlay_focus] == ["poly"]
     assert ends(vp.overlay_focus[0][1]) == [(0, 0, 0), (400, 0, 0)]
-    over_row(app, path, 1)                                              # yüz: Frame'in kullandığı dört kenarıyla
+    over_row(app, path, 1)                                              # face: by the four edges Frame uses
     assert [kind for kind, _g in vp.overlay_focus] == ["poly"] * 4
     assert all(np.allclose(np.asarray(g)[:, 2], 50) for _kind, g in vp.overlay_focus)
-    over_row(app, path, 2)                                              # kenar
+    over_row(app, path, 2)                                              # edge
     assert [kind for kind, _g in vp.overlay_focus] == ["poly"]
     assert ends(vp.overlay_focus[0][1]) == [(500, 0, 0), (500, 0, 50)]
-    over_row(app, path, 3)                                              # köşe: ekranda sabit boyutlu nokta
+    over_row(app, path, 3)                                              # vertex: a fixed-size point on screen
     ((kind, (at, size, _rgb)),) = vp.overlay_focus
     assert kind == "point" and np.allclose(at, (600, 100, 0)) and size > 9
-    over_row(app, path, 4)                                              # çizimin tamamı: dört doğrusu
+    over_row(app, path, 4)                                              # the whole sketch: its four lines
     assert [kind for kind, _g in vp.overlay_focus] == ["poly"] * 4
-    vp.grab()                                                           # (vurguyla birlikte çizilebiliyor)
-    over_row(app, path, None)                                           # kutudan çıkınca vurgu kalkar
+    vp.grab()                                                           # (it can be rendered with the highlight)
+    over_row(app, path, None)                                           # leaving the box clears the highlight
     assert vp.overlay_focus == []
-    # satırın ×'ine tıklamak: o seçim gider; fare yerinde durur, altına kayan satırın seçimi (köşe) belirginleşir
+    # clicking the row's ×: that pick goes; the mouse stays put, and the pick of the row that slides under it
+    # (the vertex) stands out
     over_row(app, path, 2)
     assert [kind for kind, _g in vp.overlay_focus] == ["poly"]
     x = path.list._x_rect(2).center()
@@ -856,14 +861,14 @@ def test_the_pick_under_the_mouse_in_a_selection_box_stands_out_in_the_view(wind
     app.processEvents()
     assert kinds(path) == ["edge", "face", "vertex", "sketch"]
     assert [kind for kind, _g in vp.overlay_focus] == ["point"]
-    d._do_preview()                                                     # önizleme satırları yeniler: vurgu durur
+    d._do_preview()                                                     # preview refreshes the rows: highlight stays
     assert [kind for kind, _g in vp.overlay_focus] == ["point"]
-    # başka bir kutunun satırları yenilenince bu kutunun vurgusu kalmaz / bozulmaz
+    # when another box's rows are refreshed, this box's highlight stays as it is
     over_row(app, path, 1)
     assert len(vp.overlay_focus) == 4
     d.fields["ref"].refresh(doc)
     assert len(vp.overlay_focus) == 4
-    # nesne (parça) satırı: bütün kenarları
+    # object (part) row: all its edges
     over_row(app, path, None)
     d.handle_pick(pick("part", box.id))
     app.processEvents()
@@ -874,7 +879,7 @@ def test_the_pick_under_the_mouse_in_a_selection_box_stands_out_in_the_view(wind
 
 
 def test_rows_of_other_dialogs_light_up_their_picks_too(window):
-    """Vurgu bütün özellik diyaloglarında aynıdır: Fillet'in kenar kutusunda satır → o kenar."""
+    """The highlight is the same in all feature dialogs: a row in Fillet's edge box → that edge."""
     app, win, doc, ids = window
     box = ids["box"]
     win.show()
@@ -893,31 +898,31 @@ def test_rows_of_other_dialogs_light_up_their_picks_too(window):
 
 
 def test_frame_angle_box_comes_with_the_reference(window):
-    """Açı referanstan ölçülür: referans yokken kutusu görünmez ve değeri etkisizdir."""
+    """The angle is measured from the reference: with no reference its box is hidden and its value has no effect."""
     _app, win, doc, ids = window
     win.start_feature("frame")
     d = win.dialog
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))
     choose(d, "size_shs", "custom")
     assert shown(d, "ref") and not shown(d, "angle") and not row(d, "angle").isVisibleTo(d)
-    type_in(d, "angle", "45")                                                  # (görünmeyen kutu: değer saklanır)
+    type_in(d, "angle", "45")                                                  # (hidden box: the value is kept)
     win.commit_dialog()
     assert not doc.errors, doc.errors
     f = next(f for f in doc.features if f["type"] == "frame")
     lo, hi = bbox(frame_parts(doc, f)[0].shape)
-    assert (lo[2], hi[2]) == pytest.approx((-20, 20), abs=1e-6)                # dönmedi
+    assert (lo[2], hi[2]) == pytest.approx((-20, 20), abs=1e-6)                # not rotated
     win.start_feature("frame", edit_fid=f["id"])
     d = win.dialog
     d.activate(d.fields["ref"])
-    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][1]))         # referans: Y yönündeki çizgi
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][1]))         # reference: the line along Y
     assert kinds(d.fields["ref"]) == ["axis"] and shown(d, "angle") and row(d, "angle").isVisibleTo(d)
     assert d.widgets["angle"].text() == "45"
     win.commit_dialog()
     assert not doc.errors, doc.errors
     lo, hi = bbox(frame_parts(doc, f)[0].shape)
     half = 20 * np.sqrt(2)
-    assert (lo[2], hi[2]) == pytest.approx((-half, half), abs=1e-6)            # şimdi 45° döndü
-    win.start_feature("frame", edit_fid=f["id"])                               # referans bırakılınca kutu da gider
+    assert (lo[2], hi[2]) == pytest.approx((-half, half), abs=1e-6)            # now rotated 45°
+    win.start_feature("frame", edit_fid=f["id"])                               # reference released: the box goes
     d = win.dialog
     d.activate(d.fields["ref"])
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][1]))
@@ -939,29 +944,30 @@ def test_frame_profile_picture_shows_the_alignment_points_and_takes_clicks(windo
     def click_on(value):
         QTest.mouseClick(pic, Qt.LeftButton, Qt.NoModifier, pic.position(value).toPoint())
 
-    # resimdeki noktalar "Alignment" listesindekilerdir; standart (yuvarlatılmış) boruda köşe yok
+    # the points in the picture are those in the "Alignment" list; a standard (rounded) tube has no corners
     assert shown(d, "_picture") and list(points()) == options(d, "align")
-    assert len(pic.data["loops"]) == 2 and not pic.grab().isNull()             # dış ve iç hat
+    assert len(pic.data["loops"]) == 2 and not pic.grab().isNull()             # outer and inner outline
     choose(d, "size_shs", "custom")
     assert list(points()) == options(d, "align") and points()["corner:0"] == (-20, 20)
     assert points()["corner:3"] == (20, -20) and points()["origin"] == (0, 0) and points()["tc"] == (0, 20)
     assert pic.data["at"] == (0, 0) and pic.data["path"] == (0, 0) and not pic.data["picked"]
-    # bir noktaya tıklamak onu listede seçer (köşe ile kutu noktası üst üsteyse köşe)
+    # clicking a point selects it in the list (the corner, if a corner and a box point coincide)
     click_on("corner:3")
     assert d.feature["params"]["align"] == "corner:3" and d.widgets["align"].currentData() == "corner:3"
     assert pic.data["at"] == (20, -20)
     click_on("tc")
     assert d.feature["params"]["align"] == "tc" and pic.data["at"] == (0, 20)
     QTest.mouseClick(pic, Qt.LeftButton, Qt.NoModifier, (pic.position("tc") + pic.position("origin")).toPoint() / 2)
-    assert d.feature["params"]["align"] == "tc"                                # boşluğa tıklamak bir şey seçmez
-    # ofset: yolun geçtiği yer hizalama noktasından ayrılır
+    assert d.feature["params"]["align"] == "tc"                                # clicking empty space picks nothing
+    # offset: where the path passes moves away from the alignment point
     d.widgets["align_offset"].setChecked(True)
     type_in(d, "align_dx", "10")
     type_in(d, "align_dy", "-5")
     assert pic.data["at"] == (0, 20) and pic.data["path"] == (-10, 25) and not pic.grab().isNull()
     d.widgets["align_offset"].setChecked(False)
     assert pic.data["path"] == (0, 20)
-    # çizim profili: seçilene kadar resim yok; köşeler çizimin eksenlerinde, aynalanınca kesitle birlikte döner
+    # sketch profile: no picture until it is picked; corners are in the sketch's axes and flip with the section
+    # when mirrored
     choose(d, "source", "sketch")
     assert not shown(d, "_picture") and pic.data is None and not pic.grab().isNull()
     d.activate(d.fields["profile"])
@@ -970,9 +976,9 @@ def test_frame_profile_picture_shows_the_alignment_points_and_takes_clicks(windo
     assert points()["tl"] == (0, 20)
     d.widgets["mirror"].setChecked(True)
     assert points()["corner:1"] == (-30, 20) and points()["tl"] == (-30, 20)
-    # çizimde nokta seçilince hizalama odur: resim onu gösterir, tıklama listeyi değiştirmez
+    # a point picked in the sketch is the alignment: the picture shows it, a click does not change the list
     d.activate(d.fields["align_at"])
-    d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][2]))      # çizimde (30, 20)
+    d.handle_pick(pick("sketch_point", ids["profile"], ids["points"][2]))      # (30, 20) in the sketch
     assert pic.data["picked"] and pic.data["at"] == (-30, 20) and not pic.clickable()
     before = d.feature["params"]["align"]
     click_on("corner:2")
@@ -1003,7 +1009,7 @@ def test_frame_trim_dialog_groups(windows):
     d.handle_pick(pick("part", h.id))
     d.activate(d.fields["group_2"])
     d.handle_pick(pick("part", v.id))
-    # + Add group: yeni kutu açılır ve sıradaki tıklamayı alır
+    # + Add group: a new box opens and takes the next click
     d.widgets["_add_group"].click()
     assert d.feature["params"]["n_groups"] == 3 and shown(d, "group_3") and shown(d, "_del_group")
     assert d.active_field is d.fields["group_3"] and row(d, "group_3").isVisibleTo(d)
@@ -1011,7 +1017,7 @@ def test_frame_trim_dialog_groups(windows):
     assert d.feature["params"]["group_3"] == [["part", w.id]]
     d._do_preview()
     assert not d.err.text()
-    # − Remove last group: kutu boşalır ve kapanır; etkin kutu görünen bir kutuya geçer
+    # − Remove last group: the box is cleared and closed; the active box moves to a visible one
     d.widgets["_del_group"].click()
     assert d.feature["params"]["n_groups"] == 2 and d.feature["params"]["group_3"] == []
     assert not shown(d, "group_3") and not shown(d, "_del_group") and d.active_field is not d.fields["group_3"]
@@ -1026,7 +1032,7 @@ def test_frame_trim_dialog_groups(windows):
     assert f["name"] == "Frame trim 1"
     pieces = [doc.state.parts[v.id]] + parts_of(doc, f)
     assert [p.name for p in pieces] == [name("SHS 40x40x4", 130)] * 2
-    # düzenleme: yalnızca en büyük parça kalsın
+    # editing: keep only the largest piece
     win.start_feature("frame_trim", edit_fid=f["id"])
     d = win.dialog
     assert kinds(d.fields["group_1"]) == ["part"] and kinds(d.fields["group_2"]) == ["part"]
@@ -1043,14 +1049,14 @@ def test_frame_trim_dialog_face(windows):
     choose(d, "mode", "face")
     assert shown(d, "parts") and shown(d, "face") and shown(d, "flip") and shown(d, "bounded")
     assert not shown(d, "group_1") and not shown(d, "_add_group") and d.widgets["bounded"].isChecked()
-    d.handle_pick(pick("part", h.id))                                              # etkin kutu gizlendi: ilk görünen alır
+    d.handle_pick(pick("part", h.id))                              # active box got hidden: first visible one takes it
     assert d.active_field is d.fields["parts"] and kinds(d.fields["parts"]) == ["part"]
     d.activate(d.fields["face"])
     assert {"face", "plane"} <= set(vp.select_filter)
     d.handle_pick(pick("plane", "std", "Right"))
     assert kinds(d.fields["face"]) == ["plane"]
     d.handle_pick(pick("face", *sub_index(doc, face_towards(doc, wall, (-1, 0, 0)), "face")))
-    assert kinds(d.fields["face"]) == ["face"]                                     # tekli kutu
+    assert kinds(d.fields["face"]) == ["face"]                                     # single-pick box
     d.widgets["bounded"].setChecked(False)
     win.commit_dialog()
     assert not doc.errors, doc.errors
@@ -1059,7 +1065,7 @@ def test_frame_trim_dialog_face(windows):
     win.start_feature("frame_trim", edit_fid=f["id"])
     d = win.dialog
     assert d.widgets["flip"].objectName() == "flipButton" and not d.widgets["flip"].isChecked()
-    d.widgets["flip"].click()                                                      # öteki taraf kalsın
+    d.widgets["flip"].click()                                                      # keep the other side
     win.commit_dialog()
     assert not doc.errors and doc.state.frames[h.id]["length"] == pytest.approx(100)
 
@@ -1078,7 +1084,7 @@ def test_gusset_dialog(windows):
     win.start_feature("gusset")
     d, vp = win.dialog, win.viewport
     edges = d.fields["edges"]
-    assert d.active_field is edges and set(vp.select_filter) == {"edge"}           # yüz seçilmez: yalnızca kenar
+    assert d.active_field is edges and set(vp.select_filter) == {"edge"}           # no faces: edges only
     pid, face = sub_index(doc, face_towards(doc, parts[1], (-1, 0, 0)), "face")
     d.handle_pick(pick("face", pid, face))
     assert edges.items == []
@@ -1094,7 +1100,7 @@ def test_gusset_dialog(windows):
     f = next(f for f in doc.features if f["type"] == "gusset")
     (g,) = parts_of(doc, f)
     assert g.name == "Triangle gusset 30x30x4" and f["name"] == "Gusset 1"
-    # düzenleme: dikdörtgen, bir köşeye hizalı, kaydırılmış
+    # editing: rectangle, aligned to a vertex, offset
     win.start_feature("gusset", edit_fid=f["id"])
     d = win.dialog
     choose(d, "type", "rectangle")
@@ -1110,7 +1116,8 @@ def test_gusset_dialog(windows):
     (g,) = parts_of(doc, doc.feature(f["id"]))
     lo, hi = bbox(g.shape)
     assert g.name == "Rectangle gusset 30x30x4" and (float(lo[2]), float(hi[2])) == pytest.approx((14, 18))
-    # hizalama kutusu yüz de alır; ok düğmesi öteki yana çevirir (burada kenarın dışına düşer: hata gösterilir)
+    # the alignment box takes a face too; the arrow button flips to the other side (here it falls off the edge:
+    # an error is shown)
     win.start_feature("gusset", edit_fid=f["id"])
     d = win.dialog
     d.activate(d.fields["align_to"])
@@ -1133,7 +1140,7 @@ def test_end_cap_dialog(windows):
     assert d.active_field is d.fields["faces"] and "face" in vp.select_filter
     d.handle_pick(pick("face", *sub_index(doc, face_towards(doc, bar, (1, 0, 0)), "face")))
     assert kinds(d.fields["faces"]) == ["face"]
-    # tipe göre satırlar
+    # rows by type
     assert shown(d, "flip") and shown(d, "offset_flip") and not shown(d, "corner") and not shown(d, "inset")
     choose(d, "type", "rectangle")
     assert shown(d, "corner") and not shown(d, "corner_size")
@@ -1147,7 +1154,7 @@ def test_end_cap_dialog(windows):
     choose(d, "type", "match")
     assert d.widgets["_cap"].text() == "" and d.widgets["flip"].isVisibleTo(d)
     type_in(d, "thickness", "4")
-    d.widgets["flip"].click()                                                      # kapak elemanın içine
+    d.widgets["flip"].click()                                                      # cap goes inside the member
     d._do_preview()
     assert not d.err.text()
     win.commit_dialog()
@@ -1197,7 +1204,7 @@ def test_cut_list_dialog_and_table(windows, tmp_path, monkeypatch):
     assert shown(d, "ov_1_column") and shown(d, "ov_1_value") and shown(d, "ov_1_all") and not shown(d, "ov_1_frames")
     type_in(d, "ov_1_column", "Material")
     type_in(d, "ov_1_value", "S355")
-    d.widgets["ov_1_all"].setChecked(False)                                        # yalnızca seçilen elemanlar
+    d.widgets["ov_1_all"].setChecked(False)                                        # only the selected members
     assert shown(d, "ov_1_frames") and row(d, "ov_1_frames").isVisibleTo(d)
     d.activate(d.fields["ov_1_frames"])
     d.handle_pick(pick("part", parts[0].id))
@@ -1210,13 +1217,13 @@ def test_cut_list_dialog_and_table(windows, tmp_path, monkeypatch):
     win.commit_dialog()
     assert not doc.errors, doc.errors
     f = next(f for f in doc.features if f["type"] == "cut_list")
-    # yeni Cut list kabul edilince tablosu açılır
+    # accepting a new Cut list opens its table
     t = win._cut_list_table
     assert t.isVisible() and t.fid == f["id"] and not t.which.isVisibleTo(t)
     assert header(t) == ["Item", "Qty", "Length (mm)", "Angle 1", "Angle 2", "Description", "Standard", "Material"]
     assert cells(t, 0) == ["1", "2", "440", "45°", "45°", "SHS 40x40x3", "EN 10219", "S355"]
     assert cells(t, 1)[:3] == ["2", "2", "340"] and t.summary.text() == "2 row(s), 4 part(s)"
-    # sütunu taşı / gizle / göster: özellikte saklanır, geri alınabilir
+    # move / hide / show a column: stored in the feature, undoable
     assert t.move_column("Material", -1) and header(t)[-2:] == ["Material", "Standard"]
     assert doc.feature(f["id"])["params"]["order"][-2:] == ["Material", "Standard"]
     assert not t.move_column("Item", -1) and t.move_column("Item", 1) and header(t)[:2] == ["Qty", "Item"]
@@ -1225,9 +1232,9 @@ def test_cut_list_dialog_and_table(windows, tmp_path, monkeypatch):
     assert t.text(",").splitlines()[0] == "Qty,Item,Length (mm),Angle 1,Description,Material,Standard"
     assert t.show_column("Angle 2") and "Angle 2" in header(t) and not t.b_show.isVisibleTo(t)
     doc.undo()
-    assert "Angle 2" not in header(t)                                              # tablo belgeyi izler
+    assert "Angle 2" not in header(t)                                              # the table follows the document
     doc.redo()
-    # kopyala ve CSV
+    # copy and CSV
     t.copy_table()
     assert QGuiApplication.clipboard().text() == FR.table_text(doc.state.cut_lists[f["id"]])
     path = t.export_csv(str(tmp_path / "list"))
@@ -1235,10 +1242,10 @@ def test_cut_list_dialog_and_table(windows, tmp_path, monkeypatch):
         lines = fh.read().splitlines()
     assert path.endswith("list.csv") and lines[0].startswith("Qty,Item,Length (mm)") and len(lines) == 3
     assert lines[1] == "2,1,440,45°,45°,SHS 40x40x3,S355,EN 10219"
-    # bir satıra tıklamak o satırın parçalarını seçer
+    # clicking a row selects that row's parts
     t.table.selectRow(1)
     assert sorted(pk.key[0] for pk in win.viewport.selection) == sorted([parts[1].id, parts[3].id])
-    # model değişince tablo da değişir (liste, geçmişte kendinden önceki özellikleri görür)
+    # when the model changes so does the table (the list sees the features before it in the history)
     import copy
     frame = copy.deepcopy(next(g for g in doc.features if g["type"] == "frame"))
     frame["params"].update(size_shs="50x50x4", corner="butt")
@@ -1246,7 +1253,7 @@ def test_cut_list_dialog_and_table(windows, tmp_path, monkeypatch):
     assert t.table.rowCount() == 4 and cells(t, 0) == ["1", "1", "450", "0°", "0°", "SHS 50x50x4", "S355", "EN 10219"]
     doc.undo()
     assert t.table.rowCount() == 2 and "SHS 40x40x3" in cells(t, 0)
-    # Edit…: özelliğin diyaloğu açılır; seçili elemanlarla sınırlanınca tablo küçülür
+    # Edit…: the feature's dialog opens; limiting it to selected members shrinks the table
     t.edit_feature()
     d = win.dialog
     assert d is not None and d.ftype == "cut_list" and not d.is_new and d.widgets["ov_1_column"].text() == "Material"
@@ -1256,7 +1263,7 @@ def test_cut_list_dialog_and_table(windows, tmp_path, monkeypatch):
     d.handle_pick(pick("part", parts[0].id))
     told = []
     monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: told.append(a[2])))
-    assert t.hide_column("Qty") is False and "Qty" in header(t)                    # diyalog açıkken tablo değiştirmez
+    assert t.hide_column("Qty") is False and "Qty" in header(t)  # the table changes nothing while a dialog is open
     assert told and "Finish or cancel" in told[0]
     win.commit_dialog()
     assert not doc.errors and t.table.rowCount() == 1 and cells(t, 0)[header(t).index("Qty")] == "1"
@@ -1268,7 +1275,7 @@ def test_cut_list_table_with_several_lists_and_none(windows):
     t = win.show_cut_list()
     assert t.table.rowCount() == 0 and "No cut list yet" in t.summary.text() and not t.b_copy.isEnabled()
     a, _ = add(doc, "cut_list")
-    assert t.table.rowCount() == 2 and t.fid == a["id"] and t.b_copy.isEnabled()   # ilk liste kendiliğinden görünür
+    assert t.table.rowCount() == 2 and t.fid == a["id"] and t.b_copy.isEnabled()   # first list shows by itself
     b, _ = add(doc, "cut_list", all=False, frames=[["part", parts[0].id]])
     assert t.which.isVisibleTo(t) and t.which.count() == 2 and t.fid == a["id"]
     assert win.show_cut_list(b["id"]) is t and t.fid == b["id"] and t.table.rowCount() == 1
@@ -1277,12 +1284,12 @@ def test_cut_list_table_with_several_lists_and_none(windows):
     assert t.fid == a["id"] and t.table.rowCount() == 2
     doc.delete_features([a["id"]])
     assert t.fid == b["id"] and t.table.rowCount() == 1
-    # hatalı liste: neden boş olduğu yazılır
+    # a list with an error: it says why it is empty
     doc.delete_features([b["id"]])
     add(doc, "cut_list", expect_error=True, all=False)
     assert t.table.rowCount() == 0 and "Select the frames" in t.summary.text()
     t.close()
-    assert win.show_cut_list() is not t                                            # kapatılınca yenisi açılır
+    assert win.show_cut_list() is not t                                            # once closed, a new one opens
 
 
 def test_length_column_follows_the_document_unit(windows):
@@ -1300,7 +1307,7 @@ def test_length_column_follows_the_document_unit(windows):
         U.set_unit(old)
 
 
-# ------------------------------------------------------------------------------------------- araç çubuğu, arama, ikonlar
+# ------------------------------------------------------------------------------------------- toolbar, search, icons
 TOOLS = ["frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list", "cut_list_table"]
 
 
@@ -1313,10 +1320,10 @@ def test_frame_tools_are_on_the_toolbar_and_in_the_search(window):
     assert button.property("icon_name") == "frame" and button.toolTip().startswith("Frame — ")
     assert [a.text() for a in button.menu().actions()] == ["Frame", "Frame trim", "Gusset", "End cap", "Tag profile",
                                                            "Cut list", "Cut list table"]
-    button.click()                                                                 # düğme: Frame
+    button.click()                                                                 # button: Frame
     assert win.dialog is not None and win.dialog.ftype == "frame"
     win.cancel_dialog()
-    button.menu().actions()[2].trigger()                                           # ▾ menüsünden Gusset
+    button.menu().actions()[2].trigger()                                           # Gusset from the ▾ menu
     assert win.dialog.ftype == "gusset" and button.property("icon_name") == "gusset"
     win.cancel_dialog()
     from freeshape.ui.palette import search_commands
@@ -1338,9 +1345,9 @@ def test_frame_tools_have_their_own_icons():
         img = I.builtin_icon(icon_name, 32).pixmap(32, 32).toImage()
         return bytes(img.constBits())
     drawn = {n: image(n) for n in TOOLS}
-    assert len(set(drawn.values())) == len(TOOLS)                                  # yedisi de farklı
+    assert len(set(drawn.values())) == len(TOOLS)                                  # all seven differ
     for n in TOOLS:
-        assert n in I.BUILTIN_NAMES and drawn[n] != image("no_such_icon_" + n)     # iki harfli yedek çizim değil
+        assert n in I.BUILTIN_NAMES and drawn[n] != image("no_such_icon_" + n)     # not 2-letter fallback icon
 
 
 def test_feature_list_offers_the_cut_list_table(windows):

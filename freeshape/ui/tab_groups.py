@@ -1,16 +1,18 @@
-"""Sekme grupları: alttaki sekme şeridinde, + düğmesinin yanında duran gruplar (Onshape'in sekme klasörleri gibi).
+"""Tab groups: groups that sit in the bottom tab strip, next to the + button (like Onshape's tab folders).
 
-Bir grup, açık sekmelerden (Part Studio, Assembly, Drawing) istenenleri bir arada tutar:
+A group keeps the chosen ones of the open tabs (Part Studio, Assembly, Drawing) together:
 
-- + menüsü → "Create Group…" boş bir grup açar; grup şeritte bir düğmedir (klasör simgesi, adı, sekme sayısı).
-- Gruptaki sekmeler şeritte yer tutmaz: yalnızca o an açık olan görünür. Öbürlerine grubun düğmesinden gidilir.
-- Düğmeye tıklayınca grubun penceresi açılır: üstte arama kutusu (gruptakileri ve eklenebilecekleri süzer),
-  "In this group" altında gruptaki sekmeler (tıkla: aç; ×: gruptan çıkar), "Add a tab" altında öteki sekmeler
-  (tıkla ya da +: gruba ekle), en altta grubun içinde yeni Part Studio / Assembly / Drawing açan düğmeler.
-- Bir sekmeye sağ tık → "Move to group" / "Take out of the group"; grup düğmesine sağ tık → yeniden adlandır, sil
-  (sekmeler kapanmaz, şeride döner).
+- + menu → "Create Group…" makes an empty group; the group is a button in the strip (folder icon, name, tab count).
+- The tabs of a group take no room in the strip: only the one open at the moment shows. The others are reached from
+  the group's button.
+- Clicking the button opens the group's popup window: a search box at the top (it filters both the tabs in the group
+  and those that can be added), the group's tabs under "In this group" (click: open; ×: take out of the group), the
+  other tabs under "Add a tab" (click or +: add to the group), and at the bottom the buttons that create a new
+  Part Studio / Assembly / Drawing inside the group.
+- Right-click a tab → "Move to group" / "Take out of the group"; right-click a group button → rename, delete
+  (the tabs do not close, they return to the strip).
 
-Gruplar oturumla yaşar (açık sekmeler gibi): FreeShape kapanınca gider. Bir sekme en çok bir grupta olur.
+Groups live with the session (like open tabs): they go when FreeShape closes. A tab is in at most one group.
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ SIDE_CSS = ("QToolButton { color: #6a737d; border: none; border-radius: 4px; bac
 
 
 class Group:
-    """Bir grup: adı ve içindeki sekmelerin anahtarları (MainWindow.docs anahtarları), eklenme sırasıyla."""
+    """A group: its name and the keys of the tabs in it (MainWindow.docs keys), in the order they were added."""
 
     def __init__(self, name):
         self.name = name
@@ -41,7 +43,7 @@ class Group:
 
 
 class GroupPopup(QFrame):
-    """Bir grubun penceresi: arama, gruptaki sekmeler, eklenebilecek sekmeler, grubun içinde yeni sekme."""
+    """A group's popup window: search, the tabs in the group, the tabs that can be added, a new tab in the group."""
 
     def __init__(self, groups, group):
         super().__init__(groups.main, Qt.Popup)
@@ -87,11 +89,11 @@ class GroupPopup(QFrame):
             self.new_buttons[kind] = b
         new.addStretch(1)
         lay.addLayout(new)
-        self.rows = []              # [(sekme anahtarı, grupta mı, satır, ad düğmesi, yan düğme)]
+        self.rows = []              # [(tab key, in the group?, row, name button, side button)]
         self.setMinimumWidth(320)
         self.rebuild()
 
-    # ---------------------------------------------------------------------------------------- satırlar
+    # ---------------------------------------------------------------------------------------- rows
     def rebuild(self):
         main, group = self.groups.main, self.group
         self.title.setText(group.name)
@@ -149,7 +151,7 @@ class GroupPopup(QFrame):
         self._filter(self.search.text())
 
     def _filter(self, text):
-        """Arama: adı metni içeren sekmeler kalır (gruptakiler de, eklenebilecekler de)."""
+        """Search: the tabs whose name contains the text stay (those in the group and those that can be added)."""
         main, want = self.groups.main, text.strip().lower()
         shown = {True: 0, False: 0}
         for key, member, row, _name, _side in self.rows:
@@ -171,11 +173,11 @@ class GroupPopup(QFrame):
         self.groups.place(self)
 
     def visible_rows(self):
-        """[(sekme adı, grupta mı)] — aramadan geçen satırlar, sırayla."""
+        """[(tab name, in the group?)] — the rows that pass the search, in order."""
         main = self.groups.main
         return [(main.docs[key].name, member) for key, member, row, _n, _s in self.rows if row.isVisibleTo(self)]
 
-    # ---------------------------------------------------------------------------------------- eylemler
+    # ---------------------------------------------------------------------------------------- actions
     def _open(self, key):
         self.close()
         self.groups.open_tab(key)
@@ -194,7 +196,7 @@ class GroupPopup(QFrame):
 
 
 class TabGroups(QObject):
-    """Ana pencerenin sekme grupları: veri (groups), şeritteki düğmeler (strip) ve sekmelerin görünürlüğü."""
+    """The main window's tab groups: the data (groups), the buttons in the strip (strip) and tab visibility."""
 
     def __init__(self, main):
         super().__init__(main)
@@ -211,7 +213,7 @@ class TabGroups(QObject):
         main.tabs.currentChanged.connect(lambda _i: self.sync())
         main.tabs.tabsChanged.connect(self.sync)
 
-    # ---------------------------------------------------------------------------------------- sorgular
+    # ---------------------------------------------------------------------------------------- queries
     def tab_keys(self):
         tabs = self.main.tabs
         return [tabs.tabData(i) for i in range(tabs.count()) if tabs.tabData(i) in self.main.docs]
@@ -222,9 +224,10 @@ class TabGroups(QObject):
     def by_name(self, name):
         return next((g for g in self.groups if g.name == name), None)
 
-    # ---------------------------------------------------------------------------------------- gruplar
+    # ---------------------------------------------------------------------------------------- groups
     def new_group(self, name=None, keys=()):
-        """Yeni grup. Ad verilmezse sorulur (vazgeçilirse None döner); keys: hemen içine alınacak sekmeler."""
+        """A new group. If no name is given it is asked for (returns None if cancelled); keys: the tabs to put in
+        it straight away."""
         if name is None:
             self._counter += 1
             name, ok = QInputDialog.getText(self.main, "Create group", "Group name:", text=f"Group {self._counter}")
@@ -261,14 +264,14 @@ class TabGroups(QObject):
             self.sync()
 
     def delete(self, group):
-        """Grubu siler; sekmeleri kapanmaz, şeride döner."""
+        """Deletes the group; its tabs do not close, they return to the strip."""
         if group in self.groups:
             self.groups.remove(group)
             self.sync()
 
-    # ---------------------------------------------------------------------------------------- üyelik
+    # ---------------------------------------------------------------------------------------- membership
     def add(self, group, key, sync=True):
-        """Sekmeyi gruba alır (başka bir gruptaysa oradan çıkar)."""
+        """Puts the tab in the group (taking it out of another group if it is in one)."""
         if key not in self.main.docs or group not in self.groups:
             return
         for g in self.groups:
@@ -293,7 +296,7 @@ class TabGroups(QObject):
                 return
 
     def create_in(self, group, kind):
-        """Grubun içinde yeni bir Part Studio / Assembly / Drawing açar (Drawing'de vazgeçilirse bir şey olmaz)."""
+        """Creates a new Part Studio / Assembly / Drawing inside the group (a cancelled Drawing does nothing)."""
         main = self.main
         before = set(main.docs)
         {"studio": main.new_doc, "assembly": main.new_assembly, "drawing": main.new_drawing}[kind]()
@@ -302,10 +305,10 @@ class TabGroups(QObject):
                 self.add(group, key, sync=False)
         self.sync()
 
-    # ---------------------------------------------------------------------------------------- görünüm
+    # ---------------------------------------------------------------------------------------- view
     def sync(self):
-        """Kapanan sekmeleri gruplardan düşürür; gruptaki sekmeleri (açık olan dışında) şeritten gizler; grup
-        düğmelerini yeniler."""
+        """Drops closed tabs from the groups; hides the tabs of a group (except the open one) from the strip;
+        refreshes the group buttons."""
         main, tabs = self.main, self.main.tabs
         alive = set(self.tab_keys())
         for g in self.groups:
@@ -333,7 +336,7 @@ class TabGroups(QObject):
         for b, g in zip(self.buttons, self.groups):
             b.setIcon(icon("folder", 16))
             b.setText(f"{g.name} ({len(g.keys)})")
-            b.setChecked(current in g.keys)                 # açık sekme bu gruptaysa düğmesi işaretli
+            b.setChecked(current in g.keys)                 # checked when the open tab is in this group
             names = [main.docs[k].name for k in g.keys]
             b.setToolTip(f"Group “{g.name}”" + (": " + ", ".join(names) if names else " — empty") +
                          "\nClick to open, add or take out its tabs · right-click to rename or delete")
@@ -352,7 +355,7 @@ class TabGroups(QObject):
         self.show_popup(group)
 
     def show_popup(self, group):
-        """Grubun penceresini düğmesinin üstünde açar."""
+        """Opens the group's popup window above its button."""
         if self.popup is not None:
             self.popup.close()
             self.popup.deleteLater()
@@ -377,7 +380,7 @@ class TabGroups(QObject):
         m.exec(button.mapToGlobal(pos))
 
     def fill_tab_menu(self, menu, key):
-        """Bir sekmenin sağ tık menüsüne grup satırlarını ekler."""
+        """Adds the group rows to a tab's right-click menu."""
         here = self.group_of(key)
         sub = menu.addMenu(icon("folder", 16), "Move to group")
         for g in self.groups:

@@ -1,7 +1,7 @@
-"""Frame araçlarının arayüzü: diyalog şemaları (Frame, Frame trim, Gusset, End cap, Tag profile, Cut list),
-Frame diyaloğunda köşeleri ekrandan seçme ve Cut list tablo penceresi.
+"""The interface of the Frame tools: dialog schemas (Frame, Frame trim, Gusset, End cap, Tag profile, Cut list),
+picking corners on screen in the Frame dialog, and the Cut list table window.
 
-Geometri ve tablo hesabı freeshape/frames.py'dedir; burada yalnızca Qt tarafı bulunur."""
+The geometry and the table calculation are in freeshape/frames.py; only the Qt side is here."""
 from __future__ import annotations
 
 import math
@@ -20,10 +20,10 @@ FEATURES = ("frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Diyalog şemaları
+# Dialog schemas
 # ---------------------------------------------------------------------------------------------------------
 def schemas(num, choice, check, flip, sel, segments):
-    """Altı özelliğin diyalog satırları. Satır kurucuları dialogs.py'den verilir (döngüsel içe aktarma olmasın)."""
+    """Dialog rows of the six features. The row builders are passed in from dialogs.py (no circular import)."""
     def button(key, label, count, step, lo, hi, boxes, visible):
         return {"t": "button", "key": key, "label": label, "on": "_count_step",
                 "args": (count, step, lo, hi, tuple(boxes)), "visible": visible}
@@ -216,9 +216,10 @@ def schemas(num, choice, check, flip, sel, segments):
 
 
 class ProfilePicture(QWidget):
-    """Frame diyaloğundaki kesit resmi: kesit yola yerleştirileceği gibi (X sağa, Y yukarı; aynalama uygulanmış),
-    üzerinde "Alignment" listesindeki bütün noktalar — köşeler listedeki numaralarıyla — ve seçili olan. Ofset
-    verildiyse yolun geçtiği yer artı işaretiyle gösterilir. Bir noktaya tıklamak onu listede seçer."""
+    """The profile picture in the Frame dialog: the profile as it will be placed on the path (X right, Y up; mirroring
+    applied), with every point of the "Alignment" list on it — corners with their numbers in the list — and the
+    chosen one. If an offset is given, the place the path passes through is shown with a plus sign. Clicking a point
+    chooses it in the list."""
     HEIGHT, MARGIN, REACH = 136, 20, 9.0
     DOT, DOT_PICKED = 3.5, 5.5
 
@@ -233,13 +234,14 @@ class ProfilePicture(QWidget):
         d = self.dialog
         try:
             self.data = FR.profile_picture(d.base_state, d.feature["params"])
-        except Exception:                                  # resim yardımcıdır: diyaloğu hiçbir zaman durdurmaz
+        except Exception:                                  # the picture is an aid: it never stops the dialog
             self.data = None
         self.hover = None
         self.update()
 
     def clickable(self):
-        """Noktalar tıklanabilir mi: çizimde bir nokta seçildiyse hizalama odur, liste (ve resim) seçmez."""
+        """Whether the points can be clicked: if a point was picked in the sketch, that is the alignment, and the
+        list (and the picture) does not choose."""
         return self.data is not None and not self.data["picked"]
 
     def _mapper(self):
@@ -255,14 +257,15 @@ class ProfilePicture(QWidget):
         return lambda q: QPointF(cx + (q[0] - mid[0]) * k, cy - (q[1] - mid[1]) * k)
 
     def position(self, value):
-        """Bir "Alignment" seçeneğinin resimdeki yeri (QPointF); yoksa None."""
+        """Where an "Alignment" option is in the picture (QPointF); None if it is not there."""
         if self.data is None:
             return None
         to = self._mapper()
         return next((to(xy) for v, _l, xy in self.data["points"] if v == value), None)
 
     def _at(self, pos):
-        """İmlecin altındaki nokta: (seçenek, adı) ya da None. Üst üste gelenlerde köşeler, etiket noktaları önce."""
+        """The point under the cursor: (option, its name) or None. Where points coincide, corners and tag points
+        come first."""
         if self.data is None:
             return None
         to, best = self._mapper(), (self.REACH, None)
@@ -291,11 +294,11 @@ class ProfilePicture(QWidget):
         cb = self.dialog.widgets.get("align")
         i = cb.findData(hit[0]) if cb is not None else -1
         if i >= 0:
-            cb.setCurrentIndex(i)                          # (diyaloğun kendi yolu: ayar, önizleme, yenileme)
+            cb.setCurrentIndex(i)                          # (the dialog's own route: setting, preview, refresh)
 
     def _label_spot(self, q, shape, taken):
-        """Bir noktanın numarasının yeri: çevresindeki sekiz yönden, öteki noktalardan ve numaralardan en uzak,
-        tercihen kesitin dışında ve resmin içinde kalanı."""
+        """Where a point's number goes: of the eight directions around it, the one farthest from the other points
+        and numbers, preferably outside the profile and inside the picture."""
         best = (-1e9, q)
         for k in range(8):
             a = math.pi / 4 * k
@@ -321,7 +324,7 @@ class ProfilePicture(QWidget):
         to = self._mapper()
         rgb = lambda c: QColor.fromRgbF(*c)                # noqa: E731
         shape = QPainterPath()
-        shape.setFillRule(Qt.OddEvenFill)                  # iç hatlar boşluk olur
+        shape.setFillRule(Qt.OddEvenFill)                  # inner outlines become holes
         for loop in data["loops"]:
             shape.addPolygon(QPolygonF([to(q) for q in loop]))
             shape.closeSubpath()
@@ -334,7 +337,7 @@ class ProfilePicture(QWidget):
         rim = QPen(rgb(theme.EDGE), 1)
         at = data["at"]
         current = None if data["picked"] else self.dialog.feature["params"].get("align") or "origin"
-        taken = [to(xy) for _v, _l, xy in data["points"]]  # numaraların üstüne gelmemesi gerekenler
+        taken = [to(xy) for _v, _l, xy in data["points"]]  # what the numbers must not overlap
         for value, _label, xy in data["points"]:
             q, chosen = to(xy), value == current
             r = self.DOT_PICKED if chosen else self.DOT
@@ -343,21 +346,21 @@ class ProfilePicture(QWidget):
                        else rgb(theme.SKETCH_FREE))
             p.drawEllipse(q, r, r)
             text = ""
-            if value.startswith("corner:"):                # listedeki "Corner 3" → 3
+            if value.startswith("corner:"):                # "Corner 3" in the list → 3
                 text = str(int(value[7:]) + 1)
-            elif value.startswith("tag:"):                 # etiketin "Profile point 2"si → P2
+            elif value.startswith("tag:"):                 # the tag's "Profile point 2" → P2
                 text = "P" + str(int(value[4:]) + 1)
             if text:
                 c = self._label_spot(q, shape, taken)
                 taken.append(c)
                 p.setPen(QColor(theme.TEXT))
                 p.drawText(QRectF(c.x() - 12, c.y() - 8, 24, 16), Qt.AlignCenter, text)
-        if data["picked"] and at is not None:              # çizimde seçilen nokta
+        if data["picked"] and at is not None:              # the point picked in the sketch
             p.setPen(rim)
             p.setBrush(rgb(theme.SELECT))
             p.drawEllipse(to(at), self.DOT_PICKED, self.DOT_PICKED)
         path = data["path"]
-        if path is not None and at is not None and tuple(path) != tuple(at):      # ofset: yolun geçtiği yer
+        if path is not None and at is not None and tuple(path) != tuple(at):      # offset: where the path passes
             a, b = to(at), to(path)
             p.setPen(QPen(QColor(theme.TEXT_MUTED), 1, Qt.DashLine))
             p.drawLine(a, b)
@@ -367,10 +370,10 @@ class ProfilePicture(QWidget):
 
 
 def cut_list_summary(dialog):
-    """Cut list diyaloğunun bilgi satırı: tablo kaç satır, kaç parça olacak."""
+    """The info row of the Cut list dialog: how many rows and how many parts the table will have."""
     try:
         table = FR.cut_list(dialog.base_state, dialog.feature["params"])
-    except Exception:                                   # eksik seçim: hata satırı zaten söyler
+    except Exception:                                   # incomplete selection: the error row says so already
         return ""
     parts = sum(len(row["parts"]) for row in table["rows"])
     return (f"{len(table['rows'])} row{'s' if len(table['rows']) != 1 else ''}, {parts} "
@@ -379,28 +382,29 @@ def cut_list_summary(dialog):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Frame diyaloğu: yol vurguları ve köşeleri ekrandan seçmek
+# Frame dialog: path highlights and picking corners on screen
 # ---------------------------------------------------------------------------------------------------------
-# FeatureDialog bu işlevleri çağırır:
+# FeatureDialog calls these functions:
 #
-#   frame_overlays  Yol kutusundaki yüz, parça (nesne) ve çizim seçimlerini kenarlarıyla vurgular: Frame onların
-#                   kenarlarını izler. "Corner overrides" açıkken yolun her köşesine çizimdeki noktalar gibi ekranda
-#                   sabit boyutlu bir nokta koyar; bir köşe kutusunda seçili köşenin noktası seçim rengindedir ve
-#                   biraz büyüktür. Bir köşe kutusu etkinken öteki vurgular yalnızca görünür (tıklanmaz).
-#   through_highlight  etkin olmayan bir kutunun vurgusuna gelen tıklamayı alttaki geometriye çevirir.
-#   row_geometry    yol kutusunda satırının üstüne gelinen yüz, parça ya da çizimi kenarlarıyla verir (o seçim
-#                   modelde belirginleşir: satırın ×'i neyi çıkaracak, belli olur).
-#   corner_click    köşe noktasına tıklamayı etkin köşe kutusuna köşe olarak ekler; köşe zaten o kutudaysa çıkarır.
-#                   Köşe kutusu etkinken başka hiçbir şey seçilmez (kutuların seçim türü "corner"dır: modelde
-#                   hiçbir şeyi seçilebilir yapmaz).
+#   frame_overlays  Highlights the face, part (object) and sketch selections in the path box by their edges: Frame
+#                   follows their edges. With "Corner overrides" on, it puts a point of fixed screen size, like the
+#                   points in a sketch, on every corner of the path; the point of a corner selected in a corner box
+#                   is in the selection colour and a little larger. While a corner box is active the other
+#                   highlights are only shown (not clickable).
+#   through_highlight  turns a click on the highlight of an inactive box into a click on the geometry underneath.
+#   row_geometry    gives the face, part or sketch whose row is hovered in the path box by its edges (that selection
+#                   stands out in the model: it is clear what the row's × will remove).
+#   corner_click    adds a click on a corner point to the active corner box as a corner; removes it if the corner is
+#                   already in that box. While a corner box is active nothing else is selected (the selection kind
+#                   of the boxes is "corner": it makes nothing in the model selectable).
 #
-# Köşeler motorun kendi yol ağından gelir (frames.Network): bir segment ucunun başka bir uçla ya da içinden geçen
-# bir segmentle buluştuğu düğümler. Teğet birleşip tek segment olan eğrilerin ek yeri köşe değildir.
+# The corners come from the engine's own path network (frames.Network): the nodes where a segment end meets another
+# end or a segment passing through it. The joint of curves that merge tangentially into one segment is not a corner.
 TYPE_BOXES = ("ov_miter", "ov_butt", "ov_coped", "ov_none")
 CORNER_BOXES = TYPE_BOXES + ("ov_flip",)
-MARK = "_frame_corner"                              # köşe noktalarının vurgu anahtarı
-DOT, DOT_PICKED = 7.0, 9.0                          # ekranda piksel (çizim noktaları gibi)
-WHOLE = ("face", "part", "sketch")                  # tek seçim olarak duran, kenarları izlenen yol öğeleri
+MARK = "_frame_corner"                              # highlight key of the corner points
+DOT, DOT_PICKED = 7.0, 9.0                          # pixels on screen (like sketch points)
+WHOLE = ("face", "part", "sketch")                  # path items that stay one pick, their edges followed
 _TOL = 10 * FR.NODE_TOL
 
 
@@ -409,7 +413,7 @@ def _path_items(dialog):
 
 
 def _corners(dialog):
-    """Yolun köşe konumları. Yol ve "Merge tangent segments" değişmedikçe yeniden hesaplanmaz."""
+    """The corner positions of the path. Not recomputed unless the path or "Merge tangent segments" changes."""
     items = _path_items(dialog)
     merge = bool(dialog.feature["params"].get("merge", True))
     key = (id(dialog.base_state), repr(items), merge)
@@ -423,15 +427,16 @@ def _corners(dialog):
             net = FR.Network(FR.path_edges(ctx), merge)
             corners = [np.asarray(net.pos[n], float) for n in range(len(net.pos))
                        if net.ends[n] and len(net.ends[n]) + len(net.through[n]) >= 2]
-        except Exception:                               # eksik ya da bozuk seçim: hata satırı zaten söyler
+        except Exception:                               # incomplete / broken selection: the error row says so already
             corners = []
     dialog._frame_net = (key, corners)
     return corners
 
 
 def _corner_item(dialog, point):
-    """`point` konumundaki köşe, köşe kutusu seçimi olarak: yolun çizimlerinden birinin o noktadaki çizim noktası
-    (çizimi izler), yoksa yolun parçalarından birinin o noktadaki köşesi. ("vertex", ref) ya da None."""
+    """The corner at `point` as a corner box selection: the sketch point at that position of one of the path's
+    sketches (it follows the sketch), otherwise the vertex at that position of one of the path's parts.
+    ("vertex", ref) or None."""
     from .. import features as F
     from .. import kernel as K
     state = dialog.base_state
@@ -464,7 +469,8 @@ def _corner_item(dialog, point):
 
 
 def _toggle_corner(dialog, box, item):
-    """Köşeyi kutuya ekler (oradaysa çıkarır). Bir köşenin tek tipi olur: başka tip kutusundaysa oradan alınır."""
+    """Adds the corner to the box (removes it if it is there). A corner has one type only: if it is in another type
+    box it is taken out of it."""
     if item is None:
         return
     here = np.asarray(item[1]["c"], float)
@@ -476,7 +482,7 @@ def _toggle_corner(dialog, box, item):
             for old in list(other.items):
                 if np.linalg.norm(np.asarray(old[1].get("c", here + 1.0), float) - here) < FR.NODE_TOL:
                     other.toggle(old)
-    for old in list(box.items):                         # aynı köşe başka bir seçimle (parça köşesi / çizim noktası)
+    for old in list(box.items):                         # same corner by another pick (part vertex / sketch point)
         if np.linalg.norm(np.asarray(old[1].get("c", here + 1.0), float) - here) < FR.NODE_TOL:
             box.toggle(old)
             return
@@ -489,8 +495,8 @@ def on_corner_box(dialog):
 
 
 def corner_click(dialog, pick):
-    """Frame diyaloğunda köşe noktasına gelen tıklama; True: işlendi (ya da bir köşe kutusu etkinken yok sayıldı:
-    köşe kutuları yalnızca köşe alır)."""
+    """A click on a corner point in the Frame dialog; True: handled (or ignored while a corner box is active:
+    corner boxes take corners only)."""
     if dialog.ftype != "frame":
         return False
     on_box = on_corner_box(dialog)
@@ -506,10 +512,10 @@ def corner_click(dialog, pick):
 
 
 def through_highlight(dialog, pick):
-    """Frame diyaloğunda başka bir kutunun vurgusuna gelen tıklama o kutuyu değiştirmez: tıklama, vurgunun
-    altındaki geometriye — etkin kutunun alabileceği şeye — gider. (FreeShape'te vurguya tıklamak seçimi kutusundan
-    çıkarır; "Angle reference" etkinken yoldaki bir çizgiye tıklamak çizgiyi yoldan çıkarırdı.) Döndürdüğü:
-    işlenecek seçim, ya da None (altta etkin kutunun alacağı bir şey yok: yok sayılır)."""
+    """In the Frame dialog a click on another box's highlight does not change that box: the click goes to the
+    geometry under the highlight — to what the active box can take. (In FreeShape clicking a highlight removes the
+    selection from its box; with "Angle reference" active, clicking a line in the path would remove the line from
+    the path.) Returns: the pick to handle, or None (nothing underneath that the active box would take: ignored)."""
     if dialog.ftype != "frame" or pick.kind != "overlay" or not isinstance(pick.key, tuple):
         return pick
     box, active = dialog.fields.get(pick.key[0]), dialog.active_field
@@ -519,11 +525,11 @@ def through_highlight(dialog, pick):
     xy = getattr(vp, "last_click", None)
     if xy is None:
         return None
-    return vp.pick(xy[0], xy[1], kinds=set(vp.select_filter or ()))    # (türler verilince vurgular atlanır)
+    return vp.pick(xy[0], xy[1], kinds=set(vp.select_filter or ()))    # (with kinds given, highlights are skipped)
 
 
 def frame_overlays(dialog, overlays):
-    """Frame diyaloğunun vurguları: yüz ve parça seçimleri kenarlarıyla, köşeler sabit boyutlu noktalarla."""
+    """The highlights of the Frame dialog: face and part selections by their edges, corners as fixed-size points."""
     dialog.__dict__.pop("_frame_corners", None)
     if dialog.ftype != "frame":
         return overlays
@@ -535,16 +541,16 @@ def frame_overlays(dialog, overlays):
     out = []
     for key, g in overlays:
         if isinstance(key, tuple) and key[0] in CORNER_BOXES and marked:
-            continue                                    # seçili köşeler: aşağıdaki noktalar
+            continue                                    # selected corners: the points below
         if isinstance(key, tuple) and key[0] == "path" and key[1] < len(items) and items[key[1]][0] in WHOLE:
-            continue                                    # aşağıda kenarlarıyla
+            continue                                    # below, by their edges
         out.append((None if passive else key, g))
     for i, (kind, ref) in enumerate(items):
         if kind not in WHOLE:
             continue
         try:
             edges = FR.item_edges(state, kind, ref)
-        except Exception:                               # kayıp yüz / parça / çizim: hata satırı söyler
+        except Exception:                               # lost face / part / sketch: the error row says so
             continue
         for e in edges:
             out.append((None if passive else ("path", i), ("poly", K.discretize_edge(e))))
@@ -562,8 +568,8 @@ def frame_overlays(dialog, overlays):
 
 
 def row_geometry(dialog, key, item):
-    """Yol kutusunda satırının üstüne gelinen seçimin modeldeki karşılığı: yüz, parça ve çizim kenarlarıyla
-    (Frame onları öyle kullanır). Öteki seçimler için None (diyaloğun genel yolu çizer)."""
+    """The counterpart in the model of the selection whose row is hovered in the path box: a face, part or sketch
+    by its edges (Frame uses them that way). None for the other selections (the dialog's general route draws them)."""
     from .. import kernel as K
     kind, ref = item
     if key != "path" or kind not in WHOLE:
@@ -572,12 +578,12 @@ def row_geometry(dialog, key, item):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Cut list tablosu
+# Cut list table
 # ---------------------------------------------------------------------------------------------------------
 class CutListTable(QDialog):
-    """Cut list tablo penceresi (Frame ▾ → Cut list table). Çalışırken açık kalır ve modeli izler. Sütun
-    başlığına sağ tık: sola / sağa taşı, gizle, gizlenenleri göster — bunlar Cut list özelliğinde saklanır
-    (geri alınabilir). Bir satıra tıklamak o satırın parçalarını modelde seçer."""
+    """The Cut list table window (Frame ▾ → Cut list table). It stays open while you work and follows the model.
+    Right-click a column header: move left / right, hide, show the hidden ones — these are stored in the Cut list
+    feature (undoable). Clicking a row selects that row's parts in the model."""
 
     def __init__(self, main, fid=None):
         super().__init__(main, Qt.Tool)
@@ -631,9 +637,9 @@ class CutListTable(QDialog):
         self.doc.listeners.append(self._listener)
         self.refresh()
 
-    # ---- içerik
+    # ---- content
     def data(self):
-        """Gösterilen tablonun verisi (frames.cut_list'in döndürdüğü) ya da None."""
+        """The data of the table shown (what frames.cut_list returns), or None."""
         return getattr(self.doc.state, "cut_lists", {}).get(self.fid)
 
     def _choose(self, fid):
@@ -687,7 +693,7 @@ class CutListTable(QDialog):
             self._filling = False
 
     def _rows_selected(self):
-        """Seçili satırların parçaları modelde seçilir."""
+        """The parts of the selected rows are selected in the model."""
         t = self.data()
         if self._filling or t is None or self.main.mode != "idle":
             return
@@ -697,7 +703,7 @@ class CutListTable(QDialog):
                 if pid in self.doc.state.parts]
         self.main.viewport.set_selection([Pick("part", (pid,)) for pid in pids])
 
-    # ---- sütunlar
+    # ---- columns
     def _header_menu(self, pos):
         t = self.data()
         if t is None:
@@ -723,7 +729,7 @@ class CutListTable(QDialog):
         m.exec(hh.mapToGlobal(pos))
 
     def set_columns(self, order=None, hidden=None):
-        """Sütun sırasını / gizlenenleri Cut list özelliğine yazar (geri alınabilir bir düzenleme)."""
+        """Writes the column order / the hidden columns to the Cut list feature (an undoable edit)."""
         f = self.doc.feature(self.fid) if self.fid else None
         if f is None:
             return False
@@ -740,7 +746,7 @@ class CutListTable(QDialog):
         return True
 
     def move_column(self, name, step):
-        """Sütunu görünen komşusuyla yer değiştirir (step: -1 sola, +1 sağa)."""
+        """Swaps the column with its visible neighbour (step: -1 left, +1 right)."""
         t = self.data()
         if t is None or name not in t["columns"]:
             return False
@@ -765,7 +771,7 @@ class CutListTable(QDialog):
             return False
         return self.set_columns(hidden=[c for c in t["hidden"] if c != name])
 
-    # ---- dışarı
+    # ---- export
     def text(self, sep="\t"):
         t = self.data()
         return "" if t is None else FR.table_text(t, sep)

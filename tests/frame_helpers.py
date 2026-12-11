@@ -1,11 +1,11 @@
-"""Frame testleri için küçük yardımcılar: çizim, seçim öğeleri ve özellik oluşturma."""
+"""Small helpers for the Frame tests: sketches, selection items and feature creation."""
 import numpy as np
 
 from freeshape import features as F, kernel as K
 from freeshape.document import Document
 from freeshape.sketch import Sketch
 
-# Keskin köşeli 40x40x4 kutu: kesit alanı tam olarak 40² - 32² = 576 mm²
+# Sharp-cornered 40x40x4 box: the section area is exactly 40² - 32² = 576 mm²
 SHARP_TUBE = dict(family="shs", size_shs="custom", c_w=40.0, c_t=4.0, c_r=0.0)
 SHARP_AREA = 576.0
 
@@ -15,7 +15,7 @@ def new_doc():
 
 
 def add_sketch(doc, build, plane="Top"):
-    """build(sketch) ile doldurulan bir çizim ekler; (çizim özelliğinin kimliği, build'in döndürdüğü) verir."""
+    """Adds a sketch filled in by build(sketch); returns (the sketch feature's id, what build returned)."""
     s = Sketch()
     out = build(s)
     s.solve()
@@ -28,7 +28,7 @@ def add_sketch(doc, build, plane="Top"):
 
 
 def polyline(points, closed=False):
-    """Noktaları sırayla birleştiren doğrular çizen bir build işlevi; (doğru kimlikleri, nokta kimlikleri)."""
+    """A build function that draws lines joining the points in order; (line ids, point ids)."""
     def build(s):
         pts = [s.add_point(*p) for p in points]
         pairs = list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if closed else [])
@@ -37,7 +37,7 @@ def polyline(points, closed=False):
 
 
 def curve(fid, eid):
-    """Diyaloğun bir çizim eğrisi seçildiğinde yol kutusuna koyduğu öğe."""
+    """The item the dialog puts in the path box when a sketch curve is selected."""
     return ["edge", {"kind": "sketch_curve", "sketch": fid, "entity": eid, "type": -1}]
 
 
@@ -69,7 +69,7 @@ def union_volume(parts):
 
 
 def bbox(shape_or_parts):
-    """Sıkı (yüzeylerin kendisine göre) sınır kutusu: (alt köşe, üst köşe)."""
+    """Tight bounding box (from the surfaces themselves): (low corner, high corner)."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
     shapes = shape_or_parts if isinstance(shape_or_parts, (list, tuple)) else [shape_or_parts]
@@ -81,7 +81,7 @@ def bbox(shape_or_parts):
 
 
 def add_box(doc, x0, y0, x1, y1, depth):
-    """Top düzleminde (x0, y0)-(x1, y1) dikdörtgeninden yukarı uzatılmış bir kutu; parçasını döndürür."""
+    """A box extruded upwards from the rectangle (x0, y0)-(x1, y1) on the Top plane; returns its part."""
     fid, _ = add_sketch(doc, polyline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], closed=True))
     sr = doc.state.sketches[fid]
     e = doc.make_feature("extrude")
@@ -92,7 +92,7 @@ def add_box(doc, x0, y0, x1, y1, depth):
 
 
 def add(doc, ftype, expect_error=False, **params):
-    """Herhangi bir özellik ekler; (özellik, hata iletisi ya da None) döndürür."""
+    """Adds any feature; returns (feature, error message or None)."""
     f = doc.make_feature(ftype)
     f["params"].update(params)
     doc.add_feature(f)
@@ -108,7 +108,7 @@ def parts_of(doc, f):
 
 
 def face_ref(doc, part, pick):
-    """Parçanın, pick(yüz bilgisi) -> puan işlevine göre en yüksek puanlı yüzünün seçim öğesi."""
+    """The selection item of the part's face that scores highest with the pick(face info) -> score function."""
     part = doc.state.parts[part.id if hasattr(part, "id") else part]
     face = max(K.faces(part.shape), key=pick)
     return ["face", F.make_ref(part.id, face, "face", part.shape)]
@@ -120,7 +120,7 @@ def _centre(shape):
 
 
 def face_towards(doc, part, direction):
-    """Parçanın `direction` yönüne bakan (o yönde en uçtaki) düz yüzü."""
+    """The part's flat face that looks in `direction` (the one furthest out that way)."""
     d = np.asarray(direction, float)
     d = d / np.linalg.norm(d)
 
@@ -133,7 +133,7 @@ def face_towards(doc, part, direction):
 
 
 def edge_ref(doc, part, a, b):
-    """Parçanın uçları a ve b noktalarında olan kenarının seçim öğesi."""
+    """The selection item of the part's edge whose ends are at points a and b."""
     part = doc.state.parts[part.id if hasattr(part, "id") else part]
     a, b = np.asarray(a, float), np.asarray(b, float)
     for e in K.edges(part.shape):

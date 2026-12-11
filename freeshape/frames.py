@@ -1,12 +1,12 @@
 """Frames: structural members (tubes, angles, channels, beams) along sketch curves and edges, and the tools that
 work on them — Frame trim, Gusset, End cap, Tag profile and Cut list (as Onshape's frame tools)."""
-# Sözlük (kod boyunca kullanılan terimler):
-#   kenar    seçilen yolun bir eğrisi (çizim eğrisi ya da parça kenarı)
-#   düğüm    kenar uçlarının buluştuğu nokta
-#   segment  tek gövde olacak kenar zinciri ("Merge tangent segments" açıksa teğet kenarlar birleşir)
-#   uç       bir segmentin bir düğümdeki sonu; `which` 0 = baş, 1 = son
-#   içe yön  düğümden segmentin içine doğru birim vektör; "öte yön" bunun tersidir (uzatma yönü)
-#   kayıt    bir çerçeve parçasının bilgisi (profil, boy, uç açıları, eksen …): state.frames[parça no]
+# Terms used throughout the code:
+#   edge     one curve of the selected path (a sketch curve or a part edge)
+#   node     the point where edge ends meet
+#   segment  a chain of edges that becomes one body (tangent edges merge when "Merge tangent segments" is on)
+#   end      a segment's end at a node; `which` 0 = start, 1 = end
+#   inward   the unit vector from the node into the segment; "beyond" is its opposite (the extension direction)
+#   record   a frame part's data (profile, length, end angles, axis …): state.frames[part id]
 from __future__ import annotations
 
 import math
@@ -40,9 +40,9 @@ from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_P
 
 from . import api as fs
 
-NODE_TOL = 1e-3                                   # mm: bu kadar yakın iki uç aynı düğümdür
-COS_TANGENT = math.cos(math.radians(0.5))         # yönleri bu kadar yakın iki uç teğet sayılır
-MIN_CORNER = math.radians(2.0)                    # bundan dar (üst üste katlanan) köşeler işlenmez
+NODE_TOL = 1e-3                                   # mm: two ends this close are the same node
+COS_TANGENT = math.cos(math.radians(0.5))         # two ends with directions this close count as tangent
+MIN_CORNER = math.radians(2.0)                    # corners sharper than this (folding back on themselves) are skipped
 
 WORLD_Z = np.array([0.0, 0.0, 1.0])
 WORLD_Y = np.array([0.0, 1.0, 0.0])
@@ -54,7 +54,7 @@ def _fail(message):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Küçük OCP yardımcıları
+# Small OCP helpers
 # ---------------------------------------------------------------------------------------------------------
 def _xyz(p) -> np.ndarray:
     return np.array([p.X(), p.Y(), p.Z()], float)
@@ -73,14 +73,14 @@ def _vec(v) -> gp_Vec:
 
 
 def _unit(v):
-    """Birim vektör; sıfıra yakınsa None."""
+    """Unit vector; None if it is close to zero."""
     v = np.asarray(v, float)
     n = float(np.linalg.norm(v))
     return v / n if n > 1e-12 else None
 
 
 def _cast(kind, shape):
-    """TopoDS.Wire / Face / Edge dönüşümü (OCP sürümleri arasında adı değişir)."""
+    """TopoDS.Wire / Face / Edge cast (the name differs between OCP versions)."""
     fn = getattr(TopoDS, kind + "_s", None) or getattr(TopoDS, kind)
     return fn(shape)
 
@@ -135,7 +135,7 @@ def _transformed(shape, trsf):
 
 
 def _sample_edge(edge, n=16) -> np.ndarray:
-    """Kenar üzerinde noktalar: doğru için iki uç, eğri için n + 1 nokta."""
+    """Points on an edge: the two ends for a line, n + 1 points for a curve."""
     ad = BRepAdaptor_Curve(edge)
     a, b = ad.FirstParameter(), ad.LastParameter()
     if ad.GetType() == GeomAbs_Line:
@@ -148,7 +148,7 @@ def _sample_wire(wire, n=16) -> np.ndarray:
 
 
 def _unify(shape):
-    """Birleştirmeden kalan dikişleri (aynı düzlemdeki yüzler, aynı doğrudaki kenarlar) temizler."""
+    """Cleans up the seams left by a union (faces in the same plane, edges on the same line)."""
     try:
         up = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
         up.Build()
@@ -159,7 +159,7 @@ def _unify(shape):
 
 
 def _main_solid(shape):
-    """Kesimden sonra kalan en büyük gövde (kesim artıkları atılır)."""
+    """The largest solid left after a cut (the offcuts are discarded)."""
     sols = _solids(shape)
     if not sols:
         return None
@@ -182,10 +182,10 @@ def _union(shapes):
 
 
 def _extent_along(shape, direction) -> float:
-    """Şeklin bir yön boyunca kapladığı uzunluk (kesim boyu için)."""
+    """The length the shape covers along a direction (for the cut length)."""
     d = _unit(direction)
     trsf = gp_Trsf()
-    trsf.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), _dir(d)))      # yön → yerel Z
+    trsf.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), _dir(d)))      # direction → local Z
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(_transformed(shape, trsf), box, False, False)
     lo, hi = box.CornerMin(), box.CornerMax()
@@ -193,7 +193,7 @@ def _extent_along(shape, direction) -> float:
 
 
 def _canonical(n):
-    """Bir düzlem normalinin iki yönünden hep aynısını seçer: önce +Z, sonra +Y, sonra +X tarafı."""
+    """Always picks the same one of a plane normal's two directions: the +Z side first, then +Y, then +X."""
     for axis in (WORLD_Z, WORLD_Y, WORLD_X):
         d = float(n @ axis)
         if abs(d) > 1e-9:
@@ -202,7 +202,8 @@ def _canonical(n):
 
 
 def _fit_plane(points):
-    """Noktalar tek bir düzlemdeyse o düzlemin (kanonik) normali; aynı doğrudaysa ya da düzlemsel değilse None."""
+    """The (canonical) normal of the plane if the points lie in one plane; None if they are collinear or not
+    planar."""
     pts = np.asarray(points, float)
     if len(pts) < 3:
         return None
@@ -215,14 +216,14 @@ def _fit_plane(points):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Profiller (kesitler): XY düzleminde, X = genişlik, Y = yükseklik
+# Profiles (sections): in the XY plane, X = width, Y = height
 # ---------------------------------------------------------------------------------------------------------
 def _outline_wire(points, radii=None):
-    """Köşeleri isteğe göre yuvarlatılmış kapalı çokgen teli. radii[i], points[i] köşesinin yarıçapıdır."""
+    """Closed polygon wire with optionally rounded corners. radii[i] is the radius of the corner points[i]."""
     pts = [np.asarray(p, float) for p in points]
     n = len(pts)
     radii = list(radii) if radii is not None else [0.0] * n
-    corners = []                                   # her köşe için (giriş noktası, yay ortası ya da None, çıkış)
+    corners = []                                   # per corner: (entry point, arc midpoint or None, exit point)
     for i, p in enumerate(pts):
         to_prev, to_next = pts[i - 1] - p, pts[(i + 1) % n] - p
         len_prev, len_next = np.linalg.norm(to_prev), np.linalg.norm(to_next)
@@ -276,7 +277,7 @@ def _rect(w, h):
 
 
 def _tube_radius(t):
-    """EN 10219 soğuk şekillendirilmiş kutu profillerin dış köşe yarıçapı (anma değeri)."""
+    """Outer corner radius of EN 10219 cold-formed hollow sections (nominal value)."""
     return 2.0 * t if t <= 6 else (2.5 * t if t <= 10 else 3.0 * t)
 
 
@@ -296,7 +297,7 @@ def round_tube(d, t):
 
 
 def angle(a, b, t, r1=0.0, r2=None):
-    """L profil: kollar +X (a) ve +Y (b) yönünde, kök yarıçapı r1, uç yarıçapı r2."""
+    """L profile: legs along +X (a) and +Y (b), root radius r1, toe radius r2."""
     if t <= 0 or t >= min(a, b):
         _fail("The angle's thickness must be less than its legs")
     r2 = r1 / 2 if r2 is None else r2
@@ -306,8 +307,8 @@ def angle(a, b, t, r1=0.0, r2=None):
 
 
 def channel(h, b, tw, tf, r1=0.0, r2=0.0, slope=0.0):
-    """U profil, ağzı +X'e bakar. slope > 0 ise başlıkların iç yüzü eğimlidir (UPN: %8) ve tf, b / 2'deki
-    kalınlıktır."""
+    """U profile, opening towards +X. With slope > 0 the inner faces of the flanges are tapered (UPN: 8 %) and tf is
+    the thickness at b / 2."""
     toe, root = tf - slope * b / 2, tf + slope * (b / 2 - tw)
     if min(tw, toe) <= 0 or tw >= b or 2 * root >= h:
         _fail("The channel's thicknesses don't fit its size")
@@ -345,8 +346,8 @@ def _sizes(rows, fmt):
     return [(fmt(*r), r) for r in rows]
 
 
-# Kütüphane: aile → (etiket, kısa ad, [(boyut etiketi, ölçüler)], üretici, özel ölçü alanları).
-# Ölçüler mm; I ve U profiller (h, b, tw, tf, r), köşebent (a, t, r1), kutu (.., t), boru (d, t).
+# Library: family → (label, short name, [(size label, dimensions)], maker, custom size fields).
+# Dimensions in mm; I and U profiles (h, b, tw, tf, r), angle (a, t, r1), box section (.., t), tube (d, t).
 _IPE = [(80, 46, 3.8, 5.2, 5), (100, 55, 4.1, 5.7, 7), (120, 64, 4.4, 6.3, 7), (140, 73, 4.7, 6.9, 7),
         (160, 82, 5.0, 7.4, 9), (180, 91, 5.3, 8.0, 9), (200, 100, 5.6, 8.5, 12), (220, 110, 5.9, 9.2, 12),
         (240, 120, 6.2, 9.8, 15), (270, 135, 6.6, 10.2, 15), (300, 150, 7.1, 10.7, 15)]
@@ -436,24 +437,24 @@ ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
 CORNERS = [("miter", "Miter"), ("butt", "Butt"), ("coped", "Coped butt"), ("none", "None")]
 
 
-# Kütüphane ailelerinin ölçü standartları (kesim listesinin "Standard" sütunu; özel ölçülerde boş kalır)
+# Size standards of the library families (the cut list's "Standard" column; left empty for custom sizes)
 STANDARDS = {"shs": "EN 10219", "rhs": "EN 10219", "chs": "EN 10219", "angle": "EN 10056", "upn": "EN 10365",
              "ipe": "EN 10365", "hea": "EN 10365", "heb": "EN 10365", "flat": "EN 10058", "square": "EN 10059",
              "round": "EN 10060"}
 
 
 class Profile:
-    """Yerleştirilmeye hazır kesit: hizalama noktası orijinde, XY düzleminde."""
+    """A section ready to be placed: alignment point at the origin, in the XY plane."""
 
     def __init__(self, faces, label, standard="", description="", columns=None):
-        self.faces = faces                                             # delikleriyle birlikte
-        self.outer = [BRepBuilderAPI_MakeFace(BRepTools.OuterWire_s(f), True).Face() for f in faces]   # dolu
+        self.faces = faces                                             # with their holes
+        self.outer = [BRepBuilderAPI_MakeFace(BRepTools.OuterWire_s(f), True).Face() for f in faces]   # filled
         self.label = label
         self.standard, self.description = standard, description or label
-        self.columns = dict(columns or {})                             # Tag profile'ın ek sütunları
+        self.columns = dict(columns or {})                             # Tag profile's extra columns
         pts = np.vstack([_sample_wire(BRepTools.OuterWire_s(f)) for f in faces])
-        self.points = pts[:, :2]                                       # dış hat üzerinde 2B noktalar
-        self.radius = float(np.linalg.norm(self.points, axis=1).max())  # yoldan en uzak nokta
+        self.points = pts[:, :2]                                       # 2D points on the outline
+        self.radius = float(np.linalg.norm(self.points, axis=1).max())  # farthest point from the path
 
     def transformed(self, trsf):
         return Profile([_cast("Face", _transformed(f, trsf)) for f in self.faces], self.label, self.standard,
@@ -496,23 +497,23 @@ def _library_profile(ctx):
 
 
 def profile_sketch(params):
-    """Seçilen profil bölgesinin çizimi (özellik no) ya da None."""
+    """The sketch (feature id) of the selected profile region, or None."""
     return next((ref.get("sketch") for kind, ref in (tuple(it) for it in params.get("profile") or [])
                  if kind == "region" and isinstance(ref, dict)), None)
 
 
 def _sketch_profile(ctx):
-    """Seçilen çizim bölgeleri, çizimin kendi eksenleriyle (orijin → profil orijini, X → X, Y → Y). Çizim
-    "Tag profile" ile etiketlendiyse adı, standardı ve ek sütunları etiketten gelir."""
+    """The selected sketch regions, in the sketch's own axes (origin → profile origin, X → X, Y → Y). If the sketch is
+    tagged with "Tag profile", its name, standard and extra columns come from the tag."""
     faces = ctx.regions("profile")
     if not faces:
         _fail("Select the closed sketch region to use as the profile")
     sketch_id = profile_sketch(ctx.params)
     sketches = getattr(ctx.state, "sketches", {})
-    if sketch_id in sketches:                                    # çizim düzlemi: orijini ve eksenleriyle
+    if sketch_id in sketches:                                    # sketch plane: with its origin and axes
         pl = sketches[sketch_id].plane
         frame = gp_Ax3(_pnt(pl.origin), _dir(pl.normal), _dir(pl.xdir))
-    else:                                                        # bulunamazsa yüzün kendi düzlemi
+    else:                                                        # if not found, the face's own plane
         ad = BRepAdaptor_Surface(faces[0])
         if ad.GetType() != GeomAbs_Plane:
             _fail("The profile must be a flat sketch region")
@@ -522,19 +523,20 @@ def _sketch_profile(ctx):
     faces = [_cast("Face", f) for f in _faces(_transformed(_compound(faces), trsf))]
     tag = getattr(ctx.state, "profile_tags", {}).get(sketch_id) or {}
     label = tag.get("description") or tag.get("standard") or "Custom profile"
-    return Profile(faces, label, tag.get("standard", ""), tag.get("description", ""), dict(tag.get("columns") or [])), tag
+    columns = dict(tag.get("columns") or [])
+    return Profile(faces, label, tag.get("standard", ""), tag.get("description", ""), columns), tag
 
 
 def _source_profile(ctx):
-    """(kesit, etiket): seçilen kaynağın kesiti kendi eksenlerinde — aynalanmamış, hizalanmamış."""
+    """(section, tag): the selected source's section in its own axes — not mirrored, not aligned."""
     if ctx.get("source", "library") == "sketch":
         return _sketch_profile(ctx)
     return _library_profile(ctx), {}
 
 
 def profile_corners(prof):
-    """Kesitin dış hattındaki köşe noktaları [(x, y)], yukarıdan aşağı ve soldan sağa sıralı. Köşe: iki kenarın
-    kırılarak buluştuğu nokta; teğet geçişler (yuvarlatılmış köşenin yay uçları) köşe değildir."""
+    """Corner points [(x, y)] on the section's outline, sorted top to bottom and left to right. A corner is a point
+    where two edges meet at a kink; tangent transitions (the arc ends of a rounded corner) are not corners."""
     found = []
     for face in prof.faces:
         ends = []
@@ -555,7 +557,8 @@ def profile_corners(prof):
 
 
 def _picked_alignment(ctx):
-    """"Align at" kutusunda seçilen çizim noktası, profil çiziminin eksenlerinde (x, y); seçilmediyse None."""
+    """"Align at" box: the sketch point picked there, in the axes of the profile sketch (x, y); None if none is
+    picked."""
     if ctx.get("source", "library") != "sketch":
         return None
     refs = [ref for kind, ref in _pairs(ctx.params, "align_at") if kind == "vertex"]
@@ -571,7 +574,8 @@ def _picked_alignment(ctx):
 
 
 def _mirrored_profile(ctx):
-    """(kesit, kaynak kesit, etiket, aynalı mı): kaynağın kesiti; "Mirror" seçiliyse Y eksenine göre aynalanmış."""
+    """(section, source section, tag, mirrored?): the source's section; mirrored about the Y axis if "Mirror" is
+    ticked."""
     source, tag = _source_profile(ctx)
     mirrored = bool(ctx.get("mirror", False))
     prof = source
@@ -583,9 +587,10 @@ def _mirrored_profile(ctx):
 
 
 def _alignment_xy(prof, source, tag, mirrored, how):
-    """Bir "Alignment" seçeneğinin noktası, yerleştirilecek (aynalanmış) kesitin eksenlerinde. Etiketin noktaları ve
-    köşeler kesitle birlikte aynalanır; dokuz kutu noktası yerleştirilen kesite göredir (sol: onun solu)."""
-    if how.startswith("tag:"):                                   # etiketin ek hizalama noktalarından biri
+    """The point of an "Alignment" option, in the axes of the (mirrored) section to be placed. The tag's points and
+    the corners are mirrored with the section; the nine box points are relative to the placed section (left: its
+    left)."""
+    if how.startswith("tag:"):                                   # one of the tag's extra alignment points
         points = tag.get("points") or []
         k = int(how[4:]) if how[4:].isdigit() else -1
         if not 0 <= k < len(points):
@@ -595,7 +600,7 @@ def _alignment_xy(prof, source, tag, mirrored, how):
     if tag and not tag.get("default_points", True) and how not in ("origin", "centroid"):
         _fail("This profile's tag hides the default alignment points — use the profile origin, the centroid "
               "or one of its own alignment points")
-    if how.startswith("corner:"):                                # kesitin kendi köşelerinden biri
+    if how.startswith("corner:"):                                # one of the section's own corners
         corners = profile_corners(source)
         k = int(how[7:]) if how[7:].isdigit() else -1
         if not 0 <= k < len(corners):
@@ -606,23 +611,23 @@ def _alignment_xy(prof, source, tag, mirrored, how):
 
 
 def _alignment_offset(ctx):
-    """"Offset from the alignment point": kesit, hizalama noktasından kendi X / Y'sinde bu kadar kayar."""
+    """"Offset from the alignment point": the section shifts this far from the alignment point along its own X / Y."""
     if not ctx.get("align_offset", False):
         return 0.0, 0.0
     return float(ctx.get("align_dx", 0.0) or 0.0), float(ctx.get("align_dy", 0.0) or 0.0)
 
 
 def profile_angle(ctx) -> float:
-    """Kesitin yol çevresindeki dönüşü (derece). Açı "Angle reference" yönünden ölçülür: referans seçilmediyse
-    etkisizdir."""
+    """Rotation of the section about the path (degrees). The angle is measured from the "Angle reference" direction:
+    it has no effect if no reference is selected."""
     return float(ctx.get("angle", 0.0) or 0.0) if ctx.get("ref") else 0.0
 
 
 def make_profile(ctx) -> Profile:
-    """Diyalogdaki seçimlere göre kesit: kaynak → aynalama → hizalama noktası (+ ofset) → açı."""
+    """The section from the dialog's choices: source → mirror → alignment point (+ offset) → angle."""
     prof, source, tag, mirrored = _mirrored_profile(ctx)
     picked = _picked_alignment(ctx)
-    if picked is not None:                                       # çizimde seçilen nokta: listedekinin yerine
+    if picked is not None:                                       # point picked in the sketch: replaces the listed one
         ax, ay = (-picked[0] if mirrored else picked[0]), picked[1]
     else:
         ax, ay = _alignment_xy(prof, source, tag, mirrored, ctx.get("align", "origin") or "origin")
@@ -635,7 +640,7 @@ def make_profile(ctx) -> Profile:
 
 
 def _loop(wire) -> np.ndarray:
-    """Telin noktaları sırayla (N x 2): kenarlar uç uca dizilir."""
+    """The wire's points in order (N x 2): the edges are laid end to end."""
     pieces = [_sample_edge(e, 24)[:, :2] for e in _edges(wire)]
     out = pieces.pop(0)
     while pieces:
@@ -647,10 +652,11 @@ def _loop(wire) -> np.ndarray:
 
 
 def profile_picture(state, params):
-    """Diyalogdaki kesit resmi için, yerleştirilecek (aynalanmış, döndürülmemiş) kesitin eksenlerinde:
-    {"loops": dış ve iç hatlar [N x 2], "points": [(seçenek, adı, (x, y))] — "Alignment" listesindeki her nokta,
-    "at": seçili hizalama noktası, "path": yolun kesitten geçtiği yer (ofset yoksa "at" ile aynı), "picked": nokta
-    çizimde mi seçildi}. Kesit kurulamıyorsa (profil seçilmedi, ölçü eksik) None."""
+    """For the section picture in the dialog, in the axes of the (mirrored, unrotated) section to be placed: {"loops":
+    outer and inner outlines [N x 2], "points": [(option, name, (x, y))] — every point in the "Alignment" list, "at":
+    the selected alignment point, "path": where the path passes through the section (same as "at" if there is no
+    offset), "picked": whether the point was picked in the sketch}. None if the section can't be built (no profile
+    selected, a size missing)."""
     ctx = _ctx(state, {"id": "", "params": params})
     try:
         prof, source, tag, mirrored = _mirrored_profile(ctx)
@@ -680,7 +686,7 @@ def profile_picture(state, params):
         at = next((xy for value, _label, xy in points if value == how), None)
     try:
         dx, dy = _alignment_offset(ctx)
-    except (TypeError, ValueError):                     # kutuya ifade yazılırken
+    except (TypeError, ValueError):                     # while an expression is being typed in the box
         dx = dy = 0.0
     loops = [_loop(w) * np.array([sx, 1.0]) for f in source.faces for w in _wires(f)]
     return {"loops": loops, "points": points, "at": at, "picked": picked is not None,
@@ -688,7 +694,7 @@ def profile_picture(state, params):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Yol: kenarlar → düğümler → segmentler
+# Path: edges → nodes → segments
 # ---------------------------------------------------------------------------------------------------------
 class Edge:
     def __init__(self, shape):
@@ -701,15 +707,15 @@ class Edge:
         ad.D1(b, p, v)
         self.p1, self.t1 = _xyz(p), _unit(_xyz(v))
         ad.D1((a + b) / 2, p, v)
-        self.pm, self.tm = _xyz(p), _unit(_xyz(v))         # ortadaki nokta ve teğet
+        self.pm, self.tm = _xyz(p), _unit(_xyz(v))         # midpoint and its tangent
         self.length = float(GCPnts_AbscissaPoint.Length_s(ad))
         self.line = ad.GetType() == GeomAbs_Line
         self.closed = (not self.line) and float(np.linalg.norm(self.p1 - self.p0)) < NODE_TOL
         self.points = _sample_edge(shape, 24)
         self.nodes = [None, None]
-        self.up = None                   # yol bir yüzden geldiyse o yüzün dış normali (bkz. path_ups)
-        self.along = None                # yol bir yüzden / parçadan geldiyse kenarın ilerlemesi gereken yön
-        self.firm = False                # bu yön kapalı halkada da geçerli mi (parça) — yoksa halka kuralı (yüz)
+        self.up = None                   # if the path came from a face, that face's outward normal (see path_ups)
+        self.along = None                # if the path came from a face / part, the direction the edge must run in
+        self.firm = False                # direction also holds in a closed loop (part) — else the loop rule (face)
 
     def ok(self):
         return self.length > NODE_TOL and self.t0 is not None and self.t1 is not None
@@ -721,26 +727,26 @@ class Edge:
 
 
 class Segment:
-    """Tek gövde olacak kenar zinciri. items: [(Edge, ters mi)], baştan sona."""
+    """A chain of edges that becomes one body. items: [(Edge, reversed?)], from start to end."""
 
     def __init__(self, idx, items, closed):
         self.idx, self.items, self.closed = idx, items, closed
         self.length = sum(e.length for e, _ in items)
         first, last = items[0], items[-1]
         self._p = [first[0].p1 if first[1] else first[0].p0, last[0].p0 if last[1] else last[0].p1]
-        self._t = [self._travel(first, 0), self._travel(last, 1)]     # ilerleme yönünde teğetler
+        self._t = [self._travel(first, 0), self._travel(last, 1)]     # tangents in the direction of travel
         self.nodes = [None, None] if closed else [first[0].nodes[1 if first[1] else 0],
                                                   last[0].nodes[0 if last[1] else 1]]
         directions = [self._travel(it, 0) for it in items]
         self.straight = all(e.line for e, _ in items) and all(d @ directions[0] > COS_TANGENT for d in directions)
-        self.up = next((e.up for e, _ in items if e.up is not None), None)     # seçilen yüzün dış normali
-        self.locked = False              # "Lock profile faces" bu segmente uygulanıyor mu
-        self.x = self.y = None           # baştaki profil eksenleri
-        self.plane_normal = None         # eğri segment tek düzlemdeyse normali
-        self.ext = [0.0, 0.0]            # uçlardaki uzatmalar
-        self.ops = [[], []]              # uçlardaki kesimler
-        self.trim = [0.0, 0.0]           # "Limit frame ends" kısaltmaları (ad içindeki boy için)
-        self.raw = self.raw_outer = None  # eğri segmentin uzatılmamış gövdesi (delikli / dolu)
+        self.up = next((e.up for e, _ in items if e.up is not None), None)     # outward normal of the selected face
+        self.locked = False              # whether "Lock profile faces" applies to this segment
+        self.x = self.y = None           # profile axes at the start
+        self.plane_normal = None         # normal, if a curved segment lies in one plane
+        self.ext = [0.0, 0.0]            # extensions at the ends
+        self.ops = [[], []]              # cuts at the ends
+        self.trim = [0.0, 0.0]           # "Limit frame ends" shortenings (for the length in the name)
+        self.raw = self.raw_outer = None  # unextended body of a curved segment (with holes / filled)
 
     @staticmethod
     def _travel(item, end):
@@ -763,7 +769,7 @@ class Segment:
 
     @property
     def prism(self):
-        """Düz ve kilitsiz segment tek bir uzatma (extrude) ile yapılır; diğerleri süpürülür."""
+        """A straight, unlocked segment is made with a single extrusion; the others are swept."""
         return self.straight and not self.locked
 
     def samples(self):
@@ -771,11 +777,11 @@ class Segment:
 
 
 class Network:
-    """Seçilen kenarların düğümleri, teğet eşleşmeleri ve segmentleri."""
+    """Nodes, tangent pairings and segments of the selected edges."""
 
     def __init__(self, shapes, merge, ups=()):
-        """ups: [(kenar, yukarı, ilerleme yönü ya da None, kesin mi)] — yüz ya da parça olarak seçilen kenarlar için
-        profilin "yukarı"sı ve kenarın ilerlemesi gereken yön (bkz. path_ups)."""
+        """ups: [(edge, up, direction of travel or None, firm?)] — for edges selected as a face or a part, the
+        profile's "up" and the direction the edge must run in (see path_ups)."""
         seen, self.edges = set(), []
         for s in shapes:
             e = Edge(s)
@@ -785,13 +791,13 @@ class Network:
         if not self.edges:
             _fail("Select the path: sketches or sketch lines, edges, faces, parts or vertices")
         up_of = {}
-        for s, n, *more in ups:                        # (iki seçimin ortak kenarı: ilk seçilen geçerli)
+        for s, n, *more in ups:                        # (edge shared by two selections: the first selected wins)
             along, firm = (list(more) + [None, False])[:2]
             up_of.setdefault(Edge(s).key(), (np.asarray(n, float), along, bool(firm)))
         for e in self.edges:
             e.up, e.along, e.firm = up_of.get(e.key(), (None, None, False))
-        self.pos = []                                  # düğüm konumları
-        ends_at = {}                                   # düğüm → [(kenar, uç)]
+        self.pos = []                                  # node positions
+        ends_at = {}                                   # node → [(edge, end)]
         for e in self.edges:
             if e.closed:
                 continue
@@ -802,22 +808,22 @@ class Network:
         partner = self._tangent_pairs(ends_at)
         self.segments = self._oriented(self._chain(partner) if merge else [
             Segment(i, [(e, False)], e.closed) for i, e in enumerate(self.edges)])
-        self.ends = {n: [] for n in range(len(self.pos))}        # düğüm → [(segment, which)]
-        self.through = {n: [] for n in range(len(self.pos))}     # düğüm → [(segment, teğet)]: içinden geçenler
-        self.pair = {}                                           # (segment no, which) → birleşmemiş teğet eşi
+        self.ends = {n: [] for n in range(len(self.pos))}        # node → [(segment, which)]
+        self.through = {n: [] for n in range(len(self.pos))}     # node → [(segment, tangent)]: those passing through
+        self.pair = {}                                           # (segment index, which) → unmerged tangent mate
         owner = {}
         for seg in self.segments:
             for k, (e, rev) in enumerate(seg.items):
                 owner[id(e)] = seg
                 if k + 1 < len(seg.items):
                     self.through[e.nodes[0 if rev else 1]].append((seg, Segment._travel((e, rev), 1)))
-            if seg.closed and len(seg.items) > 1:                # kapalı zincirin kapanış düğümü de içeridedir
+            if seg.closed and len(seg.items) > 1:                # a closed chain's closing node is inside it too
                 self.through[seg.items[0][0].nodes[1 if seg.items[0][1] else 0]].append((seg, seg.travel(0)))
             if not seg.closed:
                 for which in (0, 1):
                     self.ends[seg.nodes[which]].append((seg, which))
         if not merge:
-            def side(e, end):                          # kenarın ucu → (segmenti, segmentin o ucu)
+            def side(e, end):                          # an edge's end → (its segment, that end of the segment)
                 seg = owner[id(e)]
                 return seg, (1 - end if seg.items[0][1] else end)
             for a, b in partner.items():
@@ -826,22 +832,25 @@ class Network:
 
     @staticmethod
     def _oriented(segments):
-        """Segmentlerin ilerleme yönlerini düzenler. Profilin X'i = Y × ilerleme yönü olduğundan yön, kesitin yolun
-        hangi yanına düştüğünü belirler; kenarların kendi (çizildikleri ya da gövdede durdukları) yönleri ise
-        rastgeledir — bir yüzün dört kenarından ikisi bir yöne, ikisi öbür yöne bakabilir.
+        """Sorts out the segments' directions of travel. Since the profile's X = Y × direction of travel, the
+        direction decides which side of the path the section falls on; the edges' own directions (as drawn, or as they
+        sit in the solid) are arbitrary — of a face's four edges, two may point one way and two the other.
 
-        - Köşede uç uca gelen iki segment aynı yöne akar (biri orada biter, öteki oradan başlar): yön, ilk seçilen
-          segmentten zincir boyunca yayılır. Dallanan düğümlerden (üç ve daha çok uç) yön geçmez.
-        - Kapalı bir halka "yukarı"sına göre saat yönünün tersine döner: profilin +X'i hep halkanın içine bakar.
-          Yukarı: seçilen yüzün dış normali, yoksa halkanın düzleminin kanonik normali (set_frames'teki Y).
-        - Parça (nesne) ya da yüz olarak seçilen kenarın yönü bellidir (Edge.along, bkz. path_ups): zinciri o
-          yöne çevirir. Yüzden gelen yön kapalı halkada kullanılmaz (halka kuralı aynı sonucu verir)."""
+        - Two segments meeting end to end at a corner flow the same way (one ends there, the other starts there): the
+          direction spreads along the chain from the first selected segment. The direction does not pass through
+          branching nodes (three or more ends).
+        - A closed loop runs anticlockwise about its "up": the profile's +X always faces the inside of the loop. Up:
+          the outward normal of the selected face, otherwise the canonical normal of the loop's plane (the Y in
+          set_frames).
+        - An edge selected as a part (object) or a face has a known direction (Edge.along, see path_ups): it turns the
+          chain that way. A direction that comes from a face is not used in a closed loop (the loop rule gives the
+          same result)."""
         at = {}
         for seg in segments:
             if not seg.closed:
                 for which in (0, 1):
                     at.setdefault(seg.nodes[which], []).append((seg, which))
-        flip, groups = {}, []                          # segment no → ters mi; [(zincirin segmentleri, halka mı)]
+        flip, groups = {}, []                          # segment index → reversed?; [(chain's segments, loop?)]
         for seed in segments:
             if seed.idx in flip:
                 continue
@@ -852,11 +861,11 @@ class Network:
                 for which in (0, 1):
                     ends = at[seg.nodes[which]]
                     if len(ends) == 2 and ends[0][0] is seg and ends[1][0] is seg:
-                        continue                       # kendi üzerine kapanan tek segment
+                        continue                       # a single segment closing on itself
                     other = next(((s, w) for s, w in ends if s is not seg), None) if len(ends) == 2 else None
                     if other is None:
-                        ring = False                   # serbest uç ya da dallanma
-                    elif other[0].idx not in flip:     # öteki, bu ucun karşı ucuyla bağlanmalı
+                        ring = False                   # free end or branch
+                    elif other[0].idx not in flip:     # the other must join by its opposite end
                         flip[other[0].idx] = (which != other[1]) == flip[seg.idx]
                         group.append(other[0])
                         queue.append(other[0])
@@ -864,7 +873,7 @@ class Network:
         for group, ring in groups:
             lead = next(((s, e, rev) for s in group for e, rev in s.items
                          if e.along is not None and (e.firm or not ring)), None)
-            if lead is not None:                       # parçanın / yüzün kenarı: yönü komşu yüzleri belirler
+            if lead is not None:                       # part / face edge: its direction decides the adjacent faces
                 s, e, rev = lead
                 if ((e.tm @ e.along < 0) != rev) != flip[s.idx]:
                     for s in group:
@@ -876,13 +885,13 @@ class Network:
             if up is None:
                 up = _fit_plane(np.vstack([s.samples() for s in group]))
             if up is None:
-                continue                               # düzlemsel olmayan halka: ilk segmentin yönünde kalır
+                continue                               # non-planar loop: keeps the first segment's direction
             centre, turn = np.vstack([s.samples() for s in group]).mean(axis=0), 0.0
             for s in group:
                 pts = np.vstack([e.points[::-1] if rev else e.points for e, rev in s.items]) - centre
                 swept = float(np.cross(pts[:-1], pts[1:]).sum(axis=0) @ up)
                 turn += -swept if flip[s.idx] else swept
-            if turn < -1e-9:                           # saat yönünde: hepsi ters çevrilir
+            if turn < -1e-9:                           # clockwise: all are reversed
                 for s in group:
                     flip[s.idx] = not flip[s.idx]
         return [Segment(s.idx, [(e, not rev) for e, rev in reversed(s.items)], s.closed) if flip[s.idx] else s
@@ -900,10 +909,11 @@ class Network:
         return e.t0 if end == 0 else -e.t1
 
     def _tangent_pairs(self, ends_at):
-        """Her düğümde birbirinin teğet devamı olan uç çifti: {(kenar, uç): (kenar, uç)}, iki yönlü.
+        """The pair of ends at each node that continue each other tangentially: {(edge, end): (edge, end)}, both ways.
 
-        Bir düğümden yalnızca bir eleman kesintisiz geçebilir. Düğümde birden çok teğet çift varsa (iki elemanın
-        çaprazlandığı X birleşimi) önce seçilen kenarın çifti geçer; ötekiler o düğümde biter ve geçene dayanır."""
+        Only one member can pass through a node unbroken. If a node has more than one tangent pair (an X joint where
+        two members cross), the pair of the edge selected first passes through; the others end at that node and butt
+        against the one passing through."""
         order = {id(e): i for i, e in enumerate(self.edges)}
         partner = {}
         for ends in ends_at.values():
@@ -931,13 +941,13 @@ class Network:
                 done.add(id(start))
                 segments.append(Segment(len(segments), [(start, False)], True))
                 continue
-            # zincirin başına kadar geri git (kapalı zincirde başladığımız kenara döneriz)
+            # walk back to the start of the chain (in a closed chain we come back to the edge we started from)
             e, rev, closed = start, False, False
             while True:
                 prev = partner.get((e, 1 if rev else 0))
                 if prev is None:
                     break
-                e, rev = prev[0], prev[1] == 0          # önceki kenara sonundan (uç 1) bağlandıysak düzdür
+                e, rev = prev[0], prev[1] == 0          # forward if we joined the previous edge at its end 1
                 if e is start:
                     closed = True
                     break
@@ -950,7 +960,7 @@ class Network:
                 nxt = partner.get((e, 0 if rev else 1))
                 if nxt is None:
                     break
-                e, rev = nxt[0], nxt[1] == 1            # sonraki kenara başından (uç 0) girdiysek düzdür
+                e, rev = nxt[0], nxt[1] == 1            # forward if we entered the next edge at its end 0
             segments.append(Segment(len(segments), items, closed))
         return segments
 
@@ -964,7 +974,7 @@ class Network:
 
 
 def _edges_at_vertex(ctx, ref):
-    """Seçilen bir köşeye (çizim noktası ya da parça köşesi) değen kenarlar."""
+    """The edges touching a selected vertex (a sketch point or a part vertex)."""
     state = getattr(ctx, "state", None)
     if state is None or not isinstance(ref, dict):
         return []
@@ -999,8 +1009,8 @@ def _edges_at_vertex(ctx, ref):
 
 
 def _outline_edges(shape):
-    """Bir yüzün ya da gövdenin yol olabilecek kenarları: her yüzün sınır kenarları. Dikiş kenarları (silindirin
-    kendi üzerine kapandığı çizgi) ve dejenere kenarlar (kürenin kutbu) kenar sayılmaz."""
+    """The edges of a face or solid that can serve as a path: the boundary edges of each face. Seam edges (the line
+    where a cylinder closes on itself) and degenerate edges (the pole of a sphere) don't count as edges."""
     out = []
     for face in _faces(shape):
         for e in _edges(face):
@@ -1008,12 +1018,12 @@ def _outline_edges(shape):
                 continue
             if not any(e.IsSame(o) for o in out):
                 out.append(e)
-    return out or [e for e in _edges(shape) if not BRep_Tool.Degenerated_s(e)]    # (tel gövde: yüzü yok)
+    return out or [e for e in _edges(shape) if not BRep_Tool.Degenerated_s(e)]    # (wire body: it has no faces)
 
 
 def item_edges(state, kind, ref):
-    """Yol kutusundaki bir seçimin kenarları: kenar kendisidir; yüzün ve parçanın (nesnenin) kenarları, bütün
-    olarak seçilen çizimin (yardımcı olmayan) eğrileri kullanılır."""
+    """The edges of one selection in the path box: an edge is itself; for a face and a part (object) their edges are
+    used, and for a sketch selected as a whole its (non-construction) curves."""
     from . import features as F
     from . import kernel as K
     if kind == "sketch":
@@ -1035,11 +1045,11 @@ def item_edges(state, kind, ref):
 
 
 def path_edges(ctx):
-    """Seçim kutusundaki her şeyden yol kenarları, seçim sırasıyla: çizim eğrileri, parça kenarları, seçilen
-    yüzlerin, parçaların ve çizimlerin kenarları, seçilen köşelere değen kenarlar. (Aynı kenar iki kez gelirse —
-    komşu iki yüz — Network bir kez kullanır.)"""
+    """Path edges from everything in the selection box, in selection order: sketch curves, part edges, the edges of
+    selected faces, parts and sketches, and the edges touching selected vertices. (If the same edge comes twice — two
+    adjacent faces — Network uses it once.)"""
     state = getattr(ctx, "state", None)
-    if state is None:                                  # (durumu olmayan bağlam: yalnızca hazır kenarlar)
+    if state is None:                                  # (context without a state: ready-made edges only)
         return list(ctx.edges("path"))
     shapes = []
     for kind, ref in (tuple(it) for it in ctx.get("path") or []):
@@ -1051,8 +1061,8 @@ def path_edges(ctx):
 
 
 def path_parts(params) -> set:
-    """Yolun üstünde durduğu parçaların kimlikleri: parça olarak seçilenler ile seçilen yüzlerin, kenarların ve
-    köşelerin parçaları. (Frame açıkken bunlar saydam çizilir: içlerine oturan elemanlar görünsün.)"""
+    """Ids of the parts the path sits on: those selected as parts, plus the parts of the selected faces, edges and
+    vertices. (While Frame is open these are drawn transparent, so that the members seated inside them show.)"""
     out = set()
     for kind, ref in (tuple(it) for it in params.get("path") or []):
         if kind == "part":
@@ -1063,8 +1073,9 @@ def path_parts(params) -> set:
 
 
 def _into_face(face, point, tangent, normal):
-    """Yüzün sınırındaki noktada, yüzün düzleminde kenara dik olup yüzün içine bakan birim yön (bulunamazsa
-    None): iki yandaki yakın noktalardan hangisi yüzün üstündeyse o yan."""
+    """At a point on the face's boundary, the unit direction in the face's plane, perpendicular to the edge, that
+    points into the face (None if not found): of the nearby points on either side, the side whose point is on the
+    face."""
     side = _unit(np.cross(normal, tangent))
     if side is None:
         return None
@@ -1079,22 +1090,24 @@ def _into_face(face, point, tangent, normal):
 def _shape_hash(shape) -> int:
     try:
         return hash(shape)
-    except TypeError:                                  # (eski OCP: __hash__ yok)
+    except TypeError:                                  # (old OCP: no __hash__)
         return shape.HashCode(2147483647)
 
 
 def _part_ups(shape, reference):
-    """Parça (nesne) olarak seçilen yolun kenarları için [(kenar, yukarı, ilerleme yönü)]. Her kenarda iki yüz
-    buluşur; kesitin eksenleri bu yüzlerin dış normallerine bakar (iç: parçanın ağırlık merkezinin olduğu yan):
-    +Y düz olan birinin, +X ötekinin dışına. Böylece köşesi kenarda duran kesit iki yüze göre de aynı yanda kalır:
-    sol alt köşe hepsini parçanın dışına, sağ üst köşe içine oturtur. Y'nin yüzü: açı referansı verildiyse
-    normali ona en yakın olan; yoksa (ya da eşitlikte) en çok yukarı/aşağı (Z), sonra Y, sonra X yönüne bakan.
-    İlerleme yönü, kesitin X'i (Y × yön) öteki yüzün dışına baksın diye seçilir — Y referanstan geldiğinde de.
-    Gövde olmayan parçada (yüzey) yüzlerin yönü rastgeledir: normaller ağırlık merkezinden dışarı çevrilir."""
+    """[(edge, up, direction of travel)] for the edges of a path selected as a part (object). Two faces meet at each
+    edge; the section's axes face the outward normals of these faces (inside: the side where the part's centre of mass
+    is): +Y out of one that is flat, +X out of the other. So a section whose corner sits on the edge stays on the same
+    side with respect to both faces: the bottom-left corner seats them all outside the part, the top-right corner
+    inside. Y's face: if an angle reference is given, the one whose normal is closest to it; otherwise (or on a tie)
+    the one facing most up/down (Z), then the Y, then the X direction. The direction of travel is chosen so that the
+    section's X (Y × direction) faces out of the other face — also when Y comes from the reference. In a part that is
+    not a solid (a surface) the faces' orientations are arbitrary: the normals are turned outwards from the centre of
+    mass."""
     centre = None
     if not _solids(shape):
         centre = np.vstack([_sample_edge(e, 8) for e in _edges(shape)]).mean(axis=0)
-    owners = {}                                        # kenar → [(kenarın kendisi, yüz)]: kenarında buluşan yüzler
+    owners = {}                                        # edge → [(the edge itself, face)]: faces meeting at the edge
     for face in _faces(shape):
         for e in _edges(face):
             owners.setdefault(_shape_hash(e), []).append((e, face))
@@ -1103,7 +1116,7 @@ def _part_ups(shape, reference):
         edge = Edge(e)
         if edge.tm is None:
             continue
-        faces = []                                     # [(yüz, kenarın ortasındaki dış normal, düz mü)]
+        faces = []                                     # [(face, outward normal at the edge's midpoint, flat?)]
         for o, face in owners.get(_shape_hash(e), []):
             hit = _surface_normal([face], edge.pm) if o.IsSame(e) else None
             if hit is not None:
@@ -1122,13 +1135,13 @@ def _part_ups(shape, reference):
 
         face, normal, _flat = max(flat, key=rank)
         y = normal
-        if reference is not None:                      # (set_frames: referans kenara paralel değilse Y odur)
+        if reference is not None:                      # (set_frames: the reference is Y unless parallel to the edge)
             across = reference - (reference @ edge.tm) * edge.tm
             if np.linalg.norm(across) > 1e-6:
                 y = across
-        x = np.cross(y, edge.tm)                       # kenar kendi yönünde ilerlerse kesitin X'i
+        x = np.cross(y, edge.tm)                       # the section's X if the edge runs in its own direction
         outward = next((n for f, n, _f in faces if f is not face and abs(float(x @ n)) > 1e-6), None)
-        if outward is None:                            # öteki yüz yok ya da teğet: Y'nin yüzünün içinden dışarı
+        if outward is None:                            # no other face, or tangent: outwards from inside Y's face
             side = _into_face(face, edge.pm, edge.tm, normal)
             outward = -side if side is not None else None
         along = None if outward is None else (edge.tm if x @ outward > 0 else -edge.tm)
@@ -1137,9 +1150,9 @@ def _part_ups(shape, reference):
 
 
 def _face_ups(face):
-    """Yüz olarak seçilen yolun kenarları için [(kenar, yukarı, ilerleme yönü)]: +Y yüzün dışına, +X yüzün içine.
-    (Tek başına kapalı halkada yönü halka kuralı verir — bkz. Network._oriented; bu yön, komşu yüzler birlikte
-    seçildiğinde, köşelerde üç kenar buluşup halka kalmadığında kullanılır.)"""
+    """[(edge, up, direction of travel)] for the edges of a path selected as a face: +Y out of the face, +X into the
+    face. (In a closed loop on its own the loop rule gives the direction — see Network._oriented; this direction is
+    used when adjacent faces are selected together, where three edges meet at the corners and no loop is left.)"""
     normal = _face_point_normal(face)[1]
     out = []
     for e in _outline_edges(face):
@@ -1151,11 +1164,12 @@ def _face_ups(face):
 
 
 def path_ups(ctx, reference=None):
-    """Yüz ya da parça olarak seçilen yol öğelerinin kenarları için profilin duruşu: [(kenar, yukarı, ilerleme
-    yönü ya da None, kesin mi)]. Düz bir yüz seçildiğinde profilin Y'si o yüzün dışına bakar (karşılıklı iki yüzde
-    çerçeveler birbirinin aynası olur); eğri yüzlerde yön verilmez ("Lock profile faces" bunun içindir). Parça
-    seçildiğinde her kenar komşu iki yüzüne göre durur (bkz. _part_ups); reference: açı referansının yönü.
-    "Kesin" yön (parça) kapalı halkada da geçerlidir; kesin olmayan (yüz) halka kuralına yol verir."""
+    """The profile's orientation for the edges of path items selected as a face or a part: [(edge, up, direction of
+    travel or None, firm?)]. When a flat face is selected the profile's Y faces out of that face (on two opposite
+    faces the frames mirror each other); no direction is given on curved faces ("Lock profile faces" is for that).
+    When a part is selected each edge is oriented by its two adjacent faces (see _part_ups); reference: the direction
+    of the angle reference. A "firm" direction (part) also holds in a closed loop; one that is not firm (face) gives
+    way to the loop rule."""
     state = getattr(ctx, "state", None)
     if state is None:
         return []
@@ -1163,14 +1177,14 @@ def path_ups(ctx, reference=None):
     out = []
     for kind, ref in (tuple(it) for it in ctx.get("path") or []):
         if kind == "part":
-            if ref in state.parts:                     # (eksik parçayı path_edges bildirir)
+            if ref in state.parts:                     # (path_edges reports a missing part)
                 out += _part_ups(state.parts[ref].shape, reference)
             continue
         if kind != "face":
             continue
         try:
             face = _cast("Face", F.resolve(state, ref, "face")[1])
-        except Exception:                              # (eksik yüzü path_edges bildirir)
+        except Exception:                              # (path_edges reports a missing face)
             continue
         if _is_flat(face):
             out += _face_ups(face)
@@ -1178,17 +1192,17 @@ def path_ups(ctx, reference=None):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Profilin yola oturtulması
+# Seating the profile on the path
 # ---------------------------------------------------------------------------------------------------------
 def _place(shape, origin, tangent, x):
-    """XY düzlemindeki kesiti yola taşır: orijin → origin, Z → teğet, X → x."""
+    """Moves the section in the XY plane onto the path: origin → origin, Z → tangent, X → x."""
     trsf = gp_Trsf()
     trsf.SetDisplacement(gp_Ax3(), gp_Ax3(_pnt(origin), _dir(tangent), _dir(x)))
     return _transformed(shape, trsf)
 
 
 def _surface_normal(faces, point):
-    """Noktaya en yakın yüzün o noktadaki dış normali (yüz, mesafe)."""
+    """Outward normal, at the point, of the face nearest to it: (normal, distance)."""
     best = None
     for f in faces:
         proj = GeomAPI_ProjectPointOnSurf(_pnt(point), BRep_Tool.Surface_s(f))
@@ -1211,10 +1225,10 @@ def _on_faces(seg, faces):
 
 
 def set_frames(net, reference, lock_faces):
-    """Her segmentin baştaki profil eksenlerini (x, y) belirler. Profilin Y ekseni şuna bakar: kilitli segmentte
-    yüzey normaline; açı referansı verildiyse ona; yol bir yüzün kenarlarıysa o yüzün dış normaline; yol tek
-    düzlemdeyse o düzlemin normaline; değilse segmentin kendi düzlemine ya da komşusuyla yaptığı köşenin
-    düzlemine; hiçbiri yoksa dünya Z'sine."""
+    """Sets each segment's profile axes (x, y) at its start. The profile's Y axis faces: the surface normal on a
+    locked segment; the angle reference if one is given; the outward normal of the face if the path is the edges of a
+    face; the normal of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the
+    corner it makes with its neighbour; failing all of these, world Z."""
     plane = None if reference is not None else _fit_plane(np.vstack([e.points for e in net.edges]))
     for seg in net.segments:
         t = seg.travel(0)
@@ -1227,7 +1241,7 @@ def set_frames(net, reference, lock_faces):
         if seg.plane_normal is not None:
             ups.append(seg.plane_normal)
         if seg.straight and not seg.closed:
-            for which in (0, 1):                       # komşu segmentle yapılan köşenin düzlemi
+            for which in (0, 1):                       # plane of the corner made with the neighbouring segment
                 node = seg.nodes[which]
                 others = [s.inward(w) for s, w in net.ends[node] if s is not seg]
                 others += [d for s, d in net.through[node] if s is not seg]
@@ -1246,7 +1260,7 @@ def set_frames(net, reference, lock_faces):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Gövdeler
+# Bodies
 # ---------------------------------------------------------------------------------------------------------
 def _spine(seg):
     mk = BRepBuilderAPI_MakeWire()
@@ -1263,9 +1277,9 @@ def _pipe(spine, wire, seg, support):
         if not mk.SetMode(support):
             _fail("Couldn't lock the profile to those faces — the path should lie on them")
     elif seg.plane_normal is not None:
-        mk.SetMode(_dir(seg.plane_normal))       # düzlemsel yol: profil düzleme göre hep aynı durur
+        mk.SetMode(_dir(seg.plane_normal))       # planar path: profile keeps its orientation to the plane
     else:
-        mk.SetMode(False)                        # düzeltilmiş Frenet: uzay eğrisinde profili dik tutar
+        mk.SetMode(False)                        # corrected Frenet: keeps the profile perpendicular on a space curve
     mk.Add(wire, False, False)
     try:
         mk.Build()
@@ -1279,7 +1293,7 @@ def _pipe(spine, wire, seg, support):
 
 
 def sweep_raw(seg, prof, support):
-    """Eğri (ya da kilitli) segmentin uzatılmamış gövdesi: seg.raw (delikli) ve seg.raw_outer (dolu)."""
+    """Unextended body of a curved (or locked) segment: seg.raw (with holes) and seg.raw_outer (filled)."""
     spine = _spine(seg)
     full, filled = [], []
     for face in prof.faces:
@@ -1298,7 +1312,7 @@ def sweep_raw(seg, prof, support):
 
 
 def _cap_faces(solid, point, tangent):
-    """Süpürülmüş gövdenin bir ucundaki düz kapak yüzleri."""
+    """The flat cap faces at one end of a swept body."""
     out = []
     for f in _faces(solid):
         ad = BRepAdaptor_Surface(f)
@@ -1312,7 +1326,7 @@ def _cap_faces(solid, point, tangent):
 
 
 def end_outline(seg, which, prof):
-    """Segmentin bir ucundaki kesitin dış hattı, uç noktasına göre 3B noktalar olarak."""
+    """Outline of the section at one end of the segment, as 3D points relative to the end point."""
     if seg.prism:
         return prof.points[:, :1] * seg.x + prof.points[:, 1:] * seg.y
     caps = _cap_faces(seg.raw_outer, seg.point(which), seg.travel(which))
@@ -1322,7 +1336,7 @@ def end_outline(seg, which, prof):
 
 
 def through_outline(seg, point, tangent, prof):
-    """İçinden geçen segmentin bir düğümdeki kesitinin dış hattı (düğüme göre)."""
+    """Outline of the section, at a node, of a segment passing through it (relative to the node)."""
     if seg.prism:
         return prof.points[:, :1] * seg.x + prof.points[:, 1:] * seg.y
     sec = BRepAlgoAPI_Section(seg.raw_outer, gp_Pln(_pnt(point), _dir(tangent)), False)
@@ -1331,7 +1345,7 @@ def through_outline(seg, point, tangent, prof):
     if pts:
         pts = np.vstack(pts) - point
         pts = pts[np.linalg.norm(pts, axis=1) <= prof.radius * 1.01 + 1e-3]
-    if len(pts) == 0:                                  # kesit alınamadıysa: yarıçapı tutan kaba bir çember
+    if len(pts) == 0:                                  # no section could be taken: a rough circle matching the radius
         a = _unit(np.cross(tangent, WORLD_Z)) if abs(tangent @ WORLD_Z) < 0.9 else _unit(np.cross(tangent, WORLD_X))
         b = np.cross(tangent, a)
         ang = np.linspace(0, 2 * math.pi, 24, endpoint=False)
@@ -1340,7 +1354,7 @@ def through_outline(seg, point, tangent, prof):
 
 
 def extended_body(seg, prof, filled=False):
-    """Segmentin, uçlarındaki uzatmalarla birlikte gövdesi (filled: içi dolu dış hat — oyma kalıbı)."""
+    """The segment's body including the extensions at its ends (filled: solid outer outline — the coping tool)."""
     faces = prof.outer if filled else prof.faces
     if seg.prism:
         t = seg.travel(0)
@@ -1361,7 +1375,7 @@ def extended_body(seg, prof, filled=False):
 
 
 def _block(point, normal, size):
-    """Düzlemin `normal` tarafını (yalnızca düğümün yakınında) kaplayan kesme kutusu."""
+    """Cutting box covering the `normal` side of the plane (only near the node)."""
     n = _unit(normal)
     x = _unit(np.cross(n, WORLD_Z)) if abs(n @ WORLD_Z) < 0.9 else _unit(np.cross(n, WORLD_X))
     y = np.cross(n, x)
@@ -1370,16 +1384,17 @@ def _block(point, normal, size):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Köşeler
+# Corners
 # ---------------------------------------------------------------------------------------------------------
 def plane_cut(seg, which, outline, point, normal, reach=0.0):
-    """Ucu bir düzlemle keser: `normal` tarafı atılır. Düzleme her yerde ulaşması için gereken uzatmayı da
-    hesaplar. outline: uçtaki kesit noktaları (uç noktasına göre). Kesilemiyorsa False."""
+    """Cuts the end with a plane: the `normal` side is discarded. Also works out the extension needed for the end to
+    reach the plane everywhere. outline: the section points at the end (relative to the end point). False if it can't
+    be cut."""
     u, c = seg.inward(which), seg.point(which)
     slope = float(u @ normal)
-    if slope > -1e-6:                                # düzlem segmente paralel ya da ters tarafta
+    if slope > -1e-6:                                # plane parallel to the segment or on the wrong side
         return False
-    # kesitin q noktasından geçen lif c + q + s·u; düzlemi s = ((point - c - q)·n) / (u·n) değerinde keser
+    # the fibre through point q of the section is c + q + s·u; it meets the plane at s = ((point - c - q)·n) / (u·n)
     need = -(((np.asarray(point, float) - c) - outline) @ normal) / slope
     seg.ext[which] = max(seg.ext[which], float(need.max()), 0.0)
     seg.trim[which] = min(seg.trim[which], float(need.max()))
@@ -1390,9 +1405,10 @@ def plane_cut(seg, which, outline, point, normal, reach=0.0):
 
 
 def _butt(seg, which, outline, axis, other_outline, tools, coped):
-    """Ucu, `axis` doğrultusundaki elemanın yüzüne dayar (coped: ortasına kadar sokup dış hattına göre oyar)."""
+    """Butts the end against the face of the member along `axis` (coped: runs it in as far as the member's middle and
+    copes it to the member's outline)."""
     u = seg.inward(which)
-    m = _unit(u - (u @ axis) * axis)                 # elemana dik, bu segmente doğru
+    m = _unit(u - (u @ axis) * axis)                 # perpendicular to the member, towards this segment
     if m is None or float(u @ m) < math.sin(MIN_CORNER):
         return None
     depth = other_outline @ m
@@ -1406,7 +1422,8 @@ def _butt(seg, which, outline, axis, other_outline, tools, coped):
 
 
 def _through(seg, which, outline, other, other_which, other_outline, coped):
-    """Bu uç köşeden geçer: kendisine dayanan elemanın izini örtecek kadar uzar."""
+    """This end passes through the corner: it extends far enough to cover the footprint of the member butting against
+    it."""
     a, e = seg.inward(which), seg.beyond(which)
     ub = other.inward(other_which)
     m = _unit(ub - (ub @ a) * a)
@@ -1420,7 +1437,7 @@ def _through(seg, which, outline, other, other_which, other_outline, coped):
 
 
 def make_corners(net, prof, corner_of, flip_of):
-    """Her düğümde uçların uzatmalarını ve kesimlerini belirler."""
+    """Works out the extensions and cuts of the ends at each node."""
     outlines = {}
 
     def outline(seg, which):
@@ -1433,7 +1450,7 @@ def make_corners(net, prof, corner_of, flip_of):
         ctype, flip = corner_of(node), flip_of(node)
         if ctype == "none":
             continue
-        # düğümden kesintisiz geçen doğrultular: birleşmiş bir segmentin içi ya da birleşmemiş teğet çift
+        # directions passing unbroken through the node: the inside of a merged segment, or an unmerged tangent pair
         lines, in_line = [], set()
         for seg, tangent in net.through[node]:
             lines.append((tangent, through_outline(seg, pos, tangent, prof), [seg]))
@@ -1444,7 +1461,7 @@ def make_corners(net, prof, corner_of, flip_of):
                 lines.append((seg.inward(which), outline(seg, which), [seg, mate[0]]))
         plain = [(s, w) for s, w in net.ends[node] if (s.idx, w) not in in_line]
         for seg, which in plain:
-            for axis, other_outline, tools in lines:           # geçen elemana her zaman dayanır
+            for axis, other_outline, tools in lines:           # always butts against a member passing through
                 _butt(seg, which, outline(seg, which), axis, other_outline, tools, ctype == "coped")
             for other, other_which in plain:
                 if other is seg and other_which == which:
@@ -1454,11 +1471,11 @@ def make_corners(net, prof, corner_of, flip_of):
                 if angle_between < MIN_CORNER:
                     continue
                 if ctype == "miter":
-                    n = _unit(uo - u)                           # açıortay düzlemi; öbür eleman n tarafında
+                    n = _unit(uo - u)                           # bisector plane; the other member is on the n side
                     plane_cut(seg, which, outline(seg, which), seg.point(which), n)
                     continue
                 first = (seg.idx, which) < (other.idx, other_which)
-                if first != flip:                               # önce seçilen eleman geçer; "flip" tersine çevirir
+                if first != flip:                               # first selected passes through; "flip" reverses
                     _through(seg, which, outline(seg, which), other, other_which, outline(other, other_which),
                              ctype == "coped")
                 else:
@@ -1467,10 +1484,10 @@ def make_corners(net, prof, corner_of, flip_of):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Uç sınırları ("Limit frame ends")
+# End limits ("Limit frame ends")
 # ---------------------------------------------------------------------------------------------------------
 def _free_ends(net):
-    """Başka hiçbir elemana değmeyen uçlar, seçim sırasıyla."""
+    """Ends that touch no other member, in selection order."""
     out = []
     for seg in net.segments:
         if seg.closed:
@@ -1483,7 +1500,7 @@ def _free_ends(net):
 
 
 def _limit_target(ctx, key):
-    """Sınır seçimi: ("plane", nokta, normal) ya da ("solid", şekil); seçim yoksa None."""
+    """The limit selection: ("plane", point, normal) or ("solid", shape); None if nothing is selected."""
     pl = ctx.plane(key, None)
     if pl is not None:
         return "plane", np.asarray(pl.origin, float), np.asarray(pl.normal, float)
@@ -1492,7 +1509,7 @@ def _limit_target(ctx, key):
         if ad.GetType() == GeomAbs_Plane:
             pln = ad.Plane()
             return "plane", _xyz(pln.Location()), _xyz(pln.Axis().Direction())
-        for part in ctx.parts():                     # eğri yüz: ait olduğu parçaya kadar
+        for part in ctx.parts():                     # curved face: up to the part it belongs to
             if any(face.IsSame(f) for f in fs.faces(part.shape)):
                 return "solid", part.shape
         _fail("The limit face doesn't belong to a part")
@@ -1510,7 +1527,7 @@ def limit_end(seg, which, target, prof, label):
         side = float(e @ normal)
         if abs(side) < 1e-6:
             _fail(f"The {label} limit is parallel to the segment it should trim")
-        n = normal if side > 0 else -normal          # atılacak taraf: ucun ötesi
+        n = normal if side > 0 else -normal          # side to discard: beyond the end
         hit = c + e * (float((origin - c) @ n) / float(e @ n))
         if not plane_cut(seg, which, outline, hit, n):
             _fail(f"The {label} limit can't trim that segment")
@@ -1518,7 +1535,7 @@ def limit_end(seg, which, target, prof, label):
     shape = target[1]
     caster, far = BRepIntCurveSurface_Inter(), 0.0
     caster.Init(shape, gp_Lin(_pnt(c), _dir(e)), 1e-7)
-    while caster.More():                              # eksenin hedefi deldiği en uzak nokta (ileri yönde)
+    while caster.More():                              # farthest point where the axis pierces the target (forwards)
         far = max(far, float(caster.W()))
         caster.Next()
     seg.ext[which] = max(seg.ext[which], float(far))
@@ -1526,10 +1543,10 @@ def limit_end(seg, which, target, prof, label):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Özellik
+# Feature
 # ---------------------------------------------------------------------------------------------------------
 def _reference_direction(ctx):
-    """"Angle reference": profilin Y ekseninin bakacağı yön (bir kenar / eksen ya da bir düzlemin normali)."""
+    """"Angle reference": the direction the profile's Y axis will face (an edge / axis, or the normal of a plane)."""
     if not ctx.get("ref"):
         return None
     pl = ctx.plane("ref", None)
@@ -1559,7 +1576,7 @@ def _corner_rules(ctx, net):
 
 
 def _cut_angle(seg, which) -> float:
-    """Uçtaki kesimin dik kesime göre açısı (derece): gönye 45, dik kesim 0."""
+    """Angle of the cut at the end relative to a square cut (degrees): a miter is 45, a square cut 0."""
     u, best = seg.inward(which), 0.0
     for op in seg.ops[which]:
         if op[0] == "plane":
@@ -1569,7 +1586,7 @@ def _cut_angle(seg, which) -> float:
 
 
 def frame_bodies(ctx):
-    """[{"solid": gövde, "record": kayıt}]: seçilen yol boyunca her segment için bir eleman."""
+    """[{"solid": body, "record": record}]: one member for each segment along the selected path."""
     prof = make_profile(ctx)
     reference = _reference_direction(ctx)
     net = Network(path_edges(ctx), bool(ctx.get("merge", True)), path_ups(ctx, reference))
@@ -1624,7 +1641,7 @@ def frame_bodies(ctx):
         else:
             length = seg.length + sum(seg.ext[w] if seg.ext[w] > 0 else min(seg.trim[w], 0.0) for w in (0, 1))
 
-        def outer(seg=seg, tools=tools):                 # dolu dış gövde: Frame trim'in kesme kalıbı
+        def outer(seg=seg, tools=tools):                 # filled outer body: Frame trim's cutting tool
             filled = extended_body(seg, prof, filled=True)
             return _main_solid(fs.subtract(filled, *tools) if tools else filled)
 
@@ -1636,10 +1653,10 @@ def frame_bodies(ctx):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Kayıtlar: bir çerçeve parçasının profili, boyu, uç açıları ve ekseni (state.frames[parça no])
+# Records: a frame part's profile, length, end angles and axis (state.frames[part id])
 # ---------------------------------------------------------------------------------------------------------
 class _Lazy:
-    """Gerektiğinde bir kez hesaplanan şekil (dolu dış gövde gibi pahalı ara ürünler için)."""
+    """A shape computed once when needed (for costly intermediates such as the filled outer body)."""
 
     def __init__(self, make):
         self._make, self._value = make, None
@@ -1659,9 +1676,9 @@ def _line(a, b):
 
 
 def _span(shape, origin, d):
-    """Şeklin `origin`den geçen `d` doğrultusu boyunca kapladığı aralık (alt, üst)."""
+    """The range (low, high) the shape covers along the direction `d` through `origin`."""
     trsf = gp_Trsf()
-    trsf.SetTransformation(gp_Ax3(_pnt(origin), _dir(d)))         # origin → 0, d → yerel Z
+    trsf.SetTransformation(gp_Ax3(_pnt(origin), _dir(d)))         # origin → 0, d → local Z
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(_transformed(shape, trsf), box, False, False)
     return float(box.CornerMin().Z()), float(box.CornerMax().Z())
@@ -1674,7 +1691,7 @@ def _bounds(shape):
 
 
 def _apart(a, b, gap=1e-6):
-    """İki şeklin sınır kutuları birbirine değmiyor mu?"""
+    """Are the two shapes' bounding boxes clear of each other?"""
     (alo, ahi), (blo, bhi) = _bounds(a), _bounds(b)
     return bool(np.any(alo > bhi + gap) or np.any(blo > ahi + gap))
 
@@ -1685,7 +1702,7 @@ def _distance(point, shape) -> float:
 
 
 def axis_of(rec):
-    """Kaydın ekseni: (baş noktası, yön, boy); eğri elemanlarda None."""
+    """The record's axis: (start point, direction, length); None for curved members."""
     edge = (rec or {}).get("axis")
     if edge is None:
         return None
@@ -1695,7 +1712,8 @@ def axis_of(rec):
 
 
 def part_name(rec) -> str:
-    """Parçanın otomatik adı: profil ve kesim boyu (belgenin biriminde); guse ve kapakta tanımı."""
+    """The part's automatic name: profile and cut length (in the document's unit); for a gusset or a cap, its
+    description."""
     if rec.get("kind") == "segment" and rec.get("length") is not None:
         from . import units as U
         return f"{rec['profile']} - {U.length(rec['length'], 1)}"
@@ -1703,7 +1721,7 @@ def part_name(rec) -> str:
 
 
 def _add(state, fid, solid, rec, color=None):
-    """Yeni bir çerçeve parçası (ve kaydı); parça numarasını döndürür."""
+    """A new frame part (and its record); returns the part id."""
     from . import features as F
     part = state.new_part(solid, fid, tuple(color) if color else F.DEFAULT_COLOR)
     name = part_name(rec)
@@ -1713,13 +1731,13 @@ def _add(state, fid, solid, rec, color=None):
 
 
 def _fresh(rec, shape) -> bool:
-    """Kayıt hâlâ bu şekli mi anlatıyor (parça kayıttan sonra başka bir özellikle değişmemiş mi)?"""
+    """Does the record still describe this shape (has no other feature changed the part since the record)?"""
     return rec is not None and rec.get("shape") is not None and rec["shape"].IsSame(shape)
 
 
 def tool_of(state, pid):
-    """Parçanın başka elemanları kesmekte kullanılacak gövdesi: çerçeve elemanında içi dolu dış gövde (boru
-    içinde dil kalmasın diye), diğer parçalarda parçanın kendisi."""
+    """The body of the part to use for cutting other members: for a frame member the filled outer body (so that no
+    tongue is left inside a tube), for other parts the part itself."""
     part, rec = state.parts[pid], state.frames.get(pid)
     if _fresh(rec, part.shape) and rec.get("outer") is not None:
         outer = rec["outer"]()
@@ -1729,8 +1747,9 @@ def tool_of(state, pid):
 
 
 def _update(state, pid, shape, rec, angle_at=None, outer=None):
-    """Kaydı parçanın yeni (kısalmış) şekline uydurur: boy, eksen, kesilen uçların açısı. Parçanın adı otomatik
-    addıysa onu da yeniler. angle_at(nokta, eksen yönü) → o uçtaki kesimin açısı."""
+    """Fits the record to the part's new (shortened) shape: length, axis, the angle of the ends that were cut. If the
+    part's name is the automatic name, renews that too. angle_at(point, axis direction) → the angle of the cut at that
+    end."""
     from . import features as F
     new, ax = dict(rec), axis_of(rec)
     if ax is not None:
@@ -1743,7 +1762,7 @@ def _update(state, pid, shape, rec, angle_at=None, outer=None):
         new.update(axis=_line(a + d * lo, a + d * hi), length=float(hi - lo), angles=angles)
     elif rec.get("shape") is not None and rec.get("length") is not None:
         before = abs(_volume(rec["shape"]))
-        if before > 1e-9:                                 # eğri eleman: boy, kalan hacimle orantılı
+        if before > 1e-9:                                 # curved member: length scales with remaining volume
             new["length"] = float(rec["length"]) * min(1.0, abs(_volume(shape)) / before)
     new.update(shape=shape, outer=outer, name=part_name(new))
     part = state.parts[pid]
@@ -1753,7 +1772,7 @@ def _update(state, pid, shape, rec, angle_at=None, outer=None):
 
 
 def carry(state, source_id, source_shape, target_id, move):
-    """Taşınan ya da kopyalanan parçanın kaydını yeni yerine götürür. move: şekil → taşınmış şekil."""
+    """Carries the record of a moved or copied part to its new place. move: shape → moved shape."""
     rec = state.frames.get(source_id)
     if rec is None or target_id not in state.parts:
         return
@@ -1773,8 +1792,8 @@ def carry(state, source_id, source_shape, target_id, move):
 
 
 def carry_copies(state, copies):
-    """Çoğaltma ve aynalamadan sonra: copies = [(kaynak parça no, kopyanın şekli, move)]. Kopya ayrı bir parça
-    olarak kaldıysa (başka parçayla birleşmediyse) kaynağının kaydını ve adını alır."""
+    """After a pattern or a mirror: copies = [(source part id, the copy's shape, move)]. If the copy stayed a separate
+    part (was not merged with another part) it takes its source's record and name."""
     from . import features as F
     for source_id, shape, move in copies:
         source = state.parts.get(source_id)
@@ -1788,8 +1807,8 @@ def carry_copies(state, copies):
 
 
 def current_length(state, pid):
-    """Elemanın şimdiki kesim boyu. Kayıttan sonra başka bir özellik (kesme, bölme …) elemanı kısalttıysa boy
-    yeniden ölçülür; eleman yerinden oynatıldıysa kayıttaki boy geçerlidir."""
+    """The member's current cut length. If another feature (cut, split …) has shortened the member since the record,
+    the length is measured again; if the member has been moved, the recorded length holds."""
     rec, part = state.frames[pid], state.parts[pid]
     length = rec.get("length")
     if length is None or _fresh(rec, part.shape):
@@ -1808,7 +1827,7 @@ def current_length(state, pid):
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Seçimler
+# Selections
 # ---------------------------------------------------------------------------------------------------------
 def _pairs(p, key):
     return [(k, r) for k, r in (p.get(key) or [])]
@@ -1828,7 +1847,7 @@ def _ctx(state, f):
 
 
 def _face_point_normal(face):
-    """Yüzün ortasındaki nokta ve dış normal."""
+    """The point at the middle of the face and the outward normal."""
     ad = BRepAdaptor_Surface(face)
     u = (ad.FirstUParameter() + ad.LastUParameter()) / 2
     v = (ad.FirstVParameter() + ad.LastVParameter()) / 2
@@ -1846,7 +1865,7 @@ def _is_flat(face) -> bool:
 
 
 def _wire_face(wire):
-    """Düzlemsel kapalı telin sınırladığı yüz (tel ters yönlü olsa da)."""
+    """The face bounded by a planar closed wire (even if the wire is reversed)."""
     face = BRepBuilderAPI_MakeFace(wire, True).Face()
     if _area(face) < 0 or _area(face) > 1e15:
         face = BRepBuilderAPI_MakeFace(_cast("Wire", wire.Reversed()), True).Face()
@@ -1870,14 +1889,14 @@ def run_frame(state, f):
 
 
 def align_options(state, params, corners=None):
-    """Diyalogdaki "Alignment" seçenekleri: çizim profili etiketliyse etiketin ek noktaları da listelenir,
-    etiket varsayılan noktaları gizliyorsa dokuz noktalı ızgara çıkarılır. Sonda kesitin kendi köşeleri vardır."""
+    """The "Alignment" options in the dialog: if the sketch profile is tagged, the tag's extra points are listed too;
+    if the tag hides the default points, the nine-point grid is left out. The section's own corners come last."""
     from . import units as U
     options, tag_points = list(ALIGNMENTS), []
     if params.get("source", "library") == "sketch":
         tag = getattr(state, "profile_tags", {}).get(profile_sketch(params)) or {}
         tag_points = [(f"tag:{k}", f"Profile point {k + 1}") for k in range(len(tag.get("points") or []))]
-        if tag and not tag.get("default_points", True):          # etiket yalnızca kendi noktalarını istiyor
+        if tag and not tag.get("default_points", True):          # the tag wants only its own points
             return [o for o in options if o[0] in ("origin", "centroid")] + tag_points
     corners = _corners_of(state, params) if corners is None else corners
     return options + tag_points + [(f"corner:{k}", f"Corner {k + 1} ({U.num(x, 2)}, {U.num(y, 2)})")
@@ -1885,7 +1904,8 @@ def align_options(state, params, corners=None):
 
 
 def _corners_of(state, params):
-    """Diyalog için seçili kesitin köşeleri (eksik seçimde, ifade yazılırken: boş — köşe önerilmez)."""
+    """Corners of the selected section for the dialog (with a selection missing, or while an expression is being
+    typed: empty — no corners are offered)."""
     try:
         return profile_corners(_source_profile(_ctx(state, {"id": "", "params": params}))[0])
     except Exception:
@@ -1899,7 +1919,7 @@ MAX_GROUPS = 8
 
 
 def _nearest_solid(solids, like):
-    """`like` parçasına karşılık gelen gövde: ağırlık merkezi ona en yakın olan."""
+    """The solid corresponding to the part `like`: the one whose centre of mass is nearest to it."""
     def centre(shape):
         g = GProp_GProps()
         BRepGProp.VolumeProperties_s(shape, g)
@@ -1909,8 +1929,8 @@ def _nearest_solid(solids, like):
 
 
 def _trim(state, fid, pid, tools, keep_all, angle_at):
-    """Parçadan kesme kalıplarını çıkarır. Kalan en büyük parça aynı numarayla kalır; keep_all ise öteki parçalar
-    yeni parça olur. Sonuçtaki parça numaralarını döndürür (parçaya hiçbir kalıp değmiyorsa None)."""
+    """Subtracts the cutting tools from the part. The largest piece left keeps the same id; with keep_all the other
+    pieces become new parts. Returns the resulting part ids (None if no tool touches the part)."""
     from . import features as F
     part, rec = state.parts[pid], state.frames.get(pid)
     tools = [t for t in tools if not _apart(part.shape, t)]
@@ -1947,7 +1967,7 @@ def _trim(state, fid, pid, tools, keep_all, angle_at):
 
 
 def _trim_target(state, p):
-    """"Face to trim to": {"origin", "normal", "face" (düzlem seçildiyse None), "flat"}."""
+    """"Face to trim to": {"origin", "normal", "face" (None if a plane is selected), "flat"}."""
     from . import features as F
     items = _pairs(p, "face")
     if not items:
@@ -1964,7 +1984,8 @@ def _trim_target(state, p):
 
 
 def _face_tool(shape, target, flip, bounded):
-    """Yüze / düzleme göre atılacak bölgeyi kaplayan gövde. Varsayılan: yüzün baktığı taraf kalır, arkası atılır."""
+    """The body covering the region to discard relative to the face / plane. Default: the side the face looks towards
+    is kept, the side behind it is discarded."""
     remove = target["normal"] if flip else -target["normal"]
     lo, hi = _bounds(shape)
     centre = (lo + hi) / 2
@@ -1993,7 +2014,8 @@ def run_frame_trim(state, f):
 
         changed = False
         for pid in ids:
-            tool = _face_tool(state.parts[pid].shape, target, bool(p.get("flip", False)), bool(p.get("bounded", True)))
+            tool = _face_tool(state.parts[pid].shape, target, bool(p.get("flip", False)),
+                              bool(p.get("bounded", True)))
             changed = bool(_trim(state, fid, pid, [tool], keep_all, angle_at)) or changed
         if not changed:
             _fail("The face doesn't cut any of the parts — flip the side, or untick 'Trim to face boundaries'")
@@ -2008,7 +2030,7 @@ def run_frame_trim(state, f):
             if pid in seen:
                 _fail(f"'{state.parts[pid].name}' is in two groups — remove it from one of them")
             seen.add(pid)
-    tools, changed = [], False                            # tools: [(parça no, kesme gövdesi)]
+    tools, changed = [], False                            # tools: [(part id, cutting body)]
     for gi, group in enumerate(groups):
         result = []
         for pid in group:
@@ -2040,8 +2062,8 @@ def _on_face(face, point, tol=1e-4) -> bool:
 
 
 def _corner_faces(state, at, d, probe):
-    """`at` noktasından geçen, `d` doğrultusunu içeren düz yüzler ve her birinde köşeden uzaklaşan yön:
-    [(parça no, dış normal, yüz içi yön)]."""
+    """Flat faces through the point `at` that contain the direction `d`, and in each one the direction leading away
+    from the corner: [(part id, outward normal, in-face direction)]."""
     out = []
     for pid, part in state.parts.items():
         if not _solids(part.shape):
@@ -2067,12 +2089,12 @@ def _corner_faces(state, at, d, probe):
 
 
 def _gusset_legs(state, at, d, length):
-    """Guse'nin iki kenarının yönleri: köşede birbirine bakan (içbükey) iki yüz boyunca."""
+    """Directions of the gusset's two legs: along the two (concave) faces that face each other at the corner."""
     cands = _corner_faces(state, at, d, min(max(0.05 * length, 0.01), 1.0))
     best = None
     for i, (pa, na, wa) in enumerate(cands):
         for pb, nb, wb in cands[i + 1:]:
-            if float(wa @ nb) > 0.02 and float(wb @ na) > 0.02:          # her yüz ötekinin önünde: içbükey köşe
+            if float(wa @ nb) > 0.02 and float(wb @ na) > 0.02:          # each in front of the other: concave
                 score = (pa != pb, float(wa @ nb) + float(wb @ na))
                 if best is None or score > best[0]:
                     best = (score, wa, wb)
@@ -2083,7 +2105,7 @@ def _gusset_legs(state, at, d, length):
 
 
 def _closest_on_edge(state, edge, item):
-    """Hizalama seçiminin (köşe, kenar ya da yüz) kenar üzerindeki en yakın noktası."""
+    """The point on the edge nearest to the alignment selection (a vertex, edge or face)."""
     from . import features as F
     kind, ref = item
     if kind == "vertex":
@@ -2099,7 +2121,7 @@ def _closest_on_edge(state, edge, item):
 
 
 def gusset_body(state, p, ref):
-    """Seçilen kenardaki guse gövdesi."""
+    """The gusset body on the selected edge."""
     from . import features as F
     if isinstance(ref, dict) and ref.get("kind") == "sketch_curve":
         _fail("Gussets go on an edge of a frame segment, not on a sketch curve")
@@ -2117,7 +2139,7 @@ def gusset_body(state, p, ref):
         target = _pairs(p, "align_to")
         if target:
             start = float((_closest_on_edge(state, edge, target[0]) - a) @ d)
-            way = 1.0 if start <= run / 2 else -1.0             # kenarın ortasına doğru
+            way = 1.0 if start <= run / 2 else -1.0             # towards the middle of the edge
             way = -way if flip else way
         else:
             start, way = (run, -1.0) if flip else (0.0, 1.0)
@@ -2158,12 +2180,12 @@ def run_gusset(state, f):
 # End cap
 # ---------------------------------------------------------------------------------------------------------
 def _offset_wire(wire, dist):
-    """Düzlemsel kapalı telin dist kadar büyütülmüşü (+) ya da küçültülmüşü (−)."""
+    """A planar closed wire grown (+) or shrunk (−) by dist."""
     if abs(dist) < 1e-9:
         return wire
     face = _wire_face(wire)
     area = _area(face)
-    for sign in (1.0, -1.0):                              # öteleme yönü telin yönüne bağlıdır: alanla denetlenir
+    for sign in (1.0, -1.0):                              # offset side depends on wire direction: check by area
         try:
             mk = BRepOffsetAPI_MakeOffset(face, GeomAbs_Arc)
             mk.Perform(sign * dist)
@@ -2177,7 +2199,7 @@ def _offset_wire(wire, dist):
 
 
 def _outline_box(wire, n):
-    """Düz bir dış hattı en dar saran dikdörtgen: (merkez, x, y, genişlik, yükseklik)."""
+    """The tightest rectangle around a flat outline: (centre, x, y, width, height)."""
     pts = _sample_wire(wire, 24)
     cands = []
     for e in _edges(wire):
@@ -2201,7 +2223,7 @@ def _outline_box(wire, n):
 
 
 def _cap_outline(p, face, n):
-    """Kapağın dış hattı (yüzün düzleminde) ve tanımındaki ölçüler."""
+    """The cap's outline (in the plane of the face) and the dimensions for its description."""
     kind = p.get("type", "match")
     grow = float(p.get("offset", 0.0) or 0.0)
     if grow < 0:
@@ -2243,7 +2265,7 @@ def run_end_cap(state, f):
     if thick <= 0:
         _fail("The thickness must be more than 0")
     kind = p.get("type", "match")
-    jobs = []                                              # önce hepsi çözülür: kesimler yüz seçimlerini bozmasın
+    jobs = []                                              # resolve all first: cuts must not break face picks
     for ref in refs:
         pid, face = F.resolve(state, ref, "face")
         if not _is_flat(face):
@@ -2273,7 +2295,7 @@ def run_end_cap(state, f):
         else:
             wire, size = _cap_outline(p, face, n)
             cap_face = _wire_face(wire)
-            if p.get("flip", False):                       # içe doğru: eleman kapak kalınlığı kadar kısalır
+            if p.get("flip", False):                       # inwards: member shortens by the cap thickness
                 rec = state.frames.get(pid)
                 point = _sample_wire(BRepTools.OuterWire_s(face), 2)[0] - n * thick
                 lo, hi = _bounds(part.shape)
@@ -2313,8 +2335,8 @@ MAX_COLUMNS = 6
 
 
 def run_tag_profile(state, f):
-    """Bir çizim profilini etiketler: standardı, tanımı, ek sütunları ve hizalama noktaları. Etiket, o çizimi
-    profil olarak kullanan Frame'lere (ve onların kesim listesine) geçer."""
+    """Tags a sketch profile: its standard, description, extra columns and alignment points. The tag passes on to the
+    Frames that use that sketch as their profile (and to their cut list)."""
     from . import features as F
     p = f["params"]
     sketches = {ref.get("sketch") for kind, ref in _pairs(p, "profile") if kind == "region" and isinstance(ref, dict)}
@@ -2360,13 +2382,13 @@ MAX_OVERRIDES = 6
 ITEM, QTY, LENGTH, ANGLE1, ANGLE2, DESCRIPTION, STANDARD = (
     "Item", "Qty", "Length", "Angle 1", "Angle 2", "Description", "Standard")
 BASE_COLUMNS = [ITEM, QTY, LENGTH, ANGLE1, ANGLE2, DESCRIPTION, STANDARD]
-FIXED = {ITEM, QTY, LENGTH, ANGLE1, ANGLE2}                # geçersiz kılınamayan sütunlar
+FIXED = {ITEM, QTY, LENGTH, ANGLE1, ANGLE2}                # columns that can't be overridden
 RESERVED = {c.lower() for c in BASE_COLUMNS}
 NOT_SET = "Not set"
 
 
 def _overrides(state, p):
-    """Sütun geçersiz kılmaları: [(sütun başlığı, değer, parça numaraları ya da None = hepsi)]."""
+    """Column overrides: [(column header, value, part ids or None = all)]."""
     out = []
     for i in range(1, max(0, min(MAX_OVERRIDES, int(p.get("n_overrides", 0) or 0))) + 1):
         column, value = str(p.get(f"ov_{i}_column", "")).strip(), str(p.get(f"ov_{i}_value", "")).strip()
@@ -2384,8 +2406,8 @@ def _overrides(state, p):
 
 
 def cut_list(state, p, name="Cut list"):
-    """Kesim listesi tablosu: {"name", "columns" (görünenler, sırasıyla), "all_columns", "hidden", "rows"}.
-    Bir satır: {"cells": {başlık: değer}, "parts": [parça no]}. Boy mm (float), açılar derece (float)."""
+    """The cut list table: {"name", "columns" (the visible ones, in order), "all_columns", "hidden", "rows"}. A row:
+    {"cells": {header: value}, "parts": [part id]}. Length in mm (float), angles in degrees (float)."""
     if p.get("all", True):
         ids = [pid for pid in state.parts if pid in state.frames]
     else:
@@ -2394,15 +2416,16 @@ def cut_list(state, p, name="Cut list"):
         _fail("There are no frames to list — make a Frame first" if p.get("all", True)
               else "Select the frames to list")
     overrides = _overrides(state, p)
-    user = []                                              # ek sütunlar, ilk görüldükleri sırayla
+    user = []                                              # extra columns, in the order first seen
     lines = []
     for pid in ids:
         rec = state.frames.get(pid)
-        if rec is None:                                    # çerçeve olmayan parça: adıyla listelenir
+        if rec is None:                                    # a part that isn't a frame: listed by its name
             cells = {DESCRIPTION: state.parts[pid].name}
         else:
             length = current_length(state, pid)
-            cells = {DESCRIPTION: rec.get("description") or rec.get("profile") or "", STANDARD: rec.get("standard") or ""}
+            cells = {DESCRIPTION: rec.get("description") or rec.get("profile") or "",
+                     STANDARD: rec.get("standard") or ""}
             if length is not None:
                 first, second = sorted((round(float(a), 1) for a in (rec.get("angles") or [0.0, 0.0])), reverse=True)
                 cells.update({LENGTH: round(float(length), 2), ANGLE1: first, ANGLE2: second})
@@ -2432,7 +2455,7 @@ def cut_list(state, p, name="Cut list"):
         row = {"cells": dict(cells, **{ITEM: len(rows) + 1, QTY: 1}), "parts": [pid]}
         index[key] = row
         rows.append(row)
-    # değeri hiç girilmemiş metin sütunları gösterilmez
+    # text columns with no value entered at all are not shown
     every = [c for c in BASE_COLUMNS + user
              if c in FIXED or any(row["cells"].get(c) not in (None, "", NOT_SET) for row in rows)]
     order = [c for c in (p.get("order") or []) if c in every]
@@ -2447,7 +2470,7 @@ def run_cut_list(state, f):
 
 
 def cell_text(header, value, unit=None) -> str:
-    """Bir hücrenin tabloda görünen metni (boy belgenin biriminde, açılar derece)."""
+    """The text of a cell as shown in the table (length in the document's unit, angles in degrees)."""
     if value is None:
         return ""
     if header == LENGTH:
@@ -2459,7 +2482,7 @@ def cell_text(header, value, unit=None) -> str:
 
 
 def table_text(table, sep="\t", unit=None) -> str:
-    """Tablonun (görünen sütunlarıyla) düz metni: panoya kopyalamak ve CSV için."""
+    """Plain text of the table (with its visible columns): for copying to the clipboard and for CSV."""
     from . import units as U
     heads = [f"{c} ({unit or U.unit()})" if c == LENGTH else c for c in table["columns"]]
 
@@ -2473,7 +2496,7 @@ def table_text(table, sep="\t", unit=None) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Özellik kayıtları (features.py bunları kendi tablolarına ekler)
+# Feature registrations (features.py adds these to its own tables)
 # ---------------------------------------------------------------------------------------------------------
 DEFAULTS = {
     "frame": {
@@ -2503,5 +2526,6 @@ RUNNERS = {"frame": run_frame, "frame_trim": run_frame_trim, "gusset": run_gusse
            "tag_profile": run_tag_profile, "cut_list": run_cut_list}
 LABELS = {"frame": "Frame", "frame_trim": "Frame trim", "gusset": "Gusset", "end_cap": "End cap",
           "tag_profile": "Tag profile", "cut_list": "Cut list"}
-# sayı kutuları (ifade ve #değişken alabilenler); ortak anahtarlar (thickness, offset, length, angle) zaten tanımlı
+# number boxes (those that take expressions and #variables); the shared keys (thickness, offset, length, angle) are
+# already defined
 NUMERIC = {"frame": {"c_w", "c_h", "c_t", "c_tf", "c_r", "align_dx", "align_dy"}, "end_cap": {"corner_size", "inset"}}

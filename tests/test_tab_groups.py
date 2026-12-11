@@ -1,5 +1,5 @@
-"""Sekme grupları: + menüsündeki "Create Group…", gruba sekme ekleme / çıkarma, grubun penceresinde arama, gruptaki
-sekmelerin şeritte gizlenmesi, grubun içinde yeni sekme açma, yeniden adlandırma ve silme."""
+"""Tab groups: "Create Group…" on the + menu, adding / removing tabs to and from a group, searching in the group's
+window, hiding the group's tabs on the strip, opening a new tab inside the group, renaming and deleting."""
 import os
 import sys
 
@@ -14,7 +14,7 @@ from frame_helpers import add_box, new_doc  # noqa: E402
 
 @pytest.fixture()
 def win():
-    """Üç sekmeli pencere: içinde kutu olan "Parts", boş "Bracket" ve "Asm" montajı."""
+    """A window with three tabs: "Parts" with a box in it, the empty "Bracket" and the "Asm" assembly."""
     from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication.instance() or QApplication([])
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.No)
@@ -42,7 +42,7 @@ def key_of(w, name):
 
 
 def strip(w):
-    """Şeritte görünen sekmelerin adları."""
+    """The names of the tabs visible on the strip."""
     t = w.tabs
     return [w.docs[t.tabData(i)].name for i in range(t.count()) if t.isTabVisible(i)]
 
@@ -55,10 +55,10 @@ def test_the_plus_menu_creates_a_group(win, monkeypatch):
     create.trigger()
     assert [g.name for g in tg.groups] == ["Steel"] and [b.text() for b in tg.buttons] == ["Steel (0)"]
     monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (k.get("text", ""), False)))
-    create.trigger()                                                   # vazgeçilirse grup açılmaz
+    create.trigger()                                                   # if cancelled, no group is created
     assert len(tg.groups) == 1
     monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("Steel", True)))
-    create.trigger()                                                   # aynı ad: ayırt edilir
+    create.trigger()                                                   # same name: made distinct
     assert [g.name for g in tg.groups] == ["Steel", "Steel (2)"]
 
 
@@ -68,21 +68,21 @@ def test_tabs_go_into_a_group_and_come_out(win):
     assert {"Parts", "Bracket", "Asm"} <= set(names)
     g = tg.new_group("Frame")
     tg.add(g, key_of(win, "Parts"))
-    tg.add(g, key_of(win, "Asm"))                                      # açık sekme: grupta ama şeritte görünür
+    tg.add(g, key_of(win, "Asm"))                                      # open tab: in the group but shown on the strip
     assert [win.docs[k].name for k in g.keys] == ["Parts", "Asm"]
     assert "Parts" not in strip(win) and "Asm" in strip(win) and "Bracket" in strip(win)
     assert tg.buttons[0].text() == "Frame (2)" and tg.buttons[0].isChecked()
     win.tabs.setCurrentIndex(win._tab_index(win.docs[key_of(win, "Bracket")]))
     assert "Asm" not in strip(win) and "Parts" not in strip(win) and not tg.buttons[0].isChecked()
-    tg.open_tab(key_of(win, "Parts"))                                  # gruptan açılan sekme şeritte görünür
+    tg.open_tab(key_of(win, "Parts"))                                  # tab opened from the group shows on the strip
     assert win.doc.name == "Parts" and "Parts" in strip(win) and tg.buttons[0].isChecked()
     other = tg.new_group("Other")
-    tg.add(other, key_of(win, "Asm"))                                  # bir sekme tek grupta: taşınır
+    tg.add(other, key_of(win, "Asm"))                                  # a tab is in one group only: it moves
     assert [win.docs[k].name for k in g.keys] == ["Parts"] and [win.docs[k].name for k in other.keys] == ["Asm"]
     tg.take_out(key_of(win, "Asm"))
     assert other.keys == [] and "Asm" in strip(win)
     win.docs[key_of(win, "Parts")].dirty = False
-    win.close_tab(win._tab_index(win.docs[key_of(win, "Parts")]))      # kapanan sekme gruptan düşer
+    win.close_tab(win._tab_index(win.docs[key_of(win, "Parts")]))      # a closed tab drops out of the group
     assert g.keys == [] and tg.buttons[0].text() == "Frame (0)"
 
 
@@ -97,22 +97,22 @@ def test_the_group_window_lists_searches_adds_and_removes(win):
     assert pop.isVisible() and pop.title.text() == "Frame"
     rows = pop.visible_rows()
     assert rows[0] == ("Parts", True) and ("Bracket", False) in rows and ("Asm", False) in rows
-    pop.search.setText("br")                                           # arama: adı içerenler kalır
+    pop.search.setText("br")                                           # search: names containing the text stay
     assert pop.visible_rows() == [("Bracket", False)]
     pop.search.setText("zzz")
     assert pop.visible_rows() == [] and not pop.empty.isHidden() and "zzz" in pop.empty.text()
     pop.search.setText("")
     add = next(side for key, member, _row, _name, side in pop.rows if key == key_of(win, "Bracket"))
     assert add.text() == "+"
-    add.click()                                                        # + : gruba ekler, pencere açık kalır
+    add.click()                                                        # + : adds to the group, the window stays open
     assert [win.docs[k].name for k in g.keys] == ["Parts", "Bracket"] and pop.isVisible()
     assert pop.visible_rows()[:2] == [("Parts", True), ("Bracket", True)]
     out = next(side for key, member, _row, _name, side in pop.rows if key == key_of(win, "Parts"))
     assert out.text() == "×"
-    out.click()                                                        # × : gruptan çıkarır, sekme açık kalır
+    out.click()                                                        # × : takes out of the group, tab stays open
     assert [win.docs[k].name for k in g.keys] == ["Bracket"] and "Parts" in strip(win)
     name = next(name for key, member, _row, name, _side in pop.rows if key == key_of(win, "Bracket"))
-    name.click()                                                       # ada tıklamak sekmeyi açar, pencereyi kapatır
+    name.click()                                                       # name click opens the tab, closes the window
     assert win.doc.name == "Bracket" and not pop.isVisible()
 
 
@@ -153,6 +153,6 @@ def test_groups_are_renamed_deleted_and_offered_on_the_tab_menu(win, monkeypatch
     move = next(a for a in m.actions() if a.text() == "Move to group").menu()
     next(a for a in move.actions() if a.text() == "New group…").trigger()
     assert [x.name for x in tg.groups] == ["Steel", "Loose"] and tg.groups[1].keys == [key_of(win, "Asm")]
-    tg.delete(g)                                                       # silinen grubun sekmeleri şeride döner
+    tg.delete(g)                                                       # a deleted group's tabs return to the strip
     assert [x.name for x in tg.groups] == ["Loose"] and "Parts" in strip(win) and len(tg.buttons) == 1
     assert win.tabs.count() >= 3
