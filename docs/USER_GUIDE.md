@@ -59,6 +59,20 @@ choose: *Customize…* at its top right (or View → *Customize the S menu…*) 
 menus and plugins included; add, remove and drag them into order. *Reset to default* goes back to the starting
 set. (In a sketch, `S` used to pick Select; `Esc` does that.)
 
+**Customize toolbar**: right-click a toolbar (or View → *Customize toolbar…*) to lay its tools out the way you want,
+as in Onshape. While that window is open, hold a tool and drag it along the toolbar: a line shows where it will go,
+and it goes there when you let go (before the first tool or after the last too). Let go of it over the middle of
+another tool (it's outlined) and they share a ▾ button; let go of it over the window and it comes off the toolbar.
+Open a ▾ with its arrow and drag its tools up or down in it, a line showing where (the first is the one the button
+shows). A row dragged from the window's list onto the toolbar goes where the line shows. Clicking a tool then picks
+it in the list rather than starting it. The list runs from the toolbar's left end (top) to its right end, with a ▾ button's tools under it: drag
+rows to move them, a tool onto another to share a ▾ or out of its ▾ to give it a button of its own, and untick what
+you don't want on the toolbar. The buttons under the list do the same from the keyboard (`Alt+Up` / `Alt+Down`,
+`Alt+Right` into the ▾ above, `Alt+Left` out of a ▾). A ▾ holds sketch tools or commands, not both, and a few
+buttons stay on their own (Select, Construction, Undo / Redo, the on / off ones). The Part Studio, Sketch, Assembly
+and Drawing toolbars each keep their own layout between sessions, and *Reset to default* (in the window or the
+right-click menu) puts one back as it came. The window's icons are in View → Icons like the rest.
+
 **Sketching** — select a plane or flat face (or not — the dialog will ask) and press **Sketch** (`Shift+S`). On a
 face, the sketch's origin is where the world origin lies on it.
 The view turns to face the sketch plane — for a new sketch and when you open one to edit it — unless *Orient normal
