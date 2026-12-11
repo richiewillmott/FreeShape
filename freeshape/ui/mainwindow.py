@@ -65,6 +65,7 @@ class _ToolStrip(QWidget):
         super().__init__()
         from PySide6.QtWidgets import QScrollArea, QFrame as _QF
         self.inner = inner
+        self.menu_hook = None             # () -> the right-click QMenu
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -105,6 +106,14 @@ class _ToolStrip(QWidget):
         d = e.angleDelta()
         self.scroll_by(-(d.y() or d.x()) // 2)
         e.accept()
+
+    def contextMenuEvent(self, e):
+        # right-click a toolbar (a tool on it, or between them): Customize toolbar… (#45)
+        if self.menu_hook is not None:
+            self.menu_hook().exec(e.globalPos())
+            e.accept()
+        else:
+            super().contextMenuEvent(e)
 
     def minimumSizeHint(self):
         return QSize(200, self.inner.minimumSizeHint().height())
@@ -155,6 +164,7 @@ class MainWindow(QMainWindow):
         self.sketch_waiting_for_plane = False
         self._sketch_buttons = {}
         self._menu_actions = []               # (menu action, icon name) for the ▾ menus
+        self._tool_specs = {}                 # toolbar button -> the tools it runs (Customize toolbar rebuilds ▾s, #45)
         self.section_panel = None
         self.history_panel = None
         from PySide6.QtCore import QSettings
@@ -213,9 +223,13 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
         self.tool_stack = QStackedWidget()
         self.tool_stack.setObjectName("toolbar")
-        for build in (self._build_feature_toolbar, self._build_sketch_toolbar, self._build_assembly_toolbar,
-                      self._build_drawing_toolbar):
-            self.tool_stack.addWidget(_ToolStrip(build()))     # scrolls sideways on a narrow screen
+        from . import toolbar_layout
+        for page, build in enumerate((self._build_feature_toolbar, self._build_sketch_toolbar,
+                                      self._build_assembly_toolbar, self._build_drawing_toolbar)):
+            strip = _ToolStrip(build())                            # scrolls sideways on a narrow screen
+            strip.menu_hook = lambda pg=page: toolbar_layout.toolbar_menu(self, pg)
+            self.tool_stack.addWidget(strip)
+        toolbar_layout.load_all(self)                              # in your order (#45)
         self.tool_stack.setFixedHeight(44)
         root.addWidget(self.tool_stack)
 
@@ -472,6 +486,7 @@ class MainWindow(QMainWindow):
             tm.addAction(a)
             self.theme_actions[mode] = a
         vm.addSeparator()
+        self._add_action(vm, "Customize toolbar…", self.customize_toolbar)
         self._add_action(vm, "Customize the S menu…", self.customize_s_menu)
         im = submenu(vm, "Icons")
         im.addAction("Open my icons folder…", self.open_icons_folder)
@@ -702,6 +717,11 @@ class MainWindow(QMainWindow):
         self._s_popup = ShortcutPopup(self, current_context(self))
         self._s_popup.popup_at()
 
+    def customize_toolbar(self):
+        """View → Customize toolbar… (or right-click a toolbar): the toolbar shown, in your order (#45)."""
+        from . import toolbar_layout
+        return toolbar_layout.customize(self)
+
     def customize_s_menu(self):
         from .shortcut_menu import CustomizeDialog, current_context
         CustomizeDialog(self, current_context(self)).exec()
@@ -752,6 +772,7 @@ class MainWindow(QMainWindow):
         b.setAutoRaise(True)
         b.clicked.connect(slot)
         layout.addWidget(b)
+        self._tool_specs[b] = [{"name": name, "tip": tip, "run": slot, "checkable": checkable}]
         return b
 
     def _tb_group(self, layout, items):
@@ -772,6 +793,7 @@ class MainWindow(QMainWindow):
         m.setToolTipsVisible(True)
         b.setMenu(m)
         b.setProperty("group", [n for n, _t, _s in items])
+        self._tool_specs[b] = [{"name": n, "tip": t, "run": sl} for n, t, sl in items]
         return b
 
     @staticmethod
@@ -854,7 +876,9 @@ class MainWindow(QMainWindow):
         self._tb(h, "plane", "Plane", F_("plane"))
         self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))
         h.addWidget(_sep())
-        # frames (structural members), as Onshape groups them: Frame on the button, the rest under its ▾
+        # frames (structural members), as Onshape groups them: Frame on the button, the rest under its ▾ (they
+        # share the sheet metal tools' section: a divider of their own would renumber the ones after it, which
+        # saved toolbar layouts name, #45)
         self._tb_group(h, [
             ("frame", "Frame — structural members along sketch curves and edges (tubes, angles, beams or a sketch "
                       "profile)", F_("frame")),
@@ -867,7 +891,6 @@ class MainWindow(QMainWindow):
             ("cut_list", "Cut list — a table of the segments: quantity, length, end angles", F_("cut_list")),
             ("cut_list_table", "Cut list table — move or hide columns, copy the table or export CSV",
              self.show_cut_list)])
-        h.addWidget(_sep())
         # sheet metal
         self._tb_group(h, [
             ("sm_base", "Sheet metal — a flat sheet from a sketch (thickness, bend radius, K-factor)", F_("sm_base")),
@@ -1146,6 +1169,7 @@ class MainWindow(QMainWindow):
         m.setToolTipsVisible(True)
         b.setMenu(m)
         b.setProperty("tips", {n: t for n, t in items})
+        self._tool_specs[b] = [{"name": icon_of.get(n, n), "tip": t, "sk": n} for n, t in items]
         return b
 
     def _arrow_icon(self):
@@ -1569,6 +1593,9 @@ class MainWindow(QMainWindow):
         if base is not None:
             self.viewport.see_through = {pid for pid, pt in st.parts.items()
                                          if pid not in base.parts or not pt.shape.IsSame(base.parts[pid].shape)}
+            # the parts before it that it changes or removes: the Preview slider fades them out towards After (#94)
+            self.viewport.replaced = {pid for pid in base.parts
+                                      if pid not in st.parts or pid in self.viewport.see_through}
         # the parts a Frame's path lies on are see-through, so members that sit inside them show
         self.viewport.glass = FR.path_parts(feature["params"]) if feature["type"] == "frame" else set()
         if self.dialog is not None and getattr(self.dialog, "is_new", False):
@@ -1646,6 +1673,8 @@ class MainWindow(QMainWindow):
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()
+        vp.replaced = set()
+        vp.preview_mix = vp.DEFAULT_PREVIEW_MIX
         vp.glass = set()
         vp.set_preview([])
         vp._manip_drag = None
@@ -2380,9 +2409,10 @@ class MainWindow(QMainWindow):
         return icon({"assembly": "assembly", "drawing": "drawing"}.get(getattr(doc, "kind", ""), "part"), 16)
 
     def reload_icons(self):
-        from . import icons as ICONS
+        from . import icons as ICONS, toolbar_layout
         ICONS.icon.cache_clear()
         self.set_theme(theme.MODE, save=False)
+        toolbar_layout.refresh_dialog(self)                    # (the Customize toolbar window's list too)
         self.status.showMessage("Icons reloaded", 4000)
 
     # ================================================================== theme

@@ -259,6 +259,8 @@ class Viewport(QOpenGLWidget):
         self.see_through = set()       # parts the open feature makes or changes: drawn see-through (#93, #109)
         self.preview = []              # those parts as the feature leaves them: [(pid, Mesh, colour)] (#109)
         self._preview_lines = None     # (their edges, as one array of line segments)
+        self.replaced = set()          # parts before the open feature that it changes or removes
+        self.preview_mix = self.DEFAULT_PREVIEW_MIX   # the dialogs' Preview slider: 0 before, 1 after (#94)
         self.glass = set()             # parts drawn see-through: those the open Frame tool's path lies on
         self._orbiting = False
         self.last_click = None
@@ -789,6 +791,8 @@ class Viewport(QOpenGLWidget):
         need_cls = self.tangent_edges != "visible" or self.highlight_boundary
         shapes = {x[0]: (x[5] if x[5] is not None else x[1]) for x in (parts_full or [])}
         ranges = {}
+        eranges = {}                                 # pid -> {edge kind: (first vertex, vertices)}
+        ne = {"E": 0, "Et": 0, "Eb": 0}
         nv = nt = 0
         fcols = self.face_colors
         for pid, m, color in self.parts:
@@ -811,14 +815,17 @@ class Viewport(QOpenGLWidget):
             nv += len(m.verts)
             nt += len(m.tris)
             segs = self._edge_groups(m, shapes.get(pid) if need_cls else None)
+            eranges[pid] = {}
             for k, a in segs.items():
                 if len(a):
                     E[k].append(a)
+                    eranges[pid][k] = (ne[k], len(a))
+                    ne[k] += len(a)
         cat = lambda a, shape: np.ascontiguousarray(np.vstack(a), np.float32) if a else np.zeros(shape, np.float32)
         self._batch = {"V": cat(V, (0, 3)), "N": cat(N, (0, 3)), "C": cat(C, (0, 3)),
                        "T": np.ascontiguousarray(np.vstack(T), np.uint32) if T else np.zeros((0, 3), np.uint32),
                        "E": cat(E["E"], (0, 3)), "Et": cat(E["Et"], (0, 3)), "Eb": cat(E["Eb"], (0, 3)),
-                       "ranges": ranges, "ntri": nt, "nedge": sum(len(e) for e in E["E"]),
+                       "ranges": ranges, "eranges": eranges, "ntri": nt, "nedge": sum(len(e) for e in E["E"]),
                        "nEt": sum(len(e) for e in E["Et"]), "nEb": sum(len(e) for e in E["Eb"])}
         self._batch_version += 1
 
@@ -918,18 +925,6 @@ class Viewport(QOpenGLWidget):
             if colors:
                 GL.glColorPointer(3, GL.GL_FLOAT, 0, b["C"])
 
-    def _draw_batch(self, b, skip=()):
-        """Draw the batch's triangles: all of them, or all but those of the parts in `skip`."""
-        spans, at = [], 0
-        for base, m, _color in sorted((b["ranges"][pid] for pid in skip), key=lambda r: r[0]):
-            if base > at:
-                spans.append((at, base))
-            at = base + len(m.tris)
-        if b["ntri"] > at:
-            spans.append((at, b["ntri"]))
-        for a, e in spans:
-            GL.glDrawElements(GL.GL_TRIANGLES, (e - a) * 3, GL.GL_UNSIGNED_INT, self._idx_ptr(a))
-
     def _idx_ptr(self, tri_start):
         """Index-data pointer for drawing from triangle `tri_start` (an offset into the GPU buffer, or a
         slice of the array when buffers aren't available)."""
@@ -945,102 +940,198 @@ class Viewport(QOpenGLWidget):
         GL.glDisableClientState(GL.GL_NORMAL_ARRAY)
         GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
 
-    def _draw_edge_batch(self, key="E"):
+    def _runs(self, keep, key=None):
+        """(first, count) runs of the batch's triangles (or, given an edge kind, its edge-line vertices of that kind)
+        belonging to the parts keep(pid) is true for, joined where they follow on."""
+        b = self._batch
+        if key is None:
+            items = [(st, len(m.tris)) for pid, (st, m, _c) in b["ranges"].items() if keep(pid)]
+        else:
+            items = [r[key] for pid, r in b.get("eranges", {}).items() if key in r and keep(pid)]
+        out = []
+        for st, n in sorted(items):
+            if n <= 0:
+                continue
+            if out and out[-1][0] + out[-1][1] == st:
+                out[-1] = (out[-1][0], out[-1][1] + n)
+            else:
+                out.append((st, n))
+        return out
+
+    def _draw_tris(self, keep=None):
+        """The bound batch's triangles: all of them, or those of the parts keep(pid) is true for."""
+        b = self._batch
+        if keep is None:
+            GL.glDrawElements(GL.GL_TRIANGLES, b["ntri"] * 3, GL.GL_UNSIGNED_INT, self._idx_ptr(0))
+            return
+        for st, n in self._runs(keep):
+            GL.glDrawElements(GL.GL_TRIANGLES, n * 3, GL.GL_UNSIGNED_INT, self._idx_ptr(st))
+
+    def _draw_edge_batch(self, key="E", keep=None):
         self._upload_batch()
         b = self._batch
         n = b["nedge"] if key == "E" else b.get("n" + key, 0)
         if not n:
             return
+        runs = [(0, n)] if keep is None else self._runs(keep, key)
         GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
         if self._vbos and key in self._vbos:
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._vbos[key])
             GL.glVertexPointer(3, GL.GL_FLOAT, 0, None)
-            GL.glDrawArrays(GL.GL_LINES, 0, n)
+            for st, k in runs:
+                GL.glDrawArrays(GL.GL_LINES, st, k)
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
         else:
             GL.glVertexPointer(3, GL.GL_FLOAT, 0, b[key])
-            GL.glDrawArrays(GL.GL_LINES, 0, n)
+            for st, k in runs:
+                GL.glDrawArrays(GL.GL_LINES, st, k)
         GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
 
-    def _draw_model_edges(self):
+    def _draw_model_edges(self, keep=None, alpha=1.0, hidden=True):
         """Part edges as the display options say: sharp edges; tangent edges shown, hidden or dashed; open
-        (boundary) edges in their own colour; and with Hidden edges visible, the ones behind faces dashed."""
+        (boundary) edges in their own colour; and with Hidden edges visible, the ones behind faces dashed. keep:
+        only the parts keep(pid) is true for; alpha: how opaque."""
         mode = self.render_mode
         tangent = self.tangent_edges
         if mode != "shaded":
-            GL.glColor3f(*theme.EDGE)
-            self._draw_edge_batch("E")
+            GL.glColor4f(*theme.EDGE, alpha)
+            self._draw_edge_batch("E", keep)
             if tangent == "visible":
-                self._draw_edge_batch("Et")
+                self._draw_edge_batch("Et", keep)
             elif tangent == "phantom":
                 GL.glEnable(GL.GL_LINE_STIPPLE)
                 GL.glLineStipple(2, 0x0F0F)
-                self._draw_edge_batch("Et")
+                self._draw_edge_batch("Et", keep)
                 GL.glDisable(GL.GL_LINE_STIPPLE)
             if not self.highlight_boundary:
-                self._draw_edge_batch("Eb")
+                self._draw_edge_batch("Eb", keep)
         if self.highlight_boundary:
             GL.glLineWidth(3.0)
-            GL.glColor3f(*BOUNDARY_COLOR)
-            self._draw_edge_batch("Eb")
+            GL.glColor4f(*BOUNDARY_COLOR, alpha)
+            self._draw_edge_batch("Eb", keep)
             GL.glLineWidth(1.4)
-        if self.hidden_edges == "visible" and mode in ("shaded_edges", "unshaded"):
+        if hidden and self.hidden_edges == "visible" and mode in ("shaded_edges", "unshaded"):
             # the edges behind faces: only where something nearer is already drawn
             GL.glDepthFunc(GL.GL_GREATER)
             GL.glDepthMask(GL.GL_FALSE)
             GL.glEnable(GL.GL_LINE_STIPPLE)
             GL.glLineStipple(2, 0x3333)
             GL.glLineWidth(1.0)
-            GL.glColor3f(*HIDDEN_EDGE_COLOR)
-            self._draw_edge_batch("E")
+            GL.glColor4f(*HIDDEN_EDGE_COLOR, alpha)
+            self._draw_edge_batch("E", keep)
             if tangent != "hidden":
-                self._draw_edge_batch("Et")
-            self._draw_edge_batch("Eb")
+                self._draw_edge_batch("Et", keep)
+            self._draw_edge_batch("Eb", keep)
             GL.glDisable(GL.GL_LINE_STIPPLE)
             GL.glDepthMask(GL.GL_TRUE)
             GL.glDepthFunc(GL.GL_LEQUAL)
             GL.glLineWidth(1.4)
 
-    PREVIEW_ALPHA = 0.42
+    PREVIEW_ALPHA = 0.42            # its result over the parts before it, at the Preview slider's default
+    DEFAULT_PREVIEW_MIX = 0.5
+
+    def preview_alphas(self, mix=None):
+        """How opaque the parts an open feature replaces (as they were before it) and its result are drawn, at a
+        Preview slider position (#94), as Onshape's: 0 the model before the feature; up to the middle (the default)
+        its result comes in see-through over it; on to 1 the parts it replaces fade out and the result turns solid,
+        the model after it. (before, after)"""
+        m = min(max(float(self.preview_mix if mix is None else mix), 0.0), 1.0)
+        d = self.DEFAULT_PREVIEW_MIX
+        if m <= d:
+            return 1.0, self.PREVIEW_ALPHA * m / d
+        f = (m - d) / (1.0 - d)
+        return 1.0 - f, self.PREVIEW_ALPHA + (1.0 - self.PREVIEW_ALPHA) * f
+
+    def set_preview_mix(self, mix):
+        self.preview_mix = min(max(float(mix), 0.0), 1.0)
+        self.update()
+
+    def _fading(self):
+        """The parts before the open feature that are drawn fading out (the Preview slider past the middle)."""
+        if not self.replaced or self.render_mode == "translucent" or self._batch is None:
+            return set()
+        return set(self.replaced) if self.preview_alphas()[0] < 1.0 else set()
+
+    def _glass(self):
+        """The parts drawn see-through: those the open Frame tool's path lies on (in Translucent every part is)."""
+        if not self.glass or self.render_mode == "translucent" or self._batch is None:
+            return set()
+        return {pid for pid in self.glass if pid in self._batch["ranges"]}
 
     def _draw_preview(self):
         """The open feature's result over the parts as they were before it, as Onshape blends the model before and
-        after a feature: its nearest surfaces tinted see-through, then its edges. The result is drawn over those
-        parts (its own depth only), so what it removes shows too (a hole, a fillet's round inside the corner). Then
-        the parts before it hide what's behind them again, so their edges, highlights and the dialog's selections
-        are drawn on them as usual."""
+        after a feature. At the Preview slider's default: its nearest surfaces tinted see-through, then its edges.
+        The result is drawn over the parts it replaces (it is hidden only by the parts it leaves alone), so what it
+        removes shows too (a hole, a fillet's round inside the corner). Slid towards After, the parts it replaces
+        fade out (they aren't in the scene's own pass then) and the result turns solid; towards Before, the result
+        fades away. Then the parts before it hide what's behind them again, so their edges, highlights and the
+        dialog's selections are drawn on them as usual."""
         mode = self.render_mode
-        GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
+        before_a, after_a = self.preview_alphas()
+        fade = self._fading()
+        b = self._batch
+        tris = b is not None and b["ntri"] > 0
         GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
         GL.glPolygonOffset(1.0, 1.0)
-        GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
-        for _pid, m, _c in self.preview:
-            self._draw_mesh(m)
-        GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
-        if mode != "unshaded":
-            GL.glEnable(GL.GL_LIGHTING)
+        if fade and before_a > 0:
+            # the parts it replaces, as they were before it, fading out
             GL.glDepthMask(GL.GL_FALSE)
-            for _pid, m, c in self.preview:
-                GL.glColor4f(*[float(x) for x in c[:3]], self.PREVIEW_ALPHA)
-                self._draw_mesh(m)
-            GL.glDepthMask(GL.GL_TRUE)
-        lines = self._preview_lines
-        if mode != "shaded" and lines is not None:
+            if mode != "unshaded" and tris:
+                GL.glEnable(GL.GL_LIGHTING)
+                self._bind_batch(colors=True)
+                GL.glBlendColor(0, 0, 0, float(before_a))
+                GL.glBlendFuncSeparate(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA, GL.GL_ONE,
+                                       GL.GL_ONE_MINUS_SRC_ALPHA)
+                self._draw_tris(lambda pid: pid in fade)
+                GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE,
+                                       GL.GL_ONE_MINUS_SRC_ALPHA)
+                self._unbind_batch()
             GL.glDisable(GL.GL_LIGHTING)
             GL.glLineWidth(1.4)
-            GL.glColor3f(*theme.EDGE)
-            GL.glEnableClientState(GL.GL_VERTEX_ARRAY)          # (all its edges in one go: big parts stay quick)
-            GL.glVertexPointer(3, GL.GL_FLOAT, 0, lines)
-            GL.glDrawArrays(GL.GL_LINES, 0, len(lines))
-            GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
-            GL.glEnable(GL.GL_LIGHTING)
+            self._draw_model_edges(lambda pid: pid in fade, before_a, hidden=False)
+            GL.glDepthMask(GL.GL_TRUE)
         GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
-        b = self._batch
-        if mode != "translucent" and b is not None and b["ntri"]:
+        if after_a > 0:
             GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
-            self._bind_batch(colors=False)
-            GL.glDrawElements(GL.GL_TRIANGLES, b["ntri"] * 3, GL.GL_UNSIGNED_INT, self._idx_ptr(0))
-            self._unbind_batch()
+            skip = self.replaced | self._glass()
+            if tris and mode != "translucent" and len(skip) < len(b["ranges"]):
+                # the parts it leaves alone still hide what's behind them (not the see-through ones: a Frame's
+                # members inside the part its path lies on show)
+                self._bind_batch(colors=False)
+                self._draw_tris(lambda pid: pid not in skip)
+                self._unbind_batch()
+            for _pid, m, _c in self.preview:
+                self._draw_mesh(m)
+            GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
+            if mode != "unshaded":
+                GL.glEnable(GL.GL_LIGHTING)
+                GL.glDepthMask(GL.GL_FALSE)
+                for _pid, m, c in self.preview:
+                    GL.glColor4f(*[float(x) for x in c[:3]], after_a)
+                    self._draw_mesh(m)
+                GL.glDepthMask(GL.GL_TRUE)
+            lines = self._preview_lines
+            if mode != "shaded" and lines is not None:
+                GL.glDisable(GL.GL_LIGHTING)
+                GL.glLineWidth(1.4)
+                GL.glColor4f(*theme.EDGE, min(1.0, after_a / self.PREVIEW_ALPHA))
+                GL.glEnableClientState(GL.GL_VERTEX_ARRAY)      # (all its edges in one go: big parts stay quick)
+                GL.glVertexPointer(3, GL.GL_FLOAT, 0, lines)
+                GL.glDrawArrays(GL.GL_LINES, 0, len(lines))
+                GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
+                GL.glEnable(GL.GL_LIGHTING)
+            GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
+        if mode != "translucent":
+            # what's drawn next is hidden as the view shows things: by the parts before it, or where they are
+            # fading out, by its result
+            GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
+            if tris:
+                self._bind_batch(colors=False)
+                self._draw_tris((lambda pid: pid not in fade) if fade else None)
+                self._unbind_batch()
+            if fade and after_a > 0:
+                for _pid, m, _c in self.preview:
+                    self._draw_mesh(m)
             GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
 
     def _draw_mesh(self, m, tris=None):
@@ -1155,13 +1246,16 @@ class Viewport(QOpenGLWidget):
             mode = self.render_mode
             self._use_shiny(mode != "unshaded")
             self._bind_batch(colors=True)
+            fade = self._fading()                    # (the parts an open feature replaces, fading: drawn with it)
             # see-through parts (the open Frame tool's path lies on them: its members may sit inside) are left out
-            # of the solid pass and blended over it — in Translucent everything already is
-            glass = [pid for pid in self.glass if pid in b["ranges"]] if mode != "translucent" else []
+            # of the solid pass too, and blended over it; in Translucent everything already is
+            glass = self._glass() - fade
+            out = fade | glass
+            keep = (lambda pid: pid not in out) if out else None
             if mode == "unshaded":
                 # no shading: the faces only hide the edges behind them (they fill the depth buffer)
                 GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
-                self._draw_batch(b, glass)
+                self._draw_tris(keep)
                 GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
             elif mode == "translucent":
                 # see-through: no depth written, so every edge shows; one constant opacity for all parts
@@ -1174,20 +1268,18 @@ class Viewport(QOpenGLWidget):
                                        GL.GL_ONE_MINUS_SRC_ALPHA)
                 GL.glDepthMask(GL.GL_TRUE)
             else:
-                self._draw_batch(b, glass)
+                self._draw_tris(keep)
                 if glass:
                     GL.glDepthMask(GL.GL_FALSE)
                     GL.glBlendColor(0, 0, 0, float(self.translucency))
                     GL.glBlendFuncSeparate(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA, GL.GL_ONE,
                                            GL.GL_ONE_MINUS_SRC_ALPHA)
-                    for pid in glass:
-                        base, m, _color = b["ranges"][pid]
-                        GL.glDrawElements(GL.GL_TRIANGLES, len(m.tris) * 3, GL.GL_UNSIGNED_INT, self._idx_ptr(base))
+                    self._draw_tris(lambda pid: pid in glass)
                     GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE,
                                            GL.GL_ONE_MINUS_SRC_ALPHA)
                     GL.glDepthMask(GL.GL_TRUE)
             GL.glDisableClientState(GL.GL_COLOR_ARRAY)
-            if self.preview:
+            if self.preview or self.replaced:
                 self._unbind_batch()
                 self._draw_preview()
                 self._bind_batch(colors=False)
@@ -1241,7 +1333,8 @@ class Viewport(QOpenGLWidget):
         GL.glLineWidth(1.4)
         GL.glColor3f(*theme.EDGE)
         if b is not None:
-            self._draw_model_edges()
+            fade = self._fading()
+            self._draw_model_edges((lambda pid: pid not in fade) if fade else None)
         hl = [pk for pk in list(self.selection) + ([self.hover] if self.hover is not None else []) if pk.kind == "edge"]
         if hl:
             meshes = {pid: m for pid, m, _ in self.parts}
