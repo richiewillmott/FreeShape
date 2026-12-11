@@ -608,12 +608,14 @@ class Sketcher:
                     best = (d, (q, (pid, ei, "on")))
         return best[1]
 
-    def _model_point(self, uv, snap):
+    def _model_point(self, uv, snap, pid=None):
         """A sketch point for a click snapped to the face being sketched on: a fixed point on a corner, edge
-        midpoint or centre (so you can dimension from it), or a point held on the projected edge."""
+        midpoint or centre (so you can dimension from it), or a point held on the projected edge. pid: an existing
+        point to hold there instead (one dragged onto the face's edges, #117)."""
         sk = self.sk
         if snap[0] == "mpt":
-            pid = sk.add_point(*uv)
+            if pid is None:
+                pid = sk.add_point(*uv)
             sk.add_constraint("fix", pid, value=[float(uv[0]), float(uv[1])])
             return pid
         part, ei, _w = snap[1]
@@ -625,7 +627,8 @@ class Sketcher:
             eid = self._use_edge(vp, _Pk(), construction=True, undo=False)
             if eid in sk.entities:
                 sk.entities[eid]["helper"] = True
-        pid = sk.add_point(*uv)
+        if pid is None:
+            pid = sk.add_point(*uv)
         if eid in sk.entities and sk.entities[eid]["type"] in ("line", "circle", "arc"):
             sk.add_constraint("point_on", pid, eid)
         else:
@@ -742,6 +745,16 @@ class Sketcher:
                     self.sk.add_constraint(ctype, src, pid)
             return pid
         pid = self.sk.add_point(*uv)
+        self._hold_to_snap(pid, snap)
+        for ctype, ref in (cons or []):
+            src = self._source_point(ref)
+            if src and src != pid:
+                self.sk.add_constraint(ctype, src, pid)
+        return pid
+
+    def _hold_to_snap(self, pid, snap):
+        """Constrain point pid to what it was snapped to: on a curve, a midpoint, an intersection, a circle's
+        quadrant or a rectangle's centre (a snap to another point is left to the caller)."""
         if snap and snap[0] in ("on", "tan"):
             self.sk.add_constraint("point_on", pid, snap[1])
         elif snap and snap[0] == "mid":
@@ -762,11 +775,58 @@ class Sketcher:
                 diag = self.sk.add_line(a, b, True)
                 self.sk.entities[diag]["helper"] = True
             self.sk.add_constraint("midpoint", pid, diag)
-        for ctype, ref in (cons or []):
-            src = self._source_point(ref)
-            if src and src != pid:
-                self.sk.add_constraint(ctype, src, pid)
-        return pid
+
+    # ---- a point dragged with Select snaps as a point being drawn does, and is held there on release (#117)
+    def _dragging_point(self) -> bool:
+        """Is a point being dragged with Select (so its snap marker and guides are drawn)?"""
+        d = self._drag
+        return bool(d and d.get("pushed") and d.get("kind") == "point" and self.tool == "select")
+
+    def _drag_exclude(self, pid) -> set:
+        """What a dragged point mustn't snap to: itself, the curves it belongs to (and their other points), and
+        the points already coincident with it — they all move with it."""
+        sk = self.sk
+        own = {eid for eid in sk.entities if pid in sk.entity_points(eid)}
+        out = {pid} | own
+        for eid in own:
+            out.update(sk.entity_points(eid))
+        for c in sk.constraints:
+            if c["type"] == "coincident" and pid in c["refs"]:
+                out.update(c["refs"])
+        return out
+
+    def _drag_point_snap(self, vp, x, y, pid):
+        """(uv, snap) for point pid dragged to screen (x, y): snapped to a point, curve, midpoint … if one is near,
+        else (the plain mouse position, None). The horizontal / vertical guides show but add nothing."""
+        uv, snap = self.snap(vp, x, y, exclude=self._drag_exclude(pid))
+        if snap is not None and snap[0] == "tan":
+            snap = ("on", snap[1])
+        return uv, snap
+
+    def _hold_dragged(self, vp, pid, snap, bad0=()):
+        """A dragged point let go on what it snapped to: coincident with a point, or held on the curve, midpoint
+        … as a click there would be. Nothing is added if the sketch's other constraints won't allow it."""
+        sk = self.sk
+        saved = sk.to_dict()
+        before = {c["id"] for c in sk.constraints}
+        if snap[0] == "point":
+            other = snap[1]
+            if other == pid or any(c["type"] == "coincident" and set(c["refs"]) == {pid, other}
+                                   for c in sk.constraints):
+                return
+            sk.add_constraint("coincident", pid, other)
+        elif snap[0] in ("mpt", "medge"):
+            self._model_point(np.array(sk.points[pid], float), snap, pid=pid)
+        elif snap[0] in ("on", "mid") and any(c["type"] in ("point_on", "midpoint", "arc_midpoint") and
+                                              c["refs"] == [pid, snap[1]] for c in sk.constraints):
+            return                                       # (held there already)
+        else:
+            self._hold_to_snap(pid, snap)
+        new = [c["id"] for c in sk.constraints if c["id"] not in before]
+        if new and not self._solve_without_new_failures(bad0, keep=new):
+            sk.__dict__.update(Sketch.from_dict(saved).__dict__)
+            sk.solve(ignore=bad0)
+            self._flash(vp, "Not joined there: the sketch's other constraints don't allow it")
 
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
@@ -899,6 +959,7 @@ class Sketcher:
             d["pushed"] = True
             d["orig"] = self.sk.to_dict()
             d["bad0"] = self._failing_now(d["orig"])
+            self._rectangle_snap_cache = None
         sk = self.sk
         kind, i = d["kind"], d["id"]
         delta = uv - d["start"]
@@ -918,7 +979,15 @@ class Sketcher:
         if kind == "point":
             if i == ORIGIN:
                 return
-            sk.points[i] = (np.array(base.points[i]) + delta).tolist()
+            # snapped (with the sketch as it was before the drag, so what it snaps to stays put): onto that point,
+            # curve, midpoint …; held there when let go. Shift: no snapping, as when drawing (#117)
+            self._snap_disabled = bool(e is not None and e.modifiers() & Qt.ShiftModifier)
+            s_uv, snap = self._drag_point_snap(vp, x, y, i)
+            d["snap"] = snap
+            target = np.asarray(s_uv, float) if s_uv is not None and (snap is not None or self.infer_hits) else \
+                np.array(base.points[i]) + delta
+            self.cursor_uv, self.snap_info = target, snap
+            sk.points[i] = target.tolist()
             weights = {(i, 0): 1e3, (i, 1): 1e3}
         elif kind == "entity":
             ent = sk.entities[i]
@@ -988,6 +1057,9 @@ class Sketcher:
         self._drag = None
         if self.tool == "select" and d:
             if d.get("pushed"):
+                if d["kind"] == "point" and d.get("snap") is not None:
+                    self._hold_dragged(vp, d["id"], d["snap"], d.get("bad0", ()))     # (#117)
+                self.snap_info, self.infer_hits, self.model_hover = None, [], None
                 self.changed(True)
             elif d.get("toggle") and not moved:
                 if d["id"] in self.selection:
@@ -3267,7 +3339,7 @@ class Sketcher:
                 strip(_arc_pts(c, a, b))
         GL.glDisable(GL.GL_LINE_STIPPLE)
         # yellow dotted alignment guides (horizontal / vertical inference from a hovered point or midpoint)
-        if self.infer_hits and (self.tool in DRAW_TOOLS or self.tool == "slot"):
+        if self.infer_hits and (self.tool in DRAW_TOOLS or self.tool == "slot" or self._dragging_point()):
             GL.glColor3f(0.96, 0.78, 0.08)
             GL.glLineWidth(1.4)
             GL.glEnable(GL.GL_LINE_STIPPLE)
@@ -3280,7 +3352,7 @@ class Sketcher:
             GL.glDisable(GL.GL_LINE_STIPPLE)
         # the part edge being snapped to
         mh = getattr(self, "model_hover", None)
-        if mh and (self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot")):
+        if mh and (self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot") or self._dragging_point()):
             for pid_, ei_, uvs_, _p in getattr(self, "_mgeo", []):
                 if (pid_, ei_) == mh[:2]:
                     GL.glLineWidth(3)
@@ -3291,7 +3363,7 @@ class Sketcher:
                     GL.glEnd()
                     GL.glLineWidth(1)
         # snap marker
-        if self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot"):
+        if self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot") or self._dragging_point():
             GL.glPointSize(8)
             GL.glColor3f(*(theme.HOVER if self.snap_info else theme.SKETCH_FREE))
             GL.glBegin(GL.GL_POINTS)

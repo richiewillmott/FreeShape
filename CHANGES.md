@@ -19,6 +19,14 @@
   Onshape: slide it left to see the model before the feature, right to see it after (the parts it changes fade out
   and its result turns solid). It starts in the middle, the feature's result see-through over the parts before it;
   double-click it to put it back there. Clicks still land on the parts before the feature wherever it is.
+- **Dragged sketch points snap and join** (#117) — a point dragged with Select now snaps to points, curves,
+  midpoints and the face's edges as a point being drawn does, with the same marker and horizontal / vertical guides,
+  and is held there when you let go: coincident with a point, on a curve, at a midpoint. Drag an arc's end onto a
+  line's end and they're joined. Hold Shift to drag without snapping. A point never snaps to its own curves, and
+  nothing is added where the sketch's other constraints won't allow it. Thanks to otaolafranc for reporting it.
+- **A closed feature's preview no longer comes back** — a feature dialog draws its preview just after each change;
+  closed in that moment (Cancel, ✓, or opening another feature), the preview could still run and draw the closed
+  feature over the view, its picks and see-through parts back after Cancel, or over the next feature opened.
 
 ## 3.1.0
 

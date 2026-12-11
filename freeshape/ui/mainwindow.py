@@ -1612,6 +1612,9 @@ class MainWindow(QMainWindow):
             stop = getattr(self.dialog, "_stop_shift_filter", None)
             if stop is not None:
                 stop()                                   # (its app-wide listeners go now, not when Qt deletes it)
+            timer = getattr(self.dialog, "_timer", None)
+            if timer is not None:
+                timer.stop()     # a preview it had queued mustn't run once it's closed: it would draw over the view
             self.dialog.hide()
             self.dialog.deleteLater()
         self.dialog = None

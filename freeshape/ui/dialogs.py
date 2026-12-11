@@ -3445,6 +3445,8 @@ class FeatureDialog(_ResizableFrame):
             self.adjustSize()
 
     def _do_preview(self):
+        if getattr(self.main, "dialog", None) is not self:
+            return              # closed (or another feature's open now): its preview would draw over that one's
         self.feature["name"] = self.title.text().strip() or self.feature["name"]
         vp = self.main.viewport
         if not self._op_chosen and vp._manip_drag is None:
