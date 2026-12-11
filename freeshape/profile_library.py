@@ -11,9 +11,14 @@ row of `sizes`, after the size's name. Dimensions are in mm.
 
 The built-in library is assets/profiles.json. Your own library is a file of the same form, profiles.json in
 FreeShape's data folder (user_path()): a family in it with the id of a built-in one takes its place, sizes and all;
-any other is added after the built-in ones. The file is read again whenever it has changed."""
+any other is added after the built-in ones. The file is read again whenever it has changed.
+
+save_user() writes your library, save_file() any library file; a family's size table also goes to and from CSV
+(sizes_csv(), read_sizes_csv()): a row of headings — name, then the dimensions — and a row for each size."""
 from __future__ import annotations
 
+import csv
+import io
 import json
 import os
 
@@ -51,6 +56,23 @@ SHAPES = {
 }
 
 
+# What each dimension is, for the library window's columns
+DIM_LABELS = {
+    "square_tube": dict(a="side", t="wall thickness", r="outside corner radius (empty: from the thickness)"),
+    "rect_tube": dict(w="width", h="height", t="wall thickness",
+                      r="outside corner radius (empty: from the thickness)"),
+    "round_tube": dict(d="outside diameter", t="wall thickness"),
+    "angle": dict(a="leg along X", b="leg along Y", t="thickness", r="root radius",
+                  r2="toe radius (empty: half the root radius)"),
+    "channel": dict(h="height", b="flange width", tw="web thickness", tf="flange thickness (at half its width)",
+                    r="root radius", r2="toe radius", slope="taper of the flanges' inner faces (UPN: 0.08)"),
+    "i_beam": dict(h="height", b="flange width", tw="web thickness", tf="flange thickness", r="root radius"),
+    "flat_bar": dict(w="width", h="thickness"),
+    "square_bar": dict(a="side"),
+    "round_bar": dict(d="diameter"),
+}
+
+
 class LibraryError(ValueError):
     """A library file that can't be used; the message says what is wrong with it."""
 
@@ -80,6 +102,10 @@ def read_family(raw):
             values = {k: float(v) for k, v in zip(dims, row[1:])}
         except (TypeError, ValueError):
             raise LibraryError(f"{fid} {row[0]}: its dimensions must be numbers") from None
+        low = [k for k, v in values.items() if not (v > 0 if k in shape["dims"] else v >= 0)]
+        if low:
+            raise LibraryError(f"{fid} {row[0]}: {low[0]} must be "
+                               + ("more than 0" if low[0] in shape["dims"] else "0 or more"))
         if row[0] in sizes or row[0] == "custom":
             raise LibraryError(f"{fid}: the size name {row[0]!r} can't be used"
                                + (" twice" if row[0] in sizes else ""))
@@ -112,6 +138,120 @@ def load_file(path):
     except (OSError, ValueError) as e:
         raise LibraryError(f"{os.path.basename(path)} can't be read: {e}") from None
     return read_library(data)
+
+
+def _number(v):
+    return int(v) if float(v).is_integer() else float(v)
+
+
+def family_data(fam):
+    """A family in its form in a library file (what read_family() reads)."""
+    return dict(id=fam["id"], label=fam["label"], short=fam["short"], shape=fam["shape"], standard=fam["standard"],
+                default=fam["default"], dims=list(fam["dims"]),
+                sizes=[[name] + [_number(values[k]) for k in fam["dims"]] for name, values in fam["sizes"].items()])
+
+
+def library_data(fams):
+    """A library file's content for the families `fams` ({id: family}, or a list of them)."""
+    fams = list(fams.values()) if isinstance(fams, dict) else list(fams)
+    return {"version": 1, "families": [family_data(f) for f in fams]}
+
+
+def _rows(data):
+    out = ["{", f' "version": {json.dumps(data["version"])},', ' "families": [']
+    for i, fam in enumerate(data["families"]):
+        head = {k: v for k, v in fam.items() if k != "sizes"}
+        out.append("  " + json.dumps(head, ensure_ascii=False)[:-1] + ', "sizes": [')
+        out += ["   " + json.dumps(row, ensure_ascii=False) + ("," if j < len(fam["sizes"]) - 1 else "")
+                for j, row in enumerate(fam["sizes"])]
+        out.append("  ]}" + ("," if i < len(data["families"]) - 1 else ""))
+    return "\n".join(out + [" ]", "}"]) + "\n"
+
+
+def save_file(path, fams):
+    """Write the families `fams` as a library file (a size to a line, so it reads and compares well). They are
+    checked first: LibraryError if they wouldn't be read back."""
+    data = library_data(fams)
+    read_library(data)
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(folder, exist_ok=True)
+        tmp = path + ".part"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(_rows(data))
+        os.replace(tmp, path)                           # (the file is never left half written)
+    except OSError as e:
+        raise LibraryError(f"{os.path.basename(path)} can't be written: {e}") from None
+
+
+def save_user(fams):
+    """Make `fams` your own library. With no families the file is taken away: the built-in library alone."""
+    global _user
+    path = user_path()
+    if fams:
+        save_file(path, fams)
+    else:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise LibraryError(f"{os.path.basename(path)} can't be removed: {e}") from None
+    _user = (None, {}, "")                              # (read it again, even if written within the clock's tick)
+
+
+def sizes_csv(fam) -> str:
+    """A family's size table as CSV: the headings (name and the dimensions), then a row for each size."""
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(["name"] + list(fam["dims"]))
+    for name, values in fam["sizes"].items():
+        w.writerow([name] + ["%g" % values[k] for k in fam["dims"]])
+    return out.getvalue()
+
+
+def read_sizes_csv(text, shape):
+    """(dims, sizes) as a library file has them, from a size table in CSV for a family of the shape `shape`.
+    The first row names the columns: the size's name first, then the shape's dimensions in any order. Columns may
+    be separated by commas, semicolons or tabs; with semicolons or tabs a decimal comma is read too (as
+    spreadsheets write it in many languages). A dimension that sizes may leave out is left out of the family when
+    its column is empty."""
+    sh = SHAPES[shape]
+    lines = [ln for ln in text.lstrip("\ufeff").splitlines() if ln.strip(" ;,\t")]
+    if not lines:
+        raise LibraryError("The file has no size table")
+    sep = max(";\t,", key=lines[0].count)
+    table = [[c.strip() for c in row] for row in csv.reader(lines, delimiter=sep)]
+    cols = [c.lower() for c in table[0][1:]]
+    while cols and not cols[-1]:
+        cols.pop()
+    known = sh["dims"] + sh["optional"]
+    wrong = [c for c in cols if c not in known] or [c for c in set(cols) if cols.count(c) > 1]
+    missing = [d for d in sh["dims"] if d not in cols]
+    if wrong or missing:
+        raise LibraryError(f"The first row must name the columns: name, {', '.join(sh['dims'])}"
+                           + (f" and, if wanted, {', '.join(sh['optional'])}" if sh["optional"] else "")
+                           + (f" (it has {wrong[0]!r})" if wrong else f" (it has no {missing[0]})"))
+    sizes = []
+    for row in table[1:]:
+        row = row + [""] * (len(cols) + 1 - len(row))
+        if not row[0] or any(row[len(cols) + 1:]):
+            raise LibraryError(f"A row is the size's name and {len(cols)} numbers: {sep.join(row)}")
+        values = []
+        for c, cell in zip(cols, row[1:]):
+            cell = cell.replace(",", ".") if sep != "," else cell
+            try:
+                values.append(_number(float(cell)) if cell else None)
+            except ValueError:
+                raise LibraryError(f"{row[0]}: {c} must be a number, not {cell!r}") from None
+        sizes.append([row[0]] + values)
+    keep = [i for i, c in enumerate(cols) if c in sh["dims"] or any(s[i + 1] is not None for s in sizes)]
+    for s in sizes:
+        gap = [cols[i] for i in keep if s[i + 1] is None]
+        if gap:
+            raise LibraryError(f"{s[0]}: {gap[0]} is missing" + ("" if gap[0] in sh["dims"] else
+                                                                  " (give it for every size, or for none)"))
+    return [cols[i] for i in keep], [[s[0]] + [s[i + 1] for i in keep] for s in sizes]
 
 
 _builtin = None

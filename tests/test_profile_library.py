@@ -147,3 +147,81 @@ def test_a_file_of_yours_that_cant_be_used_is_left_out_and_says_why(own):
     assert PL.families() is PL.builtin() and "tee: unknown shape 'star'" in PL.user_error()
     own([TEE])
     assert "tee" in PL.families() and PL.user_error() == ""
+
+
+# -------------------------------------------------------------------------------------- writing, and CSV
+
+def test_a_library_is_written_as_it_is_read(tmp_path):
+    path = str(tmp_path / "out" / "library.json")
+    PL.save_file(path, PL.builtin())
+    assert PL.load_file(path) == PL.builtin()
+    assert json.load(open(path, encoding="utf-8")) == json.load(open(PL.BUILTIN, encoding="utf-8"))
+    text = open(path, encoding="utf-8").read()
+    assert '\n   ["40x40x3", 40, 3],\n' in text and not os.path.exists(path + ".part")     # a size to a line
+    PL.save_file(path, [PL.builtin()["ipe"]])                                   # (a list of families will do)
+    assert list(PL.load_file(path)) == ["ipe"]
+
+
+def test_a_library_that_wouldnt_be_read_back_isnt_written(tmp_path):
+    path = str(tmp_path / "library.json")
+    bad = dict(PL.read_family(TEE), sizes={})
+    with pytest.raises(PL.LibraryError, match="tee: a family needs at least one size"):
+        PL.save_file(path, [bad])
+    assert not os.path.exists(path)
+    open(path, "w").close()                                                     # a file where a folder is wanted
+    with pytest.raises(PL.LibraryError, match="y.json can't be written"):
+        PL.save_file(str(tmp_path / "library.json" / "y.json"), [])
+
+
+def test_saving_your_library_and_taking_it_away(own):
+    PL.save_user([PL.read_family(TEE)])
+    assert list(PL.user()) == ["tee"] and PL.entry("tee", "30x4")["dims"] == dict(w=30.0, h=4.0)
+    PL.save_user([PL.read_family(dict(TEE, sizes=[["30x4", 30, 5]]))])          # (straight after: still read again)
+    assert PL.entry("tee", "30x4")["dims"]["h"] == 5.0
+    PL.save_user({})
+    assert not os.path.exists(PL.user_path()) and PL.families() is PL.builtin()
+    PL.save_user({})                                                            # (nothing to take away: no harm)
+
+
+def test_sizes_must_be_more_than_nothing():
+    with pytest.raises(PL.LibraryError, match="tee 30x4: h must be more than 0"):
+        PL.read_family(dict(TEE, sizes=[["30x4", 30, 0]]))
+    with pytest.raises(PL.LibraryError, match="shs 2x2: r must be 0 or more"):
+        PL.read_family(dict(SHS, sizes=[["2x2", 50.8, 3.2, -1]]))
+    assert PL.read_family(dict(SHS, sizes=[["2x2", 50.8, 3.2, 0]]))["sizes"]["2x2"]["r"] == 0.0
+
+
+def test_a_size_table_goes_to_csv_and_back():
+    for fam in PL.builtin().values():
+        dims, sizes = PL.read_sizes_csv(PL.sizes_csv(fam), fam["shape"])
+        assert PL.read_family(dict(PL.family_data(fam), dims=dims, sizes=sizes)) == fam
+    assert PL.sizes_csv(PL.read_family(TEE)) == "name,w,h\n30x4,30,4\n40x5,40,5\n"
+    assert PL.sizes_csv(PL.builtin()["chs"]).splitlines()[1] == "21.3x2.6,21.3,2.6"
+
+
+def test_csv_as_spreadsheets_write_it():
+    # semicolons and decimal commas, a byte order mark, columns in another order, an empty line, capitals
+    text = "\ufeffName;T;A\r\n50,8x3,2;3,2;50,8\r\n\r\n60x4;4;60\r\n;;\r\n"
+    assert PL.read_sizes_csv(text, "square_tube") == (["t", "a"], [["50,8x3,2", 3.2, 50.8], ["60x4", 4, 60]])
+    assert PL.read_sizes_csv("size\ta\tt\n40x2\t40\t2,5\n", "square_tube") == (["a", "t"], [["40x2", 40, 2.5]])
+    # a dimension sizes may leave out: left out when its column is empty, kept when every size gives it
+    assert PL.read_sizes_csv("name,a,t,r\n40x2,40,2,\n", "square_tube") == (["a", "t"], [["40x2", 40, 2]])
+    assert PL.read_sizes_csv("name,a,t,r\n40x2,40,2,0\n", "square_tube") == (["a", "t", "r"], [["40x2", 40, 2, 0]])
+    assert PL.read_sizes_csv("name,d\n", "round_bar") == (["d"], [])               # (no sizes yet)
+
+
+@pytest.mark.parametrize("text, shape, message", [
+    ("", "flat_bar", "The file has no size table"),
+    ("name,w\n30x4,30\n", "flat_bar", r"must name the columns: name, w, h \(it has no h\)"),
+    ("name,w,h,x\n", "flat_bar", r"\(it has 'x'\)"),
+    ("name,w,h,w\n", "flat_bar", r"\(it has 'w'\)"),
+    ("name,a\n", "square_tube", "name, a, t and, if wanted, r"),
+    ("name,w,h\n30x4,30,four\n", "flat_bar", "30x4: h must be a number, not 'four'"),
+    ("name,w,h\n30x4,30,\n", "flat_bar", "30x4: h is missing$"),
+    ("name,w,h\n,30,4\n", "flat_bar", "A row is the size's name and 2 numbers: ,30,4"),
+    ("name,w,h\n30x4,30,4,5\n", "flat_bar", "A row is the size's name and 2 numbers"),
+    ("name,a,t,r\n40x2,40,2,3\n50x2,50,2,\n", "square_tube", r"50x2: r is missing \(give it for every size"),
+])
+def test_csv_that_cant_be_used_says_why(text, shape, message):
+    with pytest.raises(PL.LibraryError, match=message):
+        PL.read_sizes_csv(text, shape)
