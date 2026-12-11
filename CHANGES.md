@@ -3,6 +3,26 @@
 
 ## Unreleased
 
+- **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
+  along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
+  sections (square, rectangular and round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar,
+  or a custom size) or your own sketch profile; alignment at the profile origin, the centroid, nine points of the
+  section, one of its corners or a sketch point you pick, with an optional X / Y offset (a picture of the profile in
+  the dialog shows the points, corners numbered, and takes clicks), an angle measured from a reference you pick,
+  mirroring (the members of a closed loop all run the same way, the profile's +X into the loop; on a picked flat face
+  its +Y points out of the face; along the edges of a picked part its axes follow the outward normals of the two faces
+  that meet at the edge, +Y out of one and +X out of the other, so a corner alignment closes the cage: bottom left
+  outside the part, top right inside it), *Lock profile faces*, *Merge tangent segments*, miter / butt / coped butt /
+  none corners with a flip arrow, per-corner overrides picked on the path's corner points (only corners can be
+  picked), and *Limit frame ends*; while the tool is open the parts its path lies on are drawn see-through, so members
+  that sit inside them show clearly. **Frame trim** trims ordered groups of segments against one another, or segments
+  to a face or plane. **Gusset** adds triangle or rectangle plates at the edges where two segments meet, centred or
+  aligned. **End cap** closes segment ends with a matching, rectangular or round plate, inside or on the end, with
+  fillet or chamfer corners. **Tag profile** gives a sketch profile its standard, description, alignment points and
+  cut list columns. **Cut list** collects the segments, gussets and end caps into a table (item, quantity, length, end
+  angles, description, standard, your columns and overrides) that follows the model: reorder and hide columns, copy it
+  or export CSV, and click a row to select its parts. Frame segments keep their cut list data through Transform,
+  Mirror, patterns and booleans.
 - **Clicks in an open feature land on the parts before it** (#109, PR #110 by Tanops) — while a feature's dialog is
   open, the view shows the parts as they were before it, and that's what you pick on; the feature's result is drawn
   over them, see-through, as in Onshape. A face clicked in a Fillet's or Chamfer's edges box is the face before the

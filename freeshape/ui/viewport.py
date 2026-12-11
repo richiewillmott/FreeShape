@@ -189,6 +189,8 @@ class Viewport(QOpenGLWidget):
         self.hidden_sketch_regions = False
         self.preview_tool = None  # mesh of a translucent tool body
         self.overlays = []        # [((field_key, index), ("mesh", Mesh) | ("poly", ndarray))] dialog selections
+        #                           also ("point", (xyz, pixels, rgb or None)): a dot of a fixed size on screen, as
+        #                           a sketch point. A key of None: drawn, but not under the mouse (no hover, no click)
         # lines a dialog draws to show something that isn't (yet) geometry — a fillet too big to make, in purple,
         # its edges in red, as Onshape does: [(polyline, (r, g, b), width)]. Not picked.
         self.outlines = []
@@ -256,6 +258,7 @@ class Viewport(QOpenGLWidget):
         self._preview_lines = None     # (their edges, as one array of line segments)
         self.replaced = set()          # parts before the open feature that it changes or removes
         self.preview_mix = self.DEFAULT_PREVIEW_MIX   # the dialogs' Preview slider: 0 before, 1 after (#94)
+        self.glass = set()             # parts drawn see-through: those the open Frame tool's path lies on
         self._orbiting = False
         self.last_click = None
         self._press = None
@@ -1046,6 +1049,12 @@ class Viewport(QOpenGLWidget):
             return set()
         return set(self.replaced) if self.preview_alphas()[0] < 1.0 else set()
 
+    def _glass(self):
+        """The parts drawn see-through: those the open Frame tool's path lies on (in Translucent every part is)."""
+        if not self.glass or self.render_mode == "translucent" or self._batch is None:
+            return set()
+        return {pid for pid in self.glass if pid in self._batch["ranges"]}
+
     def _draw_preview(self):
         """The open feature's result over the parts as they were before it, as Onshape blends the model before and
         after a feature. At the Preview slider's default: its nearest surfaces tinted see-through, then its edges.
@@ -1081,10 +1090,12 @@ class Viewport(QOpenGLWidget):
         GL.glClear(GL.GL_DEPTH_BUFFER_BIT)
         if after_a > 0:
             GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
-            if tris and mode != "translucent" and len(self.replaced) < len(b["ranges"]):
-                # the parts it leaves alone still hide what's behind them
+            skip = self.replaced | self._glass()
+            if tris and mode != "translucent" and len(skip) < len(b["ranges"]):
+                # the parts it leaves alone still hide what's behind them (not the see-through ones: a Frame's
+                # members inside the part its path lies on show)
                 self._bind_batch(colors=False)
-                self._draw_tris(lambda pid: pid not in self.replaced)
+                self._draw_tris(lambda pid: pid not in skip)
                 self._unbind_batch()
             for _pid, m, _c in self.preview:
                 self._draw_mesh(m)
@@ -1233,7 +1244,11 @@ class Viewport(QOpenGLWidget):
             self._use_shiny(mode != "unshaded")
             self._bind_batch(colors=True)
             fade = self._fading()                    # (the parts an open feature replaces, fading: drawn with it)
-            keep = (lambda pid: pid not in fade) if fade else None
+            # see-through parts (the open Frame tool's path lies on them: its members may sit inside) are left out
+            # of the solid pass too, and blended over it; in Translucent everything already is
+            glass = self._glass() - fade
+            out = fade | glass
+            keep = (lambda pid: pid not in out) if out else None
             if mode == "unshaded":
                 # no shading: the faces only hide the edges behind them (they fill the depth buffer)
                 GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
@@ -1251,6 +1266,15 @@ class Viewport(QOpenGLWidget):
                 GL.glDepthMask(GL.GL_TRUE)
             else:
                 self._draw_tris(keep)
+                if glass:
+                    GL.glDepthMask(GL.GL_FALSE)
+                    GL.glBlendColor(0, 0, 0, float(self.translucency))
+                    GL.glBlendFuncSeparate(GL.GL_CONSTANT_ALPHA, GL.GL_ONE_MINUS_CONSTANT_ALPHA, GL.GL_ONE,
+                                           GL.GL_ONE_MINUS_SRC_ALPHA)
+                    self._draw_tris(lambda pid: pid in glass)
+                    GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ONE,
+                                           GL.GL_ONE_MINUS_SRC_ALPHA)
+                    GL.glDepthMask(GL.GL_TRUE)
             GL.glDisableClientState(GL.GL_COLOR_ARRAY)
             if self.preview or self.replaced:
                 self._unbind_batch()
@@ -1499,11 +1523,15 @@ class Viewport(QOpenGLWidget):
         # ---- dialog selections (drawn on top of the preview)
         if self.overlays:
             GL.glDepthRange(0, 0.998)
+            dots = []
             for key, (kind, g) in self.overlays:
-                hov = self.hover is not None and self.hover.kind == "overlay" and self.hover.key == key
+                hov = key is not None and self.hover is not None and self.hover.kind == "overlay" \
+                    and self.hover.key == key
                 own = self.overlay_colors.get(key[0]) if isinstance(key, tuple) and self.overlay_colors else None
                 col = theme.HOVER if hov else own or theme.SELECT
-                if kind == "mesh":
+                if kind == "point":
+                    dots.append((g[0], float(g[1]) + (2.0 if hov else 0.0), col if hov or g[2] is None else g[2]))
+                elif kind == "mesh":
                     GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
                     GL.glPolygonOffset(-1.0, -1.0)
                     GL.glColor4f(*col, 0.85)
@@ -1517,6 +1545,17 @@ class Viewport(QOpenGLWidget):
                     GL.glLineWidth(4.0)
                     GL.glColor3f(*col)
                     self._draw_polyline(g)
+            if dots:
+                # dots last and over everything, each with a dark rim so it shows on a highlighted curve too
+                GL.glDisable(GL.GL_DEPTH_TEST)
+                for at, size, rgb in dots:
+                    for px, c in ((size + 3.0, theme.EDGE), (size, rgb)):
+                        GL.glPointSize(px)
+                        GL.glColor3f(*c)
+                        GL.glBegin(GL.GL_POINTS)
+                        GL.glVertex3f(*[float(v) for v in at])
+                        GL.glEnd()
+                GL.glEnable(GL.GL_DEPTH_TEST)
             GL.glDepthRange(0, 1)
             GL.glLineWidth(1.4)
 
@@ -2276,8 +2315,16 @@ class Viewport(QOpenGLWidget):
     def _pick_overlay(self, x, y, o, d):
         best_poly = (6.0, None)
         best_mesh = (np.inf, None)
+        best_dot = (9.0, None)                       # (as a sketch point: within a few pixels)
         for key, (kind, g) in self.overlays:
-            if kind == "poly":
+            if key is None:
+                continue                             # shown only
+            if kind == "point":
+                sx, sy = self.cam.to_screen(np.asarray([g[0]], float))[0][:2]
+                dist = math.hypot(float(sx) - x, float(sy) - y)
+                if dist < best_dot[0]:
+                    best_dot = (dist, key)
+            elif kind == "poly":
                 if len(g) < 2:
                     continue
                 S = self.cam.to_screen(np.asarray(g, float))
@@ -2288,6 +2335,8 @@ class Viewport(QOpenGLWidget):
                 t, _ = _ray_tris(o, d, g.verts, g.tris)
                 if t < best_mesh[0]:
                     best_mesh = (t, key)
+        if best_dot[1] is not None:
+            return Pick("overlay", best_dot[1])
         if best_poly[1] is not None:
             return Pick("overlay", best_poly[1])
         if best_mesh[1] is not None:

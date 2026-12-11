@@ -57,6 +57,10 @@ SHARED = {
                         "turns the faces into their outlines and back", "freeshape.ui.dialogs:FeatureDialog"),
     "mirror_end": ("Symmetric second end", "The other side is the first end mirrored over the sketch plane, "
                    "whatever its end type", "freeshape.features:run_extrude"),
+    "frame_record": ("Frame segment records", "Each frame part's profile, cut length, end angles and axis, kept "
+                     "through trims, end caps, moves, mirrors and patterns", "freeshape.frames:carry"),
+    "count_rows": ("Numbered rows", "+ Add / − Remove rows of settings in a dialog (groups, columns, overrides)",
+                   "freeshape.ui.dialogs:FeatureDialog"),
     "thicken": ("Thicken", "A solid from a face or surface: one side, the other, centred or two thicknesses",
                 "freeshape.more_features:thicken_shape"),
     "profile_control": ("Profile control", "How a swept profile turns along the path (keep orientation, lock "
@@ -296,6 +300,71 @@ FEATURES = {
         ("Parts to grow out to", None, DONE, ""),
         ("Extend profiles up to part", None, TODO, "the lines must reach the part already"),
         ("Draft", "draft", TODO, ""),
+    ]),
+    "frame": ("Frame", [
+        ("Library profiles", None, DONE, "EN sizes: square, rectangular and round tube, angle, UPN, IPE, HEA, "
+         "HEB, flat, square and round bar — or a custom size of any of them"),
+        ("Sketch profile", "profiles", DONE, "a closed sketch region; Tag profile names it"),
+        ("Sketch curves, edges, faces and vertices as the path", None, DONE,
+         "straight and curved segments; a face, a part or a whole sketch (clicked in the feature list) gives "
+         "its edges"),
+        ("Alignment", None, DONE, "profile origin, centroid, the nine box points, a tagged profile's own points; "
+         "also the profile's own corners, a sketch point picked on the profile, and an X / Y offset; a picture of "
+         "the profile in the dialog shows every point (corners numbered) and takes clicks"),
+        ("Lock profile faces", None, DONE, ""),
+        ("Merge tangent segments", None, DONE, ""),
+        ("Angle and angle reference", "axis", DONE,
+         "the angle is measured from the reference (no reference: no turn)"),
+        ("Mirror across Y axis", None, DONE, ""),
+        ("Default corner type: miter / butt / coped butt / none", None, DONE, ""),
+        ("Flip corner", "flip", DONE, ""),
+        ("Corner overrides", None, DONE,
+         "click a corner box, then the corner points on the path (only corners can be picked)"),
+        ("Limit frame ends", None, DONE, "a plane, face or part at the start and at the end"),
+        ("Segments named by profile and cut length", "frame_record", DONE, ""),
+    ]),
+    "frame_trim": ("Frame trim", [
+        ("Ordered groups", "count_rows", DONE, "up to 8 groups; each is trimmed by the groups before it"),
+        ("Face: parts to trim, face or plane to trim to", None, DONE, ""),
+        ("Side to keep", "flip", DONE, ""),
+        ("Trim to face boundaries", None, DONE, ""),
+        ("Keep all pieces / only the largest", None, DONE, ""),
+        ("Cut list follows the new length and end angle", "frame_record", DONE, ""),
+    ]),
+    "gusset": ("Gusset", [
+        ("Edges where two segments meet", None, DONE, "straight edges between flat faces, as Onshape"),
+        ("Triangle / rectangle", None, DONE, ""),
+        ("Length and thickness", None, DONE, ""),
+        ("Centered / aligned", None, DONE, ""),
+        ("Alignment entity and flip", "flip", DONE, "a vertex, edge or face; none: an end of the edge"),
+        ("Offset", None, DONE, ""),
+        ("Listed in the cut list", "frame_record", DONE, ""),
+    ]),
+    "end_cap": ("End cap", [
+        ("End faces", None, DONE, "square and mitred ends"),
+        ("Match profile / rectangle / circle / internal", None, DONE, ""),
+        ("Thickness, outwards or into the segment", "flip", DONE, "into the segment shortens it"),
+        ("Offset, outwards or inwards", "flip", DONE, ""),
+        ("Rectangle corners: sharp / fillet / chamfer", None, DONE, ""),
+        ("Internal: gap to the wall and distance from the end", None, DONE, ""),
+        ("Listed in the cut list", "frame_record", DONE, ""),
+    ]),
+    "tag_profile": ("Tag profile", [
+        ("Sketch profile", "profiles", DONE, ""),
+        ("Standard and description", None, DONE, ""),
+        ("Show default points", None, DONE, ""),
+        ("Additional alignment points", None, DONE, "sketch points of the profile's sketch"),
+        ("Add column", "count_rows", DONE, "up to 6 columns"),
+    ]),
+    "cut_list": ("Cut list", [
+        ("Select all frames / picked frames", None, DONE, ""),
+        ("Item, quantity, length, end angles, description, standard", "frame_record", DONE, ""),
+        ("Columns from tagged profiles", None, DONE, ""),
+        ("Column overrides", "count_rows", DONE, "up to 6; for all frames or picked ones"),
+        ("Move and hide columns", None, DONE, "right-click a column in the table; kept in the feature"),
+        ("Copy table / export CSV", None, DONE, ""),
+        ("Composite part per cut list", None, TODO, "FreeShape has no composite parts; the table stands for it"),
+        ("Table in drawings", None, TODO, ""),
     ]),
     "helix": ("Helix", [
         ("Around an axis, circle edge or cylinder", "axis", DONE, ""),

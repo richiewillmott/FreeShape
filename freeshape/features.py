@@ -216,12 +216,20 @@ class ModelState:
     names: dict = field(default_factory=dict)
     # bodies the feature being run made, with their faces' names, for naming.carry to pass on
     name_tools: list = field(default_factory=list)
+    # frames (see frames.py): part id -> what a frame segment, gusset or end cap is (profile, cut length, end
+    # angles, axis …), for Frame trim and the cut list
+    frames: dict = field(default_factory=dict)
+    # sketch feature id -> its Tag profile (standard, description, columns, alignment points)
+    profile_tags: dict = field(default_factory=dict)
+    # Cut list feature id -> its table
+    cut_lists: dict = field(default_factory=dict)
 
     def copy(self):
         return ModelState(dict(self.parts), dict(self.sketches), dict(self.planes), self.part_counter,
                           dict(self.vars), dict(self.sheet), dict(self.history), dict(self.measured),
                           dict(self.var_kinds), dict(self.connectors), dict(self.part_seq), self.legacy_map,
-                          dict(self.blends), dict(self.names))
+                          dict(self.blends), dict(self.names), frames=dict(self.frames),
+                          profile_tags=dict(self.profile_tags), cut_lists=dict(self.cut_lists))
 
     def new_part(self, shape, fid, color=DEFAULT_COLOR):
         self.part_counter += 1
@@ -1721,6 +1729,14 @@ def _faces_mode(p):
     return p.get("type") == "faces"
 
 
+def _carry_frames(state, made):
+    """Copies of frame segments (a mirror, a pattern) are frame segments too, so the cut list counts them.
+    made: [(the part copied, its copy's shape, the move that made it)]."""
+    if state.frames:
+        from . import frames as FR
+        FR.carry_copies(state, made)
+
+
 def run_mirror(state, f):
     p = f["params"]
     if _features_mode(p):
@@ -1737,6 +1753,7 @@ def run_mirror(state, f):
     body = K.compound(bodies)
     op = p.get("op", "add")
     apply_body(state, body, op, f["id"], p.get("scope") or (ids if op == "add" else None))
+    _carry_frames(state, [(i, b, lambda s_: K.mirror(s_, plane)) for i, b in zip(ids, bodies)])
 
 
 def run_linear_pattern(state, f):
@@ -1767,10 +1784,13 @@ def run_linear_pattern(state, f):
         else:
             _repeat_features(state, f, moves)
         return
-    copies = [K.translate(state.parts[i].shape, v) for i in ids for v in offsets]
+    made = [(i, K.translate(state.parts[i].shape, v), lambda s_, v=v: K.translate(s_, v))
+            for i in ids for v in offsets]
+    copies = [shape for _i, shape, _mv in made]
     if not copies:
         raise K.KernelError("Count must be at least 2")
     apply_body(state, K.compound(copies), p.get("op", "add"), f["id"], p.get("scope"))
+    _carry_frames(state, made)
 
 
 def run_circular_pattern(state, f):
@@ -1792,13 +1812,13 @@ def run_circular_pattern(state, f):
             raise K.KernelError("Count must be at least 2")
         repeat_faces(state, p, [lambda s_, k=k: K.rotate(s_, a, d, step * k) for k in range(1, n)])
         return
-    copies = []
-    for i in ids:
-        for k in range(1, n):
-            copies.append(K.rotate(state.parts[i].shape, a, d, step * k))
+    made = [(i, K.rotate(state.parts[i].shape, a, d, step * k), lambda s_, k=k: K.rotate(s_, a, d, step * k))
+            for i in ids for k in range(1, n)]
+    copies = [shape for _i, shape, _mv in made]
     if not copies:
         raise K.KernelError("Count must be at least 2")
     apply_body(state, K.compound(copies), p.get("op", "add"), f["id"], p.get("scope"))
+    _carry_frames(state, made)
 
 
 def _pattern_moves(state, f, ids, moves, empty_msg="Count must be at least 2"):
@@ -1812,10 +1832,12 @@ def _pattern_moves(state, f, ids, moves, empty_msg="Count must be at least 2"):
     if _features_mode(p):
         _repeat_features(state, f, moves)
         return
-    copies = [mv(state.parts[i].shape) for i in ids for mv in moves]
+    made = [(i, mv(state.parts[i].shape), mv) for i in ids for mv in moves]
+    copies = [shape for _i, shape, _mv in made]
     if not copies:
         raise K.KernelError("Select the parts to pattern")
     apply_body(state, K.compound(copies), p.get("op", "add"), f["id"], p.get("scope"))
+    _carry_frames(state, made)
 
 
 def _pattern_seed_box(state, f, ids):
@@ -2958,8 +2980,14 @@ def run_move(state, f):
             state.parts[np_.id] = Part(np_.id, part.name + " (copy)", moved, part.color, part.face_colors)
             if sheet is not None:
                 state.sheet[np_.id] = sheet          # a copy of a sheet metal part is sheet metal too
+            if pid in state.frames:                  # and a copy of a frame segment is a frame segment
+                from . import frames as FR
+                FR.carry(state, pid, part.shape, np_.id, move)
         else:
             state.parts[pid] = Part(pid, part.name, moved, part.color, part.face_colors)
+            if pid in state.frames:                  # its frame record (axis, cut length) moves with it
+                from . import frames as FR
+                FR.carry(state, pid, part.shape, pid, move)
             if sheet is not None:
                 state.sheet[pid] = sheet
             else:
@@ -3152,10 +3180,24 @@ def _more_features():
 _more_features()
 
 
+def _frame_features():
+    """Frame, Frame trim, Gusset, End cap, Tag profile and Cut list (frames.py)."""
+    from . import frames as FR
+    for k, fn in FR.RUNNERS.items():
+        RUNNERS.setdefault(k, fn)
+        FEATURE_LABELS.setdefault(k, FR.LABELS[k])
+        if k in FR.NUMERIC:
+            EXTRA_NUMERIC.setdefault(k, set(FR.NUMERIC[k]))
+
+
+_frame_features()
+
+
 def _MF_DEFAULTS():
     import copy as _copy
     from . import more_features as MF
-    return _copy.deepcopy(MF.DEFAULTS)
+    from . import frames as FR
+    return _copy.deepcopy({**MF.DEFAULTS, **FR.DEFAULTS})
 
 
 def default_params(ftype: str, state: ModelState | None = None) -> dict:

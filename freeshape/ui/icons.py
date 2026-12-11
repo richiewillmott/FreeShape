@@ -123,6 +123,14 @@ def _iso_fit(lo, hi, size=26.0, cx=16.0, cy=16.0):
     return _Iso(cx - s * (min(us) + max(us)) / 2, cy - s * (min(vs) + max(vs)) / 2, s)
 
 
+def _tube_end(p, iso, x, y0, z0, Y, Z, wall=1.4):
+    """The open end of a tube on the face at x (its +x end): the hollow, dark."""
+    c = QColor(INK)
+    c.setAlpha(150)
+    _face(p, iso, [(x, y0 + wall, z0 + wall), (x, y0 + Y - wall, z0 + wall), (x, y0 + Y - wall, z0 + Z - wall),
+                   (x, y0 + wall, z0 + Z - wall)], c, _tones()[3], 0.8)
+
+
 def _cube(p, cx, cy, s, kind="grey", blue=()):
     """A cube of side s centred on (cx, cy): 1.73 s wide, 2 s tall."""
     _iso_block(p, _Iso(cx, cy), 0, 0, 0, s, s, s, kind, blue)
@@ -1278,6 +1286,70 @@ def draw(name: str, p: QPainter):
         path.lineTo(4, 25)
         path.closeSubpath()
         p.drawPath(path)
+    elif name == "frame":
+        # a portal of square tubes: two posts and a beam across them, all made by the tool
+        iso = _iso_fit((0, 0, 0), (20, 5, 17))
+        _iso_block(p, iso, 0, 0, 0, 5, 5, 17, "blue")
+        _iso_block(p, iso, 15, 0, 0, 5, 5, 12, "blue")
+        _iso_block(p, iso, 5, 0, 12, 15, 5, 5, "blue")
+        _tube_end(p, iso, 20, 0, 12, 5, 5)
+    elif name == "frame_trim":
+        # a member cut back either side of the one that runs through it; red: the cuts
+        iso = _iso_fit((0, 0, 0), (20, 18, 5))
+        _iso_block(p, iso, 8, 0, 0, 5, 6, 5, "blue")
+        _iso_block(p, iso, 0, 6, 0, 20, 6, 5)
+        _tube_end(p, iso, 20, 6, 0, 6, 5)
+        _iso_block(p, iso, 8, 12, 0, 5, 6, 5, "blue")
+        p.setPen(_pen(RED, 2.0))
+        for y in (6, 12):
+            p.drawLine(iso(8, y, 5), iso(13, y, 5))
+    elif name == "gusset":
+        # two tubes meeting at a corner, a blue triangular plate across the inside of it
+        iso = _iso_fit((0, 0, 0), (19, 6, 18))
+        b = _tones("blue")
+        _iso_block(p, iso, 0, 0, 0, 5, 6, 18)
+        _iso_block(p, iso, 5, 0, 0, 14, 6, 5)
+        _tube_end(p, iso, 19, 0, 0, 6, 5)
+        _face(p, iso, [(14, 2, 5), (5, 2, 14), (5, 4, 14), (14, 4, 5)], b[0], b[3])
+        _face(p, iso, [(5, 4, 5), (14, 4, 5), (5, 4, 14)], b[1], b[3])
+    elif name == "end_cap":
+        # a tube and the blue plate that closes its end, drawn just off it
+        iso = _iso_fit((0, 0, 0), (20, 9, 9))
+        _iso_block(p, iso, 0, 0, 0, 13, 9, 9)
+        _tube_end(p, iso, 13, 0, 0, 9, 9, 2.0)
+        _iso_block(p, iso, 17, 0, 0, 3, 9, 9, "blue")
+    elif name == "tag_profile":
+        # a tube's cross-section with a label tied to it
+        p.setPen(_pen(INK, 1.6))
+        p.setBrush(_tones()[1])
+        p.drawRoundedRect(QRectF(4, 10, 18, 18), 2.5, 2.5)
+        p.setBrush(_paper())
+        p.drawRoundedRect(QRectF(8, 14, 10, 10), 1.2, 1.2)
+        p.setPen(_pen(BLUE, 1.4))
+        p.setBrush(_tones("blue")[0])
+        p.drawPolygon(QPolygonF([QPointF(14, 8.5), QPointF(18.5, 3.5), QPointF(29, 3.5), QPointF(29, 13.5),
+                                 QPointF(18.5, 13.5)]))
+        p.setBrush(_paper())
+        p.drawEllipse(QPointF(18.6, 8.5), 1.4, 1.4)
+        p.drawLine(QPointF(22, 8.5), QPointF(26.5, 8.5))
+    elif name in ("cut_list", "cut_list_table"):
+        # a table of lengths to cut: a bar per row, each a different length (the table window: its grid)
+        _sheet(p, 4, 5, 24, 22)
+        p.setPen(_pen(INK, 1.4))
+        p.setBrush(_tones("blue")[0])
+        p.drawRect(QRectF(4, 5, 24, 6))
+        p.setBrush(Qt.NoBrush)
+        for y in (16.5, 22):
+            p.drawLine(QPointF(4, y), QPointF(28, y))
+        if name == "cut_list_table":
+            for x in (11, 20):
+                p.drawLine(QPointF(x, 5), QPointF(x, 27))
+            p.setPen(_pen(BLUE, 1.8))
+            p.drawRect(QRectF(4, 16.5, 24, 5.5))
+        else:
+            p.setPen(_pen(BLUE, 2.6))
+            for y, x1 in ((13.8, 24), (19.3, 17), (24.6, 21)):
+                p.drawLine(QPointF(7.5, y), QPointF(x1, y))
     elif name == "new_folder":
         draw("folder", p)
         _plus(p, 16, 18.5, 4, BLUE, 2.2)
@@ -1461,8 +1533,9 @@ BUILTIN_NAMES = (
     "bounding_box", "center_rect", "chamfer", "circle", "circular_pattern", "compound", "configs", "conic",
     "constrained_surface", "construction", "curve_pattern", "delete", "delete_face", "delete_part", "derived",
     "detail_view", "dim", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
-    "ellipse_arc", "enclose", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",
-    "finish_sketch", "fit", "fix", "flat", "flat_dxf", "folder", "helix", "hexagon", "history", "hole",
+    "ellipse_arc", "enclose", "end_cap", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",
+    "finish_sketch", "fit", "fix", "flat", "flat_dxf", "folder", "frame", "frame_trim", "gusset", "helix",
+    "hexagon", "history", "hole", "cut_list", "cut_list_table", "tag_profile",
     "import", "insert", "insert_dxf", "insert_image", "instance", "interference", "iso", "iso_view", "line",
     "line_mid", "linear_pattern", "loft", "m_ball", "m_cylindrical", "m_fastened", "m_planar", "m_revolute",
     "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",

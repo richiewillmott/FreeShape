@@ -142,7 +142,7 @@ def pick_to_item(vp, pick: Pick, want: set):
         if shape is None:
             return None
         edge = K.edges(shape)[ei]
-        if "edge" in want:
+        if "edge" in want or "edge_only" in want:        # edge_only: edges, but a face isn't its edges (Gusset)
             return ("edge", F.make_ref(pid, edge, "edge", shape))
         if "axis" in want:
             return ("axis", {"kind": "edge", "edge": F.make_ref(pid, edge, "edge", shape)})
@@ -211,7 +211,7 @@ def item_label(doc, item):
     if kind == "part":
         p = doc.state.parts.get(ref)
         return p.name if p else ref
-    if kind == "feature":
+    if kind in ("feature", "sketch"):             # (sketch: a whole sketch as a Frame's path)
         f = doc.feature(ref)
         return f["name"] if f else ref
     if kind == "plane":
@@ -710,7 +710,8 @@ def _ops(options=None):
 SURFACE_OPS = [("new", "New"), ("add", "Add")]
 # features whose selection boxes are stored as they are: [[kind, ref], ...] per box
 PAIR_FEATURES = ("measure_value", "thicken", "enclose", "rib", "delete_part", "helix", "bounding_box", "compound",
-                 "explode_part", "fill", "constrained_surface")
+                 "explode_part", "fill", "constrained_surface",
+                 "frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list")
 
 
 def _segments(key, options, default=None):
@@ -1450,6 +1451,20 @@ SCHEMAS = {
 }
 
 
+def _frame_schemas():
+    """Frame, Frame trim, Gusset, End cap, Tag profile and Cut list (ui/frames_ui.py)."""
+    from . import frames_ui
+    return frames_ui.schemas(_num, _choice, _check, _flip, _sel, _segments)
+
+
+SCHEMAS.update(_frame_schemas())
+
+
+def _frame_corner_boxes():
+    from . import frames_ui
+    return frames_ui.CORNER_BOXES
+
+
 def params_to_fields(ftype, p):
     """Selection-field contents for a feature's params."""
     f = {}
@@ -2053,6 +2068,10 @@ class FeatureDialog(_ResizableFrame):
             h.addStretch(1)
             self.widgets[spec["key"]] = b
             return row
+        if t == "widget":                                 # a row the feature draws itself (Frame's profile picture)
+            w = spec["make"](self)
+            self.widgets[spec["key"]] = w
+            return w
         if t == "info":
             lab = QLabel("")
             lab.setWordWrap(True)
@@ -2279,9 +2298,60 @@ class FeatureDialog(_ResizableFrame):
         for spec, w in self.rows + getattr(self, "_inline", []):
             vis = spec.get("visible")
             w.setVisible(True if vis is None else bool(vis(p)))
+            if spec.get("live") and spec["t"] == "choice":
+                self._refresh_choice(spec)
+        for spec, w in self.rows:                         # (after the live choices: they may have changed a setting)
+            if spec["t"] == "widget" and hasattr(w, "refresh"):
+                w.refresh()
         for f in self.fields.values():
             f.refresh(self.doc)
         self.adjustSize()
+
+    def _refresh_choice(self, spec):
+        """A drop-down whose options follow the other choices ("live": Frame's Alignment lists the points of the
+        tagged sketch profile picked). If the value it had is no longer offered, it takes the first one."""
+        cb, p = self.widgets.get(spec["key"]), self.feature["params"]
+        if cb is None or not callable(spec["options"]):
+            return
+        opts = [(v, lab) for v, lab in spec["options"](self)]
+        if opts == [(cb.itemData(i), cb.itemText(i)) for i in range(cb.count())]:
+            return
+        cb.blockSignals(True)
+        cb.clear()
+        for v, lab in opts:
+            cb.addItem(lab, v)
+        i = cb.findData(p.get(spec["key"]))
+        if i < 0 and opts:
+            i, p[spec["key"]] = 0, opts[0][0]
+            self.schedule_preview()
+        cb.setCurrentIndex(max(0, i))
+        cb.blockSignals(False)
+
+    def _count_step(self, key, step, lo, hi, boxes=()):
+        """The + Add / − Remove buttons of a list whose rows are numbered settings (Frame trim's groups, Tag
+        profile's columns, Cut list's column overrides): `key` counts the rows shown. A row taken away is emptied
+        (`boxes`: its settings, "{}" standing for the row number); a row added gets the next click."""
+        p = self.feature["params"]
+        n = max(lo, min(hi, int(p.get(key, lo) or lo)))
+        new = max(lo, min(hi, n + step))
+        if new == n:
+            return
+        if new < n:
+            for pattern in boxes:
+                k = pattern.format(n)
+                if k in self.fields:
+                    self.fields[k].items = []
+                elif isinstance(p.get(k), str):
+                    p[k] = ""
+                    self._show_value(k, "")
+        self._set(key, new)
+        first = next((self.fields[b.format(new)] for b in boxes if b.format(new) in self.fields), None)
+        if new > n and first is not None and self._field_shown(first):
+            self.activate(first)
+        elif self.active_field is not None and not self._field_shown(self.active_field):
+            shown = self._first_visible_field()
+            if shown is not None:
+                self.activate(shown)
 
     # ------------------------------------------------------------------ variables made on the fly
     def _offer_create(self, key, name, kind=None, ed=None, redo=None):
@@ -2364,6 +2434,8 @@ class FeatureDialog(_ResizableFrame):
             kinds.add("face")
         if "edge" in want:
             kinds |= {"edge", "face"}
+        if "edge_only" in want:
+            kinds.add("edge")
         if "axis" in want or "path" in want or "direction" in want:
             kinds |= {"edge", "sketch_line"}
         if "axis" in want or "direction" in want:
@@ -2389,6 +2461,9 @@ class FeatureDialog(_ResizableFrame):
             f.refresh(self.doc)
         if prev is not field and any(k == "part" for f in self.fields.values() for k, _r in f.items):
             self.schedule_preview()                  # part highlights follow the active box
+        if self.ftype == "frame" and prev is not None and prev is not field \
+                and {prev.key, field.key} & set(_frame_corner_boxes()):
+            self._show_overlays()                    # a corner box takes corners only: the other highlights go quiet
         self.main.viewport.update()
 
     def _default_hole_size(self, p):
@@ -2429,6 +2504,13 @@ class FeatureDialog(_ResizableFrame):
         """Called by the main window when the user clicks in the viewport."""
         if self._pick_sketch(pick):
             return
+        if self.ftype == "frame":
+            from . import frames_ui
+            if frames_ui.corner_click(self, pick):       # a corner dot: into the active corner box (corners only)
+                return
+            pick = frames_ui.through_highlight(self, pick)    # another box's highlight: what's under it, for this box
+            if pick is None:
+                return
         if pick.kind == "overlay":
             key, i = pick.key
             if key == "_mc_point":                       # a click on one of the mate connector's places: go there
@@ -3148,6 +3230,9 @@ class FeatureDialog(_ResizableFrame):
                 g = item_geometry(self.base_state, item, half, rect)
                 if g is not None:
                     out.append(((key, i), g))
+        if self.ftype == "frame":
+            from . import frames_ui
+            out = frames_ui.frame_overlays(self, out)    # a face or part by its edges; a dot at each path corner
         return out
 
     # ------------------------------------------------------------------ drag arrows

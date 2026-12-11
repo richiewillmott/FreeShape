@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from .. import kernel as K
 from .. import units as U
 from .. import features as F
+from .. import frames as FR
 from ..document import Document
 from ..assembly import AssemblyDoc
 from ..drawing import DrawingDoc
@@ -579,6 +580,24 @@ class MainWindow(QMainWindow):
               lambda: F_("rib"), "gusset stiffener web"),
             C("delete_part", "Delete part", "Remove parts from the model from this point on.",
               lambda: F_("delete_part"), "remove body"),
+            C("frame", "Frame", "Structural members (tubes, angles, channels, beams or your own sketch profile) "
+              "along sketch curves and edges, with miter, butt or coped corners.", lambda: F_("frame"),
+              "weldment structural member tube profile beam truss steel"),
+            C("frame_trim", "Frame trim", "Trim frame segments against each other in ordered groups, or back to a "
+              "face or plane.", lambda: F_("frame_trim"), "weldment cut cope trim extend member"),
+            C("gusset", "Gusset", "Triangular or rectangular plates in the corners where frame segments meet.",
+              lambda: F_("gusset"), "weldment corner plate stiffener bracket"),
+            C("end_cap", "End cap", "Plates that close the open ends of frame segments: the profile's shape, a "
+              "rectangle, a circle or a plug inside the tube.", lambda: F_("end_cap"),
+              "weldment cap plate close tube end plug"),
+            C("tag_profile", "Tag profile", "Give a sketch profile its description, standard, alignment points "
+              "and cut list columns, for the frames made with it.", lambda: F_("tag_profile"),
+              "weldment custom profile standard description alignment points"),
+            C("cut_list", "Cut list", "A table of the frame segments: quantity, cut length, end angles, description "
+              "and standard, with your own columns.", lambda: F_("cut_list"),
+              "weldment table bom lengths saw quantity csv"),
+            C("cut_list_table", "Cut list table", "Open the cut list table: move or hide columns, copy it or export "
+              "CSV.", self.show_cut_list, "weldment table bom lengths csv export"),
             C("helix", "Helix", "A helix curve around an axis, a circle or a cylinder — sweep a profile along it "
               "for springs.", lambda: F_("helix"), "spiral spring coil thread curve"),
             C("compound", "Compound", "Several solids as one part, sharing the faces where they touch (glue "
@@ -851,6 +870,21 @@ class MainWindow(QMainWindow):
         self._tb(h, "plane", "Plane", F_("plane"))
         self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))
         h.addWidget(_sep())
+        # frames (structural members), as Onshape groups them: Frame on the button, the rest under its ▾ (they
+        # share the sheet metal tools' section: a divider of their own would renumber the ones after it, which
+        # saved toolbar layouts name, #45)
+        self._tb_group(h, [
+            ("frame", "Frame — structural members along sketch curves and edges (tubes, angles, beams or a sketch "
+                      "profile)", F_("frame")),
+            ("frame_trim", "Frame trim — trim segments against each other, or back to a face or plane",
+             F_("frame_trim")),
+            ("gusset", "Gusset — a plate in the corner where two segments meet", F_("gusset")),
+            ("end_cap", "End cap — close the open ends of segments", F_("end_cap")),
+            ("tag_profile", "Tag profile — a sketch profile's description, standard and alignment points",
+             F_("tag_profile")),
+            ("cut_list", "Cut list — a table of the segments: quantity, length, end angles", F_("cut_list")),
+            ("cut_list_table", "Cut list table — move or hide columns, copy the table or export CSV",
+             self.show_cut_list)])
         # sheet metal
         self._tb_group(h, [
             ("sm_base", "Sheet metal — a flat sheet from a sketch (thickness, bend radius, K-factor)", F_("sm_base")),
@@ -1556,6 +1590,8 @@ class MainWindow(QMainWindow):
             # the parts before it that it changes or removes: the Preview slider fades them out towards After (#94)
             self.viewport.replaced = {pid for pid in base.parts
                                       if pid not in st.parts or pid in self.viewport.see_through}
+        # the parts a Frame's path lies on are see-through, so members that sit inside them show
+        self.viewport.glass = FR.path_parts(feature["params"]) if feature["type"] == "frame" else set()
         if self.dialog is not None and getattr(self.dialog, "is_new", False):
             # Parts lists what the new feature would make, as the view shows it (#98)
             made = {pid for pid in st.parts if base is None or pid not in base.parts}
@@ -1571,6 +1607,10 @@ class MainWindow(QMainWindow):
         ax = p.get("axis") or {}
         if ax.get("kind") == "sketch_line":
             show.add(ax["sketch"])
+        if feature["type"] in ("frame", "tag_profile"):     # the path's and the profile's sketches
+            for key in ("path", "profile", "points", "align_at", "ref"):
+                show |= {r["sketch"] for _k, r in p.get(key) or [] if isinstance(r, dict) and r.get("sketch")}
+            show |= {r for k, r in p.get("path") or [] if k == "sketch"}       # (a whole sketch as the path)
         self._show_state(st, also_show=show, before=base)
         self.viewport.overlays = overlays
         self.viewport.update()
@@ -1602,6 +1642,8 @@ class MainWindow(QMainWindow):
         err = self.doc.errors.get(f["id"])
         self.status.showMessage(f"{f['name']}: {err}" if err else f"{f['name']} created" if d.is_new
                                 else f"{f['name']} updated", 6000)
+        if f["type"] == "cut_list" and d.is_new and not err:
+            self.show_cut_list(f["id"])                  # a new cut list: its table opens
 
     def cancel_dialog(self):
         self._close_dialog()
@@ -1626,6 +1668,7 @@ class MainWindow(QMainWindow):
         vp.see_through = set()
         vp.replaced = set()
         vp.preview_mix = vp.DEFAULT_PREVIEW_MIX
+        vp.glass = set()
         vp.set_preview([])
         vp._manip_drag = None
         vp.clear_selection()
@@ -3178,6 +3221,13 @@ class MainWindow(QMainWindow):
         outline, with any holes in it) is used. Returns True if the click was used."""
         d = self.dialog
         fld = getattr(d, "active_field", None) if d is not None else None
+        if fld is not None and "sketch" in fld.want and self.mode == "dialog":
+            # a Frame's path: the sketch as one pick — the frame follows all of its curves, as they are after edits
+            if fid not in d.base_state.sketches:
+                self.status.showMessage("Pick a sketch from above this feature in the list.", 6000)
+            else:
+                fld.toggle(("sketch", fid))
+            return True
         if fld is None or "region" not in fld.want:
             return False
         sr = self.doc.state.sketches.get(fid)
@@ -3218,6 +3268,8 @@ class MainWindow(QMainWindow):
         if f is None or self.mode != "idle":
             return
         m.addAction("Edit…", lambda: self.edit_feature(fid))
+        if f["type"] == "cut_list":
+            m.addAction("Open table", lambda: self.show_cut_list(fid))
         m.addAction("Rename…", lambda: self._rename_feature(fid))
         sel_ids = self.left.features.selected_feature_ids()
         copy_ids = sel_ids if fid in sel_ids else [fid]
@@ -4804,6 +4856,25 @@ class MainWindow(QMainWindow):
         t.show()
         t.raise_()
         t.activateWindow()
+
+    # ------------------------------------------------------------------ cut list table
+    def show_cut_list(self, fid=None):
+        """Frame ▾ → Cut list table: the table a Cut list feature made (fid: which one; none: the latest)."""
+        if self.is_asm or self.is_dwg or self.doc is None:
+            return None
+        from .frames_ui import CutListTable
+        t = getattr(self, "_cut_list_table", None)
+        if t is not None and (t.doc is not self.doc or not t.isVisible()):
+            t.close()
+            t = None
+        if t is None:
+            t = self._cut_list_table = CutListTable(self, fid)
+        elif fid:
+            t._choose(fid)
+        t.show()
+        t.raise_()
+        t.activateWindow()
+        return t
 
     # ------------------------------------------------------------------ copy / paste features
     def copy_features(self, fids=None):
