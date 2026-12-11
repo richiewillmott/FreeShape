@@ -45,8 +45,12 @@ def schemas(num, choice, check, flip, sel, segments):
     def custom(key):
         def visible(p):
             fam = p.get("family", "shs")
-            return library(p) and p.get("size_" + fam) == "custom" and key in PL.custom_keys(fam)
+            return library(p) and FR.library_size(p) == "custom" and key in PL.custom_keys(fam)
         return visible
+
+    def sizes(dlg):
+        fam = PL.families().get(dlg.feature["params"].get("family", "shs"))
+        return [(name, name) for name in (fam["sizes"] if fam else ())] + [("custom", "Custom…")]
 
     def overrides(p):
         return bool(p.get("overrides"))
@@ -56,13 +60,13 @@ def schemas(num, choice, check, flip, sel, segments):
 
     frame = [
         segments("source", [("library", "Library"), ("sketch", "Sketch profile")], "library"),
-        choice("family", "Type", [(k, v["label"]) for k, v in PL.families().items()], visible=library),
-    ]
-    for key, spec in PL.families().items():
-        options = [(name, name) for name in spec["sizes"]] + [("custom", "Custom…")]
-        frame.append(choice("size_" + key, "Size", options,
-                            visible=lambda p, key=key: library(p) and p.get("family", "shs") == key))
-    frame += [
+        # (live: the families and sizes are the profile library's, which may have changed since the last look)
+        {**choice("family", "Type", lambda dlg: [(k, v["label"]) for k, v in PL.families().items()],
+                  visible=library), "live": True},
+        {**choice("size", "Size", sizes, visible=library), "live": True,
+         "fallback": lambda dlg: FR.library_size({**dlg.feature["params"], "size": None})},
+        info("_library", lambda p: f"Your profile library isn't used: {PL.user_error()}"
+             if library(p) and PL.user_error() else ""),
         num("c_w", "Width / diameter", visible=custom("c_w"), minimum=0.01),
         num("c_h", "Height", visible=custom("c_h"), minimum=0.01),
         num("c_t", "Wall / web thickness", visible=custom("c_t"), minimum=0.01),

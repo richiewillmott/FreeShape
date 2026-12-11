@@ -83,3 +83,67 @@ def test_a_library_file_that_cant_be_used_says_why(tmp_path):
         PL.load_file(str(path))
     path.write_text(json.dumps({"version": 1, "families": [_family()]}), encoding="utf-8")
     assert list(PL.load_file(str(path))) == ["t"]
+
+
+# ------------------------------------------------------------------------------------------ your own library
+
+@pytest.fixture()
+def own(tmp_path, monkeypatch):
+    """write(families) puts them in your own library's file (None: takes the file away)."""
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+
+    def write(families, raw=None):
+        if families is None and raw is None:
+            path.unlink()
+        else:
+            path.write_text(raw if raw is not None else json.dumps({"version": 1, "families": families}),
+                            encoding="utf-8")
+    return write
+
+
+TEE = dict(id="tee", label="Tee bar", short="T", shape="flat_bar", standard="EN 10055", dims=["w", "h"],
+           sizes=[["30x4", 30, 4], ["40x5", 40, 5]])
+SHS = dict(id="shs", label="Box section", short="BOX", shape="square_tube", standard="ASTM A500", default="2x2",
+           dims=["a", "t", "r"], sizes=[["2x2", 50.8, 3.2, 6.4]])
+
+
+def test_with_no_file_of_your_own_the_library_is_the_built_in_one(own):
+    assert PL.user_path().endswith("profiles.json")
+    assert PL.user() == {} and PL.user_error() == "" and PL.families() is PL.builtin()
+
+
+def test_your_families_are_added_after_the_built_in_ones(own):
+    own([TEE])
+    fams = PL.families()
+    assert list(fams)[-2:] == ["round", "tee"] and len(fams) == len(PL.builtin()) + 1
+    assert PL.entry("tee", "40x5") == dict(family="tee", name="40x5", short="T", shape="flat_bar",
+                                           standard="EN 10055", dims=dict(w=40.0, h=5.0))
+    assert PL.entry("shs", "40x40x3")["standard"] == "EN 10219"        # the built-in ones are as they were
+
+
+def test_a_family_of_yours_takes_the_place_of_the_built_in_one_with_its_id(own):
+    own([TEE, SHS])
+    fams = PL.families()
+    assert list(fams)[0] == "shs" and list(fams)[-1] == "tee"          # (it keeps the built-in one's place)
+    assert fams["shs"]["label"] == "Box section" and list(fams["shs"]["sizes"]) == ["2x2"]
+    assert PL.entry("shs", "40x40x3") is None and PL.entry("shs", "2x2")["dims"]["r"] == 6.4
+    assert "40x40x3" in PL.builtin()["shs"]["sizes"]                   # (the built-in library itself is untouched)
+
+
+def test_the_file_is_read_again_when_it_changes(own):
+    own([TEE])
+    assert "tee" in PL.families()
+    own([dict(TEE, id="tee2", sizes=[["50x6", 50, 6], ["60x8", 60, 8], ["80x10", 80, 10]])])
+    assert "tee" not in PL.families() and list(PL.families()["tee2"]["sizes"]) == ["50x6", "60x8", "80x10"]
+    own(None)
+    assert PL.families() is PL.builtin()
+
+
+def test_a_file_of_yours_that_cant_be_used_is_left_out_and_says_why(own):
+    own(None, raw="{ not json")
+    assert PL.families() is PL.builtin() and "profiles.json can't be read" in PL.user_error()
+    own([dict(TEE, shape="star")])
+    assert PL.families() is PL.builtin() and "tee: unknown shape 'star'" in PL.user_error()
+    own([TEE])
+    assert "tee" in PL.families() and PL.user_error() == ""

@@ -73,6 +73,12 @@ def spec_of(dialog, key):
     return next(sp for sp, _w in dialog.rows + dialog._inline if sp.get("key") == key)
 
 
+def options(dialog, key):
+    """The values a drop-down list offers."""
+    w = dialog.widgets[key]
+    return [w.itemData(i) for i in range(w.count())]
+
+
 def shown(dialog, key):
     spec = spec_of(dialog, key)
     return spec.get("visible") is None or bool(spec["visible"](dialog.feature["params"]))
@@ -122,19 +128,22 @@ def test_frame_dialog_shows_the_rows_for_the_current_choices(window):
     assert d is not None and d.ftype == "frame" and d.feature["name"] == "Frame 1"
     assert {"path", "profile", "lock_faces", "ref", "ov_miter", "ov_flip", "limit_start",
             "limit_end"} <= set(d.fields)
-    # library: only the size list of the selected family; custom dimensions and the sketch region are hidden
-    assert shown(d, "family") and shown(d, "size_shs") and not shown(d, "size_rhs")
+    # library: the size list of the selected family; custom dimensions and the sketch region are hidden
+    assert shown(d, "family") and shown(d, "size") and options(d, "size")[:2] == ["20x20x2", "25x25x2"]
+    assert d.feature["params"]["size"] == "40x40x3" and d.widgets["size"].currentData() == "40x40x3"
     assert not shown(d, "c_w") and not shown(d, "profile") and not shown(d, "flip")
     assert not shown(d, "lock_faces") and not shown(d, "ov_butt") and not shown(d, "limit_start")
-    choose(d, "family", "ipe")
-    assert shown(d, "size_ipe") and not shown(d, "size_shs")
-    choose(d, "size_ipe", "custom")
+    choose(d, "family", "ipe")                 # the sizes follow the type; the size is the type's usual one
+    assert options(d, "size") == ["80", "100", "120", "140", "160", "180", "200", "220", "240", "270", "300",
+                                  "custom"]
+    assert d.feature["params"]["size"] == "100" and d.widgets["size"].currentData() == "100"
+    choose(d, "size", "custom")
     assert all(shown(d, k) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r"))
-    choose(d, "family", "round")
-    choose(d, "size_round", "custom")
+    choose(d, "family", "round")               # (Custom… is every type's: it stays)
+    assert d.feature["params"]["size"] == "custom"
     assert shown(d, "c_w") and not any(shown(d, k) for k in ("c_h", "c_t", "c_tf", "c_r"))
     choose(d, "source", "sketch")
-    assert shown(d, "profile") and not shown(d, "family") and not shown(d, "size_round") and not shown(d, "c_w")
+    assert shown(d, "profile") and not shown(d, "family") and not shown(d, "size") and not shown(d, "c_w")
     choose(d, "corner", "butt")
     assert shown(d, "flip")
     for key, fields in (("lock", ["lock_faces"]), ("overrides", ["ov_miter", "ov_butt", "ov_coped", "ov_none"]),
@@ -219,7 +228,7 @@ def test_frame_number_boxes_take_the_document_unit_and_expressions(window):
     d = win.dialog
     for line in ids["lines"][:1]:
         d.handle_pick(pick("sketch_line", ids["sketch"], line))
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     type_in(d, "c_w", "25*2")
     type_in(d, "c_t", "5 mm")
     type_in(d, "angle", "45")
@@ -466,7 +475,7 @@ def test_frame_follows_the_edges_of_a_picked_face_or_part(window):
     win.start_feature("frame")
     d, vp = win.dialog, win.viewport
     path = d.fields["path"]
-    choose(d, "size_shs", "20x20x2")
+    choose(d, "size", "20x20x2")
     top, side = face_towards(doc, box, (0, 0, 1)), face_towards(doc, box, (1, 0, 0))
     d.handle_pick(pick("face", *sub_index(doc, top, "face")))
     d._do_preview()
@@ -715,7 +724,7 @@ def test_frame_alignment_offset_corners_and_a_picked_point(windows):
     type_in(d, "align_dy", "-5")
     # library: a rounded standard tube has no corners; a sharp custom tube adds four corners to the list
     assert options(d, "align") == [v for v, _l in FR.ALIGNMENTS] and not shown(d, "align_at")
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     assert options(d, "align")[n:] == [f"corner:{k}" for k in range(4)]
     assert d.widgets["align"].itemText(n) == "Corner 1 (-20, 20)"
     choose(d, "align", "corner:0")
@@ -794,13 +803,61 @@ def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
     assert vp.pick(sx, sy, kinds=solid) is not None
 
 
+def test_frame_dialog_offers_the_families_and_sizes_of_your_own_profile_library(window, tmp_path, monkeypatch):
+    import json
+    from freeshape import profile_library as PL
+    app, win, doc, ids = window
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+    tee = dict(id="tee", label="Tee bar", short="T", shape="flat_bar", standard="EN 10055", default="40x5",
+               dims=["w", "h"], sizes=[["30x4", 30, 4], ["40x5", 40, 5]])
+    path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
+    win.start_feature("frame")
+    d = win.dialog
+    assert options(d, "family")[-2:] == ["round", "tee"] and d.widgets["_library"].text() == ""
+    choose(d, "family", "tee")
+    assert options(d, "size") == ["30x4", "40x5", "custom"] and d.feature["params"]["size"] == "40x5"
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    assert not doc.errors, doc.errors
+    made = next(f for f in doc.features if f["type"] == "frame")
+    part = frame_parts(doc, made)[-1]
+    assert part.name == name("T 40x5", 400) and K.volume(part.shape) == pytest.approx(40 * 5 * 400)
+    assert doc.state.frames[part.id]["standard"] == "EN 10055"
+    # the library changed while the dialog was shut: the lists are the library's as it is now
+    tee["sizes"].append(["50x6", 50, 6])
+    path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert d.widgets["family"].currentData() == "tee" and d.widgets["size"].currentData() == "40x5"
+    assert options(d, "size") == ["30x4", "40x5", "50x6", "custom"]
+    # a file that can't be used: the built-in library alone, and the dialog says why
+    path.write_text("{ not json", encoding="utf-8")
+    d._sync_visibility()
+    assert "tee" not in options(d, "family") and "can't be read" in d.widgets["_library"].text()
+    assert PL.user_error()
+    win.cancel_dialog()
+
+
+def test_frame_dialog_shows_the_size_an_older_document_or_a_script_gave(window):
+    app, win, doc, ids = window
+    f, parts = add_frame(doc, [curve(ids["sketch"], ids["lines"][0])], family="rhs", size_rhs="80x40x3")
+    assert "size" not in f["params"] and parts[0].name == name("RHS 80x40x3", 400)
+    win.edit_feature(f["id"])
+    d = win.dialog
+    assert d.widgets["size"].currentData() == "80x40x3" and d.feature["params"]["size"] == "80x40x3"
+    choose(d, "size", "60x40x3")
+    win.commit_dialog()
+    assert not doc.errors and frame_parts(doc, f)[-1].name == name("RHS 60x40x3", 400)
+
+
 def test_frame_angle_box_comes_with_the_reference(window):
     """The angle is measured from the reference: with no reference its box is hidden and its value has no effect."""
     _app, win, doc, ids = window
     win.start_feature("frame")
     d = win.dialog
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     assert shown(d, "ref") and not shown(d, "angle") and not row(d, "angle").isVisibleTo(d)
     type_in(d, "angle", "45")                                                  # (hidden box: the value is kept)
     win.commit_dialog()
@@ -844,7 +901,7 @@ def test_frame_profile_picture_shows_the_alignment_points_and_takes_clicks(windo
     # the points in the picture are those in the "Alignment" list; a standard (rounded) tube has no corners
     assert shown(d, "_picture") and list(points()) == options(d, "align")
     assert len(pic.data["loops"]) == 2 and not pic.grab().isNull()             # outer and inner outline
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     assert list(points()) == options(d, "align") and points()["corner:0"] == (-20, 20)
     assert points()["corner:3"] == (20, -20) and points()["origin"] == (0, 0) and points()["tc"] == (0, 20)
     assert pic.data["at"] == (0, 0) and pic.data["path"] == (0, 0) and not pic.data["picked"]

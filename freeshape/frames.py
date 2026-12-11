@@ -408,12 +408,23 @@ def _alignment_point(faces, how):
     return float(xs[how[1]]), float(ys[how[0]])
 
 
+def library_size(params):
+    """The size chosen for a Frame's library profile: "size" if its family has it (the dialog's choice); else the
+    family's own setting, "size_" + family (as scripts and older documents give it); else the family's default."""
+    family = params.get("family", "shs")
+    fam = PL.families().get(family)
+    size, own = params.get("size"), params.get("size_" + family)
+    if size and (size == "custom" or fam is None or size in fam["sizes"]):
+        return size
+    return own or size or (fam["default"] if fam else "")
+
+
 def _library_profile(ctx):
     family = ctx.get("family", "shs")
     fam = PL.families().get(family)
     if fam is None:
         _fail(f"Unknown profile type: {family}")
-    size = ctx.get("size_" + family, fam["default"])
+    size = library_size(ctx.params)
     if size == "custom":
         keys = PL.custom_keys(family)
         values = {k: float(ctx.get(k, 0.0)) for k in keys}
@@ -2433,7 +2444,6 @@ def table_text(table, sep="\t", unit=None) -> str:
 DEFAULTS = {
     "frame": {
         "source": "library", "family": "shs",
-        **{"size_" + k: v["default"] for k, v in PL.families().items()},
         "c_w": 40.0, "c_h": 40.0, "c_t": 3.0, "c_tf": 5.0, "c_r": 0.0, "profile": [], "path": [],
         "align": "origin", "align_at": [], "align_offset": False, "align_dx": 0.0, "align_dy": 0.0, "lock": False,
         "lock_faces": [], "merge": True, "angle": 0.0, "ref": [],

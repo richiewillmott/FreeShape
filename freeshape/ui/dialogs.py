@@ -2190,6 +2190,8 @@ class FeatureDialog(_ResizableFrame):
             opts = spec["options"](self) if callable(spec["options"]) else spec["options"]
             for val, lab2 in opts:
                 cb.addItem(lab2, val)
+            if "fallback" in spec and cb.findData(p.get(spec["key"])) < 0:
+                p[spec["key"]] = spec["fallback"](self)   # (not set yet, or no longer offered)
             idx = max(0, cb.findData(p.get(spec["key"], opts[0][0])))
             cb.setCurrentIndex(idx)
             cb.currentIndexChanged.connect(lambda i, cb=cb, k=spec["key"]: self._set(k, cb.itemData(i)))
@@ -2309,7 +2311,8 @@ class FeatureDialog(_ResizableFrame):
 
     def _refresh_choice(self, spec):
         """A drop-down whose options follow the other choices ("live": Frame's Alignment lists the points of the
-        tagged sketch profile picked). If the value it had is no longer offered, it takes the first one."""
+        tagged sketch profile picked, its Size the sizes of the Type chosen). If the value it had is no longer
+        offered, it takes the one its "fallback" gives, or the first one."""
         cb, p = self.widgets.get(spec["key"]), self.feature["params"]
         if cb is None or not callable(spec["options"]):
             return
@@ -2322,7 +2325,8 @@ class FeatureDialog(_ResizableFrame):
             cb.addItem(lab, v)
         i = cb.findData(p.get(spec["key"]))
         if i < 0 and opts:
-            i, p[spec["key"]] = 0, opts[0][0]
+            i = max(0, cb.findData(spec["fallback"](self))) if "fallback" in spec else 0
+            p[spec["key"]] = opts[i][0]
             self.schedule_preview()
         cb.setCurrentIndex(max(0, i))
         cb.blockSignals(False)

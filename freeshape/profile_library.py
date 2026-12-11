@@ -7,7 +7,11 @@ A library is a list of families; a family is one shape with a table of sizes:
      "default": "40x40x3", "dims": ["a", "t"], "sizes": [["40x40x3", 40, 3], ...]}
 
 `shape` names one of SHAPES, which says what dimensions the shape has; `dims` gives the order of the numbers in each
-row of `sizes`, after the size's name. Dimensions are in mm. The built-in library is assets/profiles.json."""
+row of `sizes`, after the size's name. Dimensions are in mm.
+
+The built-in library is assets/profiles.json. Your own library is a file of the same form, profiles.json in
+FreeShape's data folder (user_path()): a family in it with the id of a built-in one takes its place, sizes and all;
+any other is added after the built-in ones. The file is read again whenever it has changed."""
 from __future__ import annotations
 
 import json
@@ -111,6 +115,7 @@ def load_file(path):
 
 
 _builtin = None
+_user = (None, {}, "")              # (what was read: (path, time changed, size); its families; what is wrong with it)
 
 
 def builtin():
@@ -121,9 +126,62 @@ def builtin():
     return _builtin
 
 
+def user_path() -> str:
+    """Where your own library is: $FREESHAPE_PROFILES, or profiles.json in FreeShape's data folder."""
+    env = os.environ.get("FREESHAPE_PROFILES")
+    if env:
+        return env
+    base = None
+    try:
+        from PySide6.QtCore import QStandardPaths
+        g = QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation)
+        base = os.path.join(g, "FreeShape") if g else None
+    except Exception:
+        pass
+    return os.path.normpath(os.path.join(base or os.path.expanduser("~/.freeshape"), "profiles.json"))
+
+
+def _read_user():
+    """Your own library's families, read again if the file has changed. A file that can't be used gives none, and
+    user_error() says why."""
+    global _user
+    path = user_path()
+    try:
+        st = os.stat(path)
+        stamp = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = (path, None, None)
+    if stamp != _user[0]:
+        fams, error = {}, ""
+        if stamp[1] is not None:
+            try:
+                fams = load_file(path)
+            except LibraryError as e:
+                error = str(e)
+        _user = (stamp, fams, error)
+    return _user[1]
+
+
+def user():
+    """{family id: family}: the families of your own library."""
+    return _read_user()
+
+
+def user_error() -> str:
+    """What is wrong with your own library's file ("" if nothing: it is used, or there isn't one)."""
+    _read_user()
+    return _user[2]
+
+
 def families():
-    """{family id: family}: every family the Frame tool offers, in the order it lists them."""
-    return builtin()
+    """{family id: family}: every family the Frame tool offers, in the order it lists them. The built-in ones, each
+    replaced by yours of the same id if there is one, then the rest of yours."""
+    own = _read_user()
+    if not own:
+        return builtin()
+    out = {fid: own.get(fid, fam) for fid, fam in builtin().items()}
+    out.update({fid: fam for fid, fam in own.items() if fid not in out})
+    return out
 
 
 def entry(family, size):
