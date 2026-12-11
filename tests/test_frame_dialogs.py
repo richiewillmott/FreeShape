@@ -51,6 +51,10 @@ def windows():
         table = getattr(win, "_cut_list_table", None)
         if table is not None:
             table.close()
+        library = getattr(win, "_profile_library", None)
+        if library is not None:
+            library.ask_unsaved = lambda: "discard"
+            library.close()
         win.close()
 
 
@@ -1323,7 +1327,7 @@ def test_length_column_follows_the_document_unit(windows):
 
 
 # ------------------------------------------------------------------------------------------- toolbar, search, icons
-TOOLS = ["frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list", "cut_list_table"]
+TOOLS = ["frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list", "cut_list_table", "profile_library"]
 
 
 def test_frame_tools_are_on_the_toolbar_and_in_the_search(window):
@@ -1334,7 +1338,7 @@ def test_frame_tools_are_on_the_toolbar_and_in_the_search(window):
     button = next(b for b in win.findChildren(QToolButton) if b.property("group") == TOOLS)
     assert button.property("icon_name") == "frame" and button.toolTip().startswith("Frame — ")
     assert [a.text() for a in button.menu().actions()] == ["Frame", "Frame trim", "Gusset", "End cap", "Tag profile",
-                                                           "Cut list", "Cut list table"]
+                                                           "Cut list", "Cut list table", "Profile library"]
     button.click()                                                                 # button: Frame
     assert win.dialog is not None and win.dialog.ftype == "frame"
     win.cancel_dialog()
@@ -1360,7 +1364,7 @@ def test_frame_tools_have_their_own_icons():
         img = I.builtin_icon(icon_name, 32).pixmap(32, 32).toImage()
         return bytes(img.constBits())
     drawn = {n: image(n) for n in TOOLS}
-    assert len(set(drawn.values())) == len(TOOLS)                                  # all seven differ
+    assert len(set(drawn.values())) == len(TOOLS)                                  # all of them differ
     for n in TOOLS:
         assert n in I.BUILTIN_NAMES and drawn[n] != image("no_such_icon_" + n)     # not 2-letter fallback icon
 

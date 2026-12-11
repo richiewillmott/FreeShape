@@ -1,0 +1,663 @@
+"""The Profile library window (Frame ▾ → Profile library): the families the Frame tool offers and their size tables,
+to look through and to change.
+
+Every family can be edited. A built-in one that you change, and any family you add, goes to your own library file
+(profile_library.user_path()) when you Save; a built-in family left as it is stays out of the file, so it follows
+FreeShape. Families and size tables come in from, and go out to, library files (JSON) and spreadsheets (CSV)."""
+from __future__ import annotations
+
+import os
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
+
+from .. import frames as FR
+from .. import profile_library as PL
+from . import theme
+
+
+def columns(shape):
+    """The dimension columns of a shape's size table: the ones every size has, then the ones it may leave out."""
+    sh = PL.SHAPES[shape]
+    return list(sh["dims"] + sh["optional"])
+
+
+def _text(v):
+    return str(int(v)) if float(v).is_integer() else repr(float(v))
+
+
+def working(fam):
+    """A family as the window edits it: its texts as typed, and its size table as rows of cells
+    ([name, a cell for each of columns(shape)], "" where the family hasn't the dimension)."""
+    cols = columns(fam["shape"])
+    return dict(id=fam["id"], label=fam["label"], short=fam["short"], shape=fam["shape"], standard=fam["standard"],
+                default=fam["default"], builtin=fam["id"] in PL.builtin(),
+                rows=[[name] + [_text(v[c]) if c in v else "" for c in cols] for name, v in fam["sizes"].items()])
+
+
+def family(w):
+    """The family a working copy stands for. LibraryError (saying what is wrong) if it can't be one yet."""
+    fid = w["id"].strip()
+    try:
+        dims, sizes = PL.read_size_table(w["shape"], columns(w["shape"]), w["rows"], comma=True)
+    except PL.LibraryError as e:
+        raise PL.LibraryError(f"{w['label'].strip() or fid}: {e}") from None
+    return PL.read_family(dict(id=fid, label=w["label"].strip(), short=w["short"].strip(), shape=w["shape"],
+                               standard=w["standard"].strip(), default=w["default"], dims=dims, sizes=sizes))
+
+
+class SizeTable(QTableWidget):
+    """A family's size table. Ctrl+V pastes cells copied from a spreadsheet (more rows are added as needed), Ctrl+C
+    copies the selected ones, Delete empties them."""
+    edited = Signal()
+
+    def __init__(self):
+        super().__init__(0, 0)
+        self.verticalHeader().setVisible(False)
+        self.setSelectionBehavior(QAbstractItemView.SelectItems)
+        self.itemChanged.connect(lambda _i: self.edited.emit())
+
+    def rows(self):
+        return [[(self.item(r, c).text() if self.item(r, c) else "").strip() for c in range(self.columnCount())]
+                for r in range(self.rowCount())]
+
+    def fill(self, rows):
+        self.blockSignals(True)
+        try:
+            self.setRowCount(len(rows))
+            for r, row in enumerate(rows):
+                for c in range(self.columnCount()):
+                    self.setItem(r, c, QTableWidgetItem(row[c] if c < len(row) else ""))
+        finally:
+            self.blockSignals(False)
+
+    def selection_text(self):
+        cells = sorted((i.row(), i.column()) for i in self.selectedIndexes())
+        lines = {}
+        for r, c in cells:
+            lines.setdefault(r, []).append(self.item(r, c).text() if self.item(r, c) else "")
+        return "\n".join("\t".join(line) for line in lines.values())
+
+    def paste(self, text):
+        """Put a block of cells (lines of tab separated text) at the current cell, or after the last row."""
+        block = [line.split("\t") for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+        while block and not any(c.strip() for c in block[-1]):
+            block.pop()
+        if not block:
+            return
+        r0, c0 = (self.currentRow(), self.currentColumn()) if self.currentRow() >= 0 else (self.rowCount(), 0)
+        rows = self.rows()
+        rows += [[""] * self.columnCount() for _ in range(r0 + len(block) - len(rows))]
+        for dr, line in enumerate(block):
+            for dc, cell in enumerate(line[:self.columnCount() - c0]):
+                rows[r0 + dr][c0 + dc] = cell.strip()
+        self.fill(rows)
+        self.edited.emit()
+
+    def clear_selected(self):
+        self.blockSignals(True)
+        for i in self.selectedIndexes():
+            if self.item(i.row(), i.column()) is not None:
+                self.item(i.row(), i.column()).setText("")
+        self.blockSignals(False)
+        self.edited.emit()
+
+    def keyPressEvent(self, e):
+        if e.matches(QKeySequence.Paste):
+            self.paste(QGuiApplication.clipboard().text())
+        elif e.matches(QKeySequence.Copy):
+            QGuiApplication.clipboard().setText(self.selection_text())
+        elif e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self.state() != QAbstractItemView.EditingState:
+            self.clear_selected()
+        else:
+            super().keyPressEvent(e)
+
+
+class SectionPicture(QWidget):
+    """The section of the size being looked at, drawn to fit; or why it can't be made."""
+    MARGIN = 14
+
+    def __init__(self):
+        super().__init__()
+        self.loops, self.message = [], ""
+        self.setFixedSize(150, 150)
+
+    def show_section(self, shape, dims):
+        """dims: {dimension: mm}, or None when the row isn't a size yet."""
+        self.loops, self.message = [], ""
+        if dims is not None:
+            try:
+                self.loops = FR.section_loops(shape, dims)
+            except Exception as e:                         # (the engine's own words: "The wall thickness must …")
+                self.message = str(e)
+        self.setToolTip(self.message)
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(theme.BORDER), 1))
+        p.setBrush(QColor(theme.PANEL_ALT))
+        p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 4, 4)
+        if not self.loops:
+            p.setPen(QColor(theme.ERROR if self.message else theme.TEXT_MUTED))
+            p.drawText(self.rect().adjusted(8, 8, -8, -8), Qt.AlignCenter | Qt.TextWordWrap,
+                       self.message or "No size to show")
+            return
+        pts = np.vstack(self.loops)
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+        span = np.maximum(hi - lo, 1e-9)
+        k = min((self.width() - 2 * self.MARGIN) / span[0], (self.height() - 2 * self.MARGIN) / span[1])
+        mid, cx, cy = (lo + hi) / 2, self.width() / 2, self.height() / 2
+        path = QPainterPath()
+        path.setFillRule(Qt.OddEvenFill)
+        for loop in self.loops:
+            path.moveTo(QPointF(cx + (loop[0][0] - mid[0]) * k, cy - (loop[0][1] - mid[1]) * k))
+            for q in loop[1:]:
+                path.lineTo(QPointF(cx + (q[0] - mid[0]) * k, cy - (q[1] - mid[1]) * k))
+            path.closeSubpath()
+        fill = QColor(theme.ACCENT)
+        fill.setAlpha(70)
+        p.setPen(QPen(QColor(theme.ACCENT), 1.4))
+        p.setBrush(fill)
+        p.drawPath(path)
+
+
+class ProfileLibrary(QDialog):
+    """The Profile library window. It stays open while you work; nothing is written until Save."""
+
+    def __init__(self, main):
+        super().__init__(main, Qt.Tool)
+        self.main = main
+        self.setWindowTitle("Profile library")
+        self.resize(900, 540)
+        self._filling = False
+        self._said = ""                                    # what the last action has to say (shown until the next)
+        self.fams = []                                     # the working copies, in the order of the list
+        lay = QVBoxLayout(self)
+        body = QHBoxLayout()
+        lay.addLayout(body, 1)
+
+        left = QVBoxLayout()
+        self.list = QListWidget()
+        self.list.setMinimumWidth(230)
+        self.list.currentRowChanged.connect(lambda _r: self._show())
+        left.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        self.b_new = QPushButton("New")
+        self.b_new.setToolTip("A new family of your own, of the shape you choose")
+        menu = QMenu(self.b_new)
+        for key, sh in PL.SHAPES.items():
+            menu.addAction(sh["label"], lambda key=key: self.new_family(key))
+        self.b_new.setMenu(menu)
+        row.addWidget(self.b_new)
+        self.b_copy = QPushButton("Duplicate")
+        self.b_copy.setToolTip("A family of your own that starts as a copy of this one")
+        self.b_copy.clicked.connect(lambda: self.duplicate())
+        row.addWidget(self.b_copy)
+        self.b_delete = QPushButton("Delete")
+        self.b_delete.clicked.connect(lambda: self.delete())
+        row.addWidget(self.b_delete)
+        left.addLayout(row)
+        body.addLayout(left)
+
+        right = QVBoxLayout()
+        top = QHBoxLayout()
+        form = QFormLayout()
+        self.e_label, self.e_short, self.e_standard, self.e_id = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
+        self.e_label.setToolTip("The family's name in the Frame tool's Type list")
+        self.e_short.setToolTip("What a frame part's name starts with: \"SHS\" gives \"SHS 40x40x3 - 500 mm\"")
+        self.e_standard.setToolTip("The standard the sizes are from; the cut list's Standard column")
+        self.e_id.setToolTip("What frames and scripts know the family by. Frames made with another id keep the "
+                             "sizes they were made with.")
+        self.l_shape = QLabel("")
+        self.c_default = QComboBox()
+        self.c_default.setToolTip("The size a new frame of this family starts with")
+        form.addRow("Name", self.e_label)
+        form.addRow("In part names", self.e_short)
+        form.addRow("Standard", self.e_standard)
+        form.addRow("Id", self.e_id)
+        form.addRow("Shape", self.l_shape)
+        form.addRow("Default size", self.c_default)
+        for e in (self.e_label, self.e_short, self.e_standard, self.e_id):
+            e.textEdited.connect(lambda _t: self._edited())
+        self.c_default.activated.connect(lambda _i: self._edited(default=True))
+        top.addLayout(form, 1)
+        self.picture = SectionPicture()
+        top.addWidget(self.picture)
+        right.addLayout(top)
+        self.table = SizeTable()
+        self.table.setToolTip("Sizes in mm. Paste rows copied from a spreadsheet with Ctrl+V.")
+        self.table.edited.connect(self._edited)
+        self.table.currentCellChanged.connect(lambda *_a: self._picture())
+        right.addWidget(self.table, 1)
+        self.legend = QLabel("")
+        self.legend.setWordWrap(True)
+        self.legend.setStyleSheet(f"color:{theme.TEXT_MUTED};")
+        right.addWidget(self.legend)
+        row = QHBoxLayout()
+        self.b_add = QPushButton("Add size")
+        self.b_add.clicked.connect(lambda: self.add_size())
+        row.addWidget(self.b_add)
+        self.b_remove = QPushButton("Remove size")
+        self.b_remove.setToolTip("Take out the rows selected")
+        self.b_remove.clicked.connect(lambda: self.remove_sizes())
+        row.addWidget(self.b_remove)
+        row.addStretch(1)
+        right.addLayout(row)
+        body.addLayout(right, 1)
+
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        row = QHBoxLayout()
+        self.b_import = QPushButton("Import")
+        menu = QMenu(self.b_import)
+        menu.addAction("Families from a library file (JSON)…", lambda: self.import_library())
+        menu.addAction("This family's sizes from a spreadsheet (CSV)…", lambda: self.import_sizes())
+        self.b_import.setMenu(menu)
+        row.addWidget(self.b_import)
+        self.b_export = QPushButton("Export")
+        menu = QMenu(self.b_export)
+        menu.addAction("This family's sizes for a spreadsheet (CSV)…", lambda: self.export_sizes())
+        menu.addAction("This family as a library file (JSON)…", lambda: self.export_family())
+        menu.addAction("Your library as a library file (JSON)…", lambda: self.export_library())
+        self.b_export.setMenu(menu)
+        row.addWidget(self.b_export)
+        row.addStretch(1)
+        self.b_save = QPushButton("Save")
+        self.b_save.setToolTip("Write your library; the Frame tool offers it straight away")
+        self.b_save.clicked.connect(lambda: self.save())
+        row.addWidget(self.b_save)
+        close = QPushButton("Close")
+        close.clicked.connect(self.close)
+        row.addWidget(close)
+        lay.addLayout(row)
+        self.reload()
+
+    # ---- the working copies
+    def reload(self):
+        """Start again from the library as it is on disk."""
+        self.fams = [working(f) for f in PL.families().values()]
+        self._fill_list(0)
+
+    def current(self):
+        r = self.list.currentRow()
+        return self.fams[r] if 0 <= r < len(self.fams) else None
+
+    def changed(self, w):
+        """Whether a built-in family's working copy differs from the built-in one."""
+        try:
+            return family(w) != PL.builtin().get(w["id"])
+        except PL.LibraryError:
+            return True
+
+    def own(self):
+        """The families Save would write: the ones you added, and the built-in ones you changed. LibraryError if
+        one of the working copies can't be a family yet."""
+        out = {}
+        for w in self.fams:
+            fam = family(w)
+            if fam["id"] in out or (not w["builtin"] and fam["id"] in PL.builtin()):
+                raise PL.LibraryError(f"The family id {fam['id']!r} is used twice")
+            out[fam["id"]] = fam
+        return [fam for w, fam in zip(self.fams, out.values()) if not w["builtin"] or fam != PL.builtin()[fam["id"]]]
+
+    def error(self):
+        try:
+            self.own()
+        except PL.LibraryError as e:
+            return str(e)
+        return ""
+
+    def unsaved(self):
+        """Whether the working copies differ from your library as it was read."""
+        try:
+            own = {f["id"]: f for f in self.own()}
+        except PL.LibraryError:
+            return True
+        return own != PL.user()
+
+    def dirty(self):
+        """Whether Save would change your library file (a file that can't be used is replaced)."""
+        return bool(PL.user_error()) or self.unsaved()
+
+    # ---- showing
+    def _title(self, w):
+        tag = "yours" if not w["builtin"] else "changed" if self.changed(w) else ""
+        return (w["label"].strip() or w["id"]) + (f"  —  {tag}" if tag else "")
+
+    def _fill_list(self, row=None):
+        row = self.list.currentRow() if row is None else row
+        self._filling = True
+        try:
+            self.list.clear()
+            self.list.addItems([self._title(w) for w in self.fams])
+            self.list.setCurrentRow(max(0, min(row, len(self.fams) - 1)))
+        finally:
+            self._filling = False
+        self._show()
+
+    def _show(self):
+        """Put the family chosen in the list into the boxes and the table."""
+        w = self.current()
+        if self._filling or w is None:
+            return
+        self._filling = True
+        try:
+            cols = columns(w["shape"])
+            self.e_label.setText(w["label"])
+            self.e_short.setText(w["short"])
+            self.e_standard.setText(w["standard"])
+            self.e_id.setText(w["id"])
+            self.e_id.setReadOnly(w["builtin"])
+            self.e_id.setEnabled(not w["builtin"])
+            self.l_shape.setText(PL.SHAPES[w["shape"]]["label"])
+            self.table.setColumnCount(len(cols) + 1)
+            self.table.setHorizontalHeaderLabels(["Name"] + cols)
+            labels = PL.DIM_LABELS[w["shape"]]
+            for i, c in enumerate(cols):
+                self.table.horizontalHeaderItem(i + 1).setToolTip(labels[c])
+            self.table.fill(w["rows"])
+            self.table.setCurrentCell(-1, -1)
+            self.legend.setText(" · ".join(f"{c}: {labels[c]}" for c in cols))
+        finally:
+            self._filling = False
+        self._refresh()
+
+    def _refresh(self):
+        """What follows from the working copies: the default size's list, the picture, the buttons and the note."""
+        w = self.current()
+        if w is None:
+            return
+        self._filling = True
+        try:
+            names = [r[0] for r in w["rows"] if r[0]]
+            self.c_default.clear()
+            self.c_default.addItems(names)
+            if w["default"] not in names:
+                w["default"] = names[0] if names else ""
+            self.c_default.setCurrentIndex(names.index(w["default"]) if names else -1)
+            item = self.list.currentItem()
+            if item is not None:
+                item.setText(self._title(w))
+        finally:
+            self._filling = False
+        self.b_delete.setText("Restore" if w["builtin"] else "Delete")
+        self.b_delete.setToolTip("Put the built-in family back as FreeShape has it" if w["builtin"] else
+                                 "Take this family out of your library")
+        self.b_delete.setEnabled(not w["builtin"] or self.changed(w))
+        self._picture()
+        error, lost = self.error(), PL.user_error()
+        self.b_save.setEnabled(not error and self.dirty())
+        if error:
+            text = error
+        elif lost:
+            text = (f"Your library file can't be used ({lost}). Saving here starts a new one; the old file is kept "
+                    f"as {os.path.basename(PL.user_path())}.bak.")
+        else:
+            text = self._said or ("Changes not saved yet." if self.unsaved() else f"Your library: {PL.user_path()}")
+        self.note.setText(text)
+        self.note.setStyleSheet(f"color:{theme.ERROR if error or lost else theme.TEXT_MUTED};")
+
+    def _picture(self):
+        w = self.current()
+        if w is None or self._filling:
+            return
+        r = self.table.currentRow()
+        if not 0 <= r < len(w["rows"]):
+            r = next((i for i, row in enumerate(w["rows"]) if row[0] == w["default"]), 0)
+        dims = None
+        if r < len(w["rows"]):
+            try:
+                names, sizes = PL.read_size_table(w["shape"], columns(w["shape"]), [w["rows"][r]], comma=True)
+                dims = dict(zip(names, sizes[0][1:]))
+            except PL.LibraryError:
+                pass
+        self.picture.show_section(w["shape"], dims)
+
+    # ---- editing
+    def _edited(self, default=False):
+        """Something was typed (default: the default size was chosen): take the boxes and the table into the
+        working copy."""
+        w = self.current()
+        if self._filling or w is None:
+            return
+        w["label"], w["short"], w["standard"] = self.e_label.text(), self.e_short.text(), self.e_standard.text()
+        if not w["builtin"]:
+            w["id"] = self.e_id.text()
+        w["rows"] = self.table.rows()
+        if default:
+            w["default"] = self.c_default.currentText()
+        self._said = ""
+        self._refresh()
+
+    def _free_id(self, base):
+        taken = {w["id"] for w in self.fams} | set(PL.builtin())
+        return next(c for c in [base] + [f"{base}_{i}" for i in range(2, 1000)] if c not in taken)
+
+    def _add(self, w):
+        self.fams.append(w)
+        self._said = ""
+        self._fill_list(len(self.fams) - 1)
+        return w
+
+    def new_family(self, shape):
+        """A family of your own of the given shape, with no sizes yet."""
+        label = "New " + PL.SHAPES[shape]["label"].lower()
+        return self._add(dict(id=self._free_id(shape), label=label, short="", shape=shape, standard="", default="",
+                              builtin=False, rows=[]))
+
+    def duplicate(self):
+        w = self.current()
+        if w is None:
+            return None
+        return self._add(dict(w, id=self._free_id(w["id"]), label=w["label"].strip() + " copy", builtin=False,
+                              rows=[list(r) for r in w["rows"]]))
+
+    def delete(self):
+        """Take your family out; a built-in one goes back to what FreeShape has."""
+        w, r = self.current(), self.list.currentRow()
+        if w is None:
+            return
+        if w["builtin"]:
+            self.fams[r] = working(PL.builtin()[w["id"]])
+        else:
+            del self.fams[r]
+        self._said = ""
+        self._fill_list(r)
+
+    def add_size(self):
+        w = self.current()
+        if w is None:
+            return
+        w["rows"] = self.table.rows() + [[""] * self.table.columnCount()]
+        self.table.fill(w["rows"])
+        self.table.setCurrentCell(len(w["rows"]) - 1, 0)
+        self.table.editItem(self.table.item(len(w["rows"]) - 1, 0))
+        self._said = ""
+        self._refresh()
+
+    def remove_sizes(self):
+        w = self.current()
+        gone = {i.row() for i in self.table.selectedIndexes()} or {self.table.currentRow()}
+        if w is None or not gone - {-1}:
+            return
+        w["rows"] = [row for r, row in enumerate(self.table.rows()) if r not in gone]
+        self.table.fill(w["rows"])
+        self.table.setCurrentCell(-1, -1)
+        self._said = ""
+        self._refresh()
+
+    # ---- saving
+    def save(self):
+        """Write your library. False (and the note says why) if it can't be written."""
+        try:
+            own = self.own()
+            path = PL.user_path()
+            if PL.user_error() and os.path.exists(path):
+                os.replace(path, path + ".bak")            # (a file that couldn't be read is kept, not written over)
+            PL.save_user(own)
+        except (PL.LibraryError, OSError) as e:
+            self._say(str(e), error=True)
+            return False
+        self.fams = [working(f) for f in PL.families().values()]
+        self._said = "Saved."
+        self._fill_list()
+        self._follow()
+        return True
+
+    def _follow(self):
+        """Let what is open follow the library: an open Frame dialog's lists, and the frames that take their size
+        from the library when they are built (the ones made in the dialog keep their own copy)."""
+        main = self.main
+        d = getattr(main, "dialog", None)
+        if d is not None:
+            if getattr(d, "ftype", "") == "frame":
+                d._sync_visibility()
+                d.schedule_preview()
+            return
+        doc = getattr(main, "doc", None)
+        if getattr(doc, "kind", "") == "studio" and any(f.get("type") == "frame" for f in doc.features):
+            doc.rebuild()
+
+    def _say(self, text, error=False):
+        self._said = "" if error else text
+        self._refresh()
+        if error:
+            self.note.setText(text)
+            self.note.setStyleSheet(f"color:{theme.ERROR};")
+
+    def ask_unsaved(self):
+        """"save", "discard" or "cancel": what to do with changes not saved when the window is closed."""
+        box = QMessageBox(QMessageBox.Question, "Profile library", "Save the changes to your profile library?",
+                          QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
+        return {QMessageBox.Save: "save", QMessageBox.Discard: "discard"}.get(box.exec(), "cancel")
+
+    def closeEvent(self, e):
+        if self.unsaved():
+            answer = self.ask_unsaved()
+            if answer == "cancel" or (answer == "save" and not self.save()):
+                e.ignore()
+                return
+        super().closeEvent(e)
+
+    # ---- in and out
+    def _open(self, path, title, filt):
+        if path is None:
+            from . import filedlg
+            path, _ = filedlg.getOpenFileName(self, title, "", filt)
+        return path
+
+    def _save_as(self, path, title, name, filt):
+        if path is None:
+            from . import filedlg
+            path, _ = filedlg.getSaveFileName(self, title, name, filt)
+        if path and not os.path.splitext(path)[1]:
+            path += os.path.splitext(name)[1]
+        return path
+
+    def import_library(self, path=None):
+        """Take the families of a library file: one with the id of a family here takes its place."""
+        path = self._open(path, "Import a profile library", "Profile library (*.json)")
+        if not path:
+            return False
+        try:
+            fams = PL.load_file(path)
+        except PL.LibraryError as e:
+            self._say(str(e), error=True)
+            return False
+        at = {w["id"]: i for i, w in enumerate(self.fams)}
+        row = None
+        for fam in fams.values():
+            w = working(fam)
+            if fam["id"] in at:
+                self.fams[at[fam["id"]]] = w
+            else:
+                at[fam["id"]] = len(self.fams)
+                self.fams.append(w)
+            row = at[fam["id"]] if row is None else row
+        new = len([f for f in fams if f not in PL.families()])
+        self._said = (f"{len(fams)} families from {os.path.basename(path)}: {new} new, {len(fams) - new} in place of "
+                      "the ones here. Not saved yet.")
+        self._fill_list(row)
+        return True
+
+    def import_sizes(self, path=None):
+        """Make a CSV file's size table the size table of the family shown."""
+        w = self.current()
+        path = self._open(path, "Import a size table", "Size table (*.csv *.txt)") if w is not None else None
+        if not path:
+            return False
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read()
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = raw.decode("latin-1")
+            dims, sizes = PL.read_sizes_csv(text, w["shape"])
+        except OSError as e:
+            self._say(f"{os.path.basename(path)} can't be read: {e}", error=True)
+            return False
+        except PL.LibraryError as e:
+            self._say(f"{os.path.basename(path)}: {e}", error=True)
+            return False
+        cols = columns(w["shape"])
+        w["rows"] = [[s[0]] + [_text(s[1 + dims.index(c)]) if c in dims else "" for c in cols] for s in sizes]
+        self._said = f"{len(sizes)} sizes from {os.path.basename(path)}. Not saved yet."
+        self._show()
+        return True
+
+    def _write(self, path, write):
+        try:
+            write(path)
+        except (PL.LibraryError, OSError) as e:
+            self._say(str(e), error=True)
+            return None
+        self._say(f"Written: {path}")
+        return path
+
+    def export_sizes(self, path=None):
+        """The size table of the family shown, as CSV."""
+        w = self.current()
+        try:
+            fam = family(w)
+        except PL.LibraryError as e:
+            self._say(str(e), error=True)
+            return None
+        path = self._save_as(path, "Export the size table", fam["id"] + ".csv", "Size table (*.csv)")
+        if not path:
+            return None
+
+        def write(p):
+            with open(p, "w", encoding="utf-8", newline="") as fh:
+                fh.write(PL.sizes_csv(fam))
+        return self._write(path, write)
+
+    def export_family(self, path=None):
+        """The family shown, as a library file of its own."""
+        try:
+            fam = family(self.current())
+        except PL.LibraryError as e:
+            self._say(str(e), error=True)
+            return None
+        path = self._save_as(path, "Export the family", fam["id"] + ".json", "Profile library (*.json)")
+        return self._write(path, lambda p: PL.save_file(p, [fam])) if path else None
+
+    def export_library(self, path=None):
+        """Your families (as Save would write them), as a library file."""
+        try:
+            own = self.own()
+        except PL.LibraryError as e:
+            self._say(str(e), error=True)
+            return None
+        if not own:
+            self._say("Your library has no families of its own yet.", error=True)
+            return None
+        path = self._save_as(path, "Export your profile library", "profiles.json", "Profile library (*.json)")
+        return self._write(path, lambda p: PL.save_file(p, own)) if path else None

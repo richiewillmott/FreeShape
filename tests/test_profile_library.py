@@ -218,7 +218,7 @@ def test_csv_as_spreadsheets_write_it():
     ("name,a\n", "square_tube", "name, a, t and, if wanted, r"),
     ("name,w,h\n30x4,30,four\n", "flat_bar", "30x4: h must be a number, not 'four'"),
     ("name,w,h\n30x4,30,\n", "flat_bar", "30x4: h is missing$"),
-    ("name,w,h\n,30,4\n", "flat_bar", "A row is the size's name and 2 numbers: ,30,4"),
+    ("name,w,h\n,30,4\n", "flat_bar", "A size needs a name: ,30,4"),
     ("name,w,h\n30x4,30,4,5\n", "flat_bar", "A row is the size's name and 2 numbers"),
     ("name,a,t,r\n40x2,40,2,3\n50x2,50,2,\n", "square_tube", r"50x2: r is missing \(give it for every size"),
 ])

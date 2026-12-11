@@ -11,6 +11,12 @@
   Frame dialog says so if it can't be used. A frame made in the dialog keeps its own copy of the size it was made
   with, so a document stays as it is when the library changes or is opened where the library isn't: the dialog
   says when the library's size is different now, and *Use the library's sizes* takes it.
+- **Profile library window** — *Frame ▾ → Profile library* lists the families the Frame tool offers, with the size
+  table and a picture of the section of the one chosen. Change a built-in family's sizes or add families of your
+  own (*New*, *Duplicate*): *Save* writes them to your library file and the Frame dialog offers them straight away;
+  *Restore* puts a built-in family back. Rows copied from a spreadsheet paste into the table, a size table goes out
+  to and comes in from CSV (commas, semicolons or tabs; a decimal comma is read), and families and whole libraries
+  go between computers as JSON library files (*Import*, *Export*).
 - **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
   along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
   sections (square, rectangular and round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar,

@@ -366,6 +366,11 @@ def section_faces(shape, dims):
     return make(**dims)
 
 
+def section_loops(shape, dims):
+    """The outlines of a library section (N x 2 arrays, mm), for a picture of it."""
+    return [_loop(w) for f in section_faces(shape, dims) for w in _wires(f)]
+
+
 ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
               ("tl", "Top left"), ("tc", "Top centre"), ("tr", "Top right"),
               ("ml", "Middle left"), ("mc", "Middle (bounding box)"), ("mr", "Middle right"),

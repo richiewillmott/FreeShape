@@ -102,7 +102,7 @@ def read_family(raw):
             values = {k: float(v) for k, v in zip(dims, row[1:])}
         except (TypeError, ValueError):
             raise LibraryError(f"{fid} {row[0]}: its dimensions must be numbers") from None
-        low = [k for k, v in values.items() if not (v > 0 if k in shape["dims"] else v >= 0)]
+        low = [k for k, v in values.items() if not (v > 0 if k in shape["dims"] else v >= 0) or v == float("inf")]
         if low:
             raise LibraryError(f"{fid} {row[0]}: {low[0]} must be "
                                + ("more than 0" if low[0] in shape["dims"] else "0 or more"))
@@ -216,7 +216,6 @@ def read_sizes_csv(text, shape):
     be separated by commas, semicolons or tabs; with semicolons or tabs a decimal comma is read too (as
     spreadsheets write it in many languages). A dimension that sizes may leave out is left out of the family when
     its column is empty."""
-    sh = SHAPES[shape]
     lines = [ln for ln in text.lstrip("\ufeff").splitlines() if ln.strip(" ;,\t")]
     if not lines:
         raise LibraryError("The file has no size table")
@@ -225,24 +224,35 @@ def read_sizes_csv(text, shape):
     cols = [c.lower() for c in table[0][1:]]
     while cols and not cols[-1]:
         cols.pop()
+    return read_size_table(shape, cols, table[1:], comma=sep != ",", join=sep)
+
+
+def read_size_table(shape, cols, rows, comma=False, join=", "):
+    """(dims, sizes) as a library file has them, from a size table as text: `cols` names the dimension in each
+    column after the name's, `rows` are [name, cell, …]. comma: a decimal comma is read too. A dimension that
+    sizes may leave out is left out of the family when its column is empty."""
+    sh = SHAPES[shape]
+    cols = list(cols)
     known = sh["dims"] + sh["optional"]
-    wrong = [c for c in cols if c not in known] or [c for c in set(cols) if cols.count(c) > 1]
+    wrong = [c for c in cols if c not in known] or [c for c in cols if cols.count(c) > 1]
     missing = [d for d in sh["dims"] if d not in cols]
     if wrong or missing:
         raise LibraryError(f"The first row must name the columns: name, {', '.join(sh['dims'])}"
                            + (f" and, if wanted, {', '.join(sh['optional'])}" if sh["optional"] else "")
                            + (f" (it has {wrong[0]!r})" if wrong else f" (it has no {missing[0]})"))
     sizes = []
-    for row in table[1:]:
-        row = row + [""] * (len(cols) + 1 - len(row))
-        if not row[0] or any(row[len(cols) + 1:]):
-            raise LibraryError(f"A row is the size's name and {len(cols)} numbers: {sep.join(row)}")
+    for row in rows:
+        row = [str(c).strip() for c in row] + [""] * (len(cols) + 1 - len(row))
+        if not row[0]:
+            raise LibraryError(f"A size needs a name: {join.join(row)}" if any(row) else "A size needs a name")
+        if any(row[len(cols) + 1:]):
+            raise LibraryError(f"A row is the size's name and {len(cols)} numbers: {join.join(row)}")
         values = []
         for c, cell in zip(cols, row[1:]):
-            cell = cell.replace(",", ".") if sep != "," else cell
+            cell = cell.replace(",", ".") if comma else cell
             try:
                 values.append(_number(float(cell)) if cell else None)
-            except ValueError:
+            except (ValueError, OverflowError):
                 raise LibraryError(f"{row[0]}: {c} must be a number, not {cell!r}") from None
         sizes.append([row[0]] + values)
     keep = [i for i, c in enumerate(cols) if c in sh["dims"] or any(s[i + 1] is not None for s in sizes)]
