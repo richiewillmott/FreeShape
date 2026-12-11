@@ -22,6 +22,7 @@ from .icons import icon, dialog_button
 from .menus import submenu
 from .numparse import parse_number, fmt
 from .panels import swatch
+from .valuebox import select_on_click
 from .viewport import Pick
 
 ROLE_ID = Qt.UserRole + 1
@@ -300,7 +301,7 @@ class InsertPanel(QFrame):
         self.std_len_label = QLabel("Length:")
         form.addRow(self.std_len_label, self.std_len)
         row = QHBoxLayout()
-        self.std_qty = QSpinBox()
+        self.std_qty = select_on_click(QSpinBox())
         self.std_qty.setRange(1, 200)
         self.std_qty.setPrefix("× ")
         row.addWidget(self.std_qty)
@@ -467,7 +468,7 @@ class ExplodePanel(QFrame):
                        ("+Y", (0, 1, 0)), ("−Y", (0, -1, 0))):
             self.dir.addItem(lab, v)
         row.addWidget(self.dir)
-        self.dist = QDoubleSpinBox()
+        self.dist = select_on_click(QDoubleSpinBox())
         self.dist.setRange(-100000, 100000)
         self.dist.setValue(30)
         self.dist.setSuffix(" mm")
@@ -697,7 +698,7 @@ class MateDialog(QFrame):
         is_len = unit == "mm"
         if is_len:
             unit = U.unit()                              # lengths in the document's unit
-        ed = QLineEdit(U.num(float(value or 0)) if is_len else fmt(float(value or 0)))
+        ed = select_on_click(QLineEdit(U.num(float(value or 0)) if is_len else fmt(float(value or 0))))
         ed.setProperty("unit", unit)
 
         def done(ed=ed, key=key):
@@ -907,7 +908,7 @@ class MoveDialog(QFrame):
             l_ = QLabel(label)
             l_.setFixedWidth(60)
             h.addWidget(l_)
-            ed = QLineEdit("0")
+            ed = select_on_click(QLineEdit("0"))
             ed.editingFinished.connect(lambda k=key, e=ed: self._num(k, e))
             ed.returnPressed.connect(lambda k=key, e=ed: self._num(k, e))
             h.addWidget(ed, 1)
@@ -1329,6 +1330,7 @@ class AssemblyController:
         form.addRow(mb_label, mb)
         t1, t2 = QDoubleSpinBox(), QDoubleSpinBox()
         for t in (t1, t2):
+            select_on_click(t)
             t.setRange(1, 10000)
             t.setDecimals(0)
         t1.setValue(20)
@@ -1336,7 +1338,7 @@ class AssemblyController:
         t1_label, t2_label = QLabel("Teeth (driving):"), QLabel("Teeth (driven):")
         form.addRow(t1_label, t1)
         form.addRow(t2_label, t2)
-        num = QDoubleSpinBox()
+        num = select_on_click(QDoubleSpinBox())
         num.setRange(0.001, 100000)
         num.setDecimals(3)
         num.setSuffix(" mm")
@@ -1435,11 +1437,11 @@ class AssemblyController:
         form.addRow("Direction:" if ptype == "linear" else "Round:", axis)
         flip = QCheckBox("Opposite direction")
         form.addRow("", flip)
-        count = QSpinBox()
+        count = select_on_click(QSpinBox())
         count.setRange(2, 1000)
         count.setValue(pat["count"] if pat else (3 if ptype == "linear" else 6))
         form.addRow("Count (with the original):", count)
-        amt = QDoubleSpinBox()
+        amt = select_on_click(QDoubleSpinBox())
         amt.setRange(-100000, 100000)
         amt.setDecimals(3)
         if ptype == "linear":

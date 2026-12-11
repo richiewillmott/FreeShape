@@ -4739,7 +4739,8 @@ class MainWindow(QMainWindow):
                            ("medium", "Medium — fine for most 3D printing"),
                            ("fine", "Fine — smooth curves, bigger files"), ("custom", "Custom")):
             combo.addItem(label, key)
-        dev, ang = QDoubleSpinBox(), QDoubleSpinBox()
+        from .valuebox import select_on_click
+        dev, ang = select_on_click(QDoubleSpinBox()), select_on_click(QDoubleSpinBox())
         dev.setDecimals(3)
         dev.setRange(0.001, 10.0)
         dev.setSingleStep(0.01)

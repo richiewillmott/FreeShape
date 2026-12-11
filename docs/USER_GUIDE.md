@@ -166,8 +166,10 @@ icons there* writes them all as PNGs with the right names to start from; *Reload
 `Shift+Enter` accepts and starts another of the same. Things selected before opening a feature are pre-filled.
 Each pick in a selection box has its own row; click the **×** at its end (or press `Delete`) to take just that
 one out, or click it again in the view. The × at the box's top clears it. An empty box shows just what it's for; a
-click anywhere in a box makes it the one being picked for, and `Space` empties it. The **mouse wheel** over a number
-box turns its value up or down (1 a notch, `Shift` 10, `Ctrl` 0.1). Take the plane out of a sketch's *Sketch plane*
+click anywhere in a box makes it the one being picked for, and `Space` empties it. A click into a **number box**
+selects its whole value, as in Onshape, so you just type the new one; click again (or press `←` / `→`) to put the
+cursor in it and change part of it. The **mouse wheel** over a number box turns its value up or down (1 a notch,
+`Shift` 10, `Ctrl` 0.1). Take the plane out of a sketch's *Sketch plane*
 box and the next plane or flat face you click is the new one — what's drawn comes with it.
 
 **Preview slider**: at the foot of each feature's dialog, as in Onshape. It starts in the middle: the feature's

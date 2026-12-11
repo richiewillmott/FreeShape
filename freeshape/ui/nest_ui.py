@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from .. import nesting as N
 from . import filedlg
+from .valuebox import select_on_click
 
 
 class _Preview(QWidget):
@@ -139,7 +140,7 @@ class NestDialog(QDialog):
         for name, rho in N.MATERIALS:
             self.mat.addItem(f"{name} ({rho:g} g/cm³)", rho)
         form.addRow("Material:", self.mat)
-        self.price = QDoubleSpinBox()
+        self.price = select_on_click(QDoubleSpinBox())
         self.price.setRange(0, 10000)
         self.price.setDecimals(2)
         self.price.setSpecialValueText("—")
@@ -184,7 +185,7 @@ class NestDialog(QDialog):
 
     @staticmethod
     def _mm(v, lo, hi, dp=1):
-        s = QDoubleSpinBox()
+        s = select_on_click(QDoubleSpinBox())
         s.setRange(lo, hi)
         s.setDecimals(dp)
         s.setValue(v)
@@ -207,7 +208,7 @@ class NestDialog(QDialog):
         self._rows = rows
         for i, (_pid, name, _t, _fp) in enumerate(rows):
             self.table.setItem(i, 0, QTableWidgetItem(name))
-            q = QSpinBox()
+            q = select_on_click(QSpinBox())
             q.setRange(0, 100000)
             q.setValue(1)
             q.valueChanged.connect(self.schedule)

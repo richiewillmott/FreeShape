@@ -2076,7 +2076,8 @@ class Sketcher:
         font = QFontComboBox()
         font.setCurrentFont(_QF(e.get("font", "Arial")))
         form.addRow("Font:", font)
-        size = QDoubleSpinBox()
+        from .valuebox import select_on_click
+        size = select_on_click(QDoubleSpinBox())
         size.setRange(0.1, 10000)
         size.setDecimals(2)
         size.setSuffix(" mm")                       # (text size: always mm, like a font size)
@@ -2090,7 +2091,7 @@ class Sketcher:
         style.addWidget(italic)
         style.addStretch(1)
         form.addRow("Style:", style)
-        ang = QDoubleSpinBox()
+        ang = select_on_click(QDoubleSpinBox())
         ang.setRange(-360, 360)
         ang.setSuffix("°")
         ang.setValue(float(e.get("angle", 0.0)))
