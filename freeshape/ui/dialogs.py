@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QToolButton, QLineEdit, QComboBox, QCheckBox,
     QListWidget, QListWidgetItem, QWidget, QButtonGroup, QSizePolicy, QGraphicsDropShadowEffect, QApplication,
-    QPushButton, QStyledItemDelegate, QStyleOptionViewItem,
+    QPushButton, QStyledItemDelegate, QStyleOptionViewItem, QSlider,
 )
 
 from .. import kernel as K
@@ -1716,6 +1716,54 @@ def fields_to_params(ftype, fields, p):
 
 # ---------------------------------------------------------------------- the dialog
 
+class PreviewSlider(QWidget):
+    """The Preview slider at the foot of a feature's dialog (#94), as Onshape's: how the view shows the feature, from
+    the model before it (left end) to the model after it (right end). Each feature's dialog starts it in the middle:
+    the feature's result see-through over the parts as they were before it. Double-click it to put it back there."""
+    STEPS = 100
+
+    def __init__(self, main):
+        super().__init__()
+        self.main = main
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 2, 0, 0)
+        h.setSpacing(6)
+        name = QLabel("Preview")
+        name.setStyleSheet("color:#5b6470;")
+        h.addWidget(name)
+        self.before, self.after = QLabel("Before"), QLabel("After")
+        for lab in (self.before, self.after):
+            lab.setStyleSheet("color:#8a929c; font-size:11px;")
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(0, self.STEPS)
+        self.slider.setSingleStep(5)
+        self.slider.setPageStep(25)
+        self.slider.setTickPosition(QSlider.TicksBelow)
+        self.slider.setTickInterval(self.STEPS // 2)
+        main.viewport.set_preview_mix(main.viewport.DEFAULT_PREVIEW_MIX)
+        self.slider.setValue(round(main.viewport.preview_mix * self.STEPS))
+        self.slider.setToolTip("Slide left to see the model before this feature, right to see it after "
+                               "(double-click: back to the middle)")
+        self.slider.setAccessibleName("Preview, from before this feature to after it")
+        self.slider.valueChanged.connect(self._moved)
+        self.slider.installEventFilter(self)
+        h.addWidget(self.before)
+        h.addWidget(self.slider, 1)
+        h.addWidget(self.after)
+
+    def _moved(self, v):
+        self.main.viewport.set_preview_mix(v / self.STEPS)
+
+    def reset(self):
+        self.slider.setValue(round(self.main.viewport.DEFAULT_PREVIEW_MIX * self.STEPS))
+
+    def eventFilter(self, obj, e):
+        if obj is self.slider and e.type() == QEvent.MouseButtonDblClick:
+            self.reset()
+            return True
+        return False
+
+
 class _ResizableFrame(QFrame):
     """A floating panel over the viewport that can be resized by dragging its right edge, bottom edge or
     bottom-right corner. Extra height goes to the selection lists (see adjustSize); the width is remembered
@@ -1955,6 +2003,13 @@ class FeatureDialog(_ResizableFrame):
         self.create_btn.clicked.connect(self._do_create)
         self.create_btn.hide()
         lay.addWidget(self.create_btn)
+        # the Preview slider, from the model before the feature to after it (#94)
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setStyleSheet("color:#e3e6ea;")
+        lay.addWidget(line)
+        self.preview_slider = PreviewSlider(self.main)
+        lay.addWidget(self.preview_slider)
 
     def _make_row(self, spec, p):
         t = spec["t"]
