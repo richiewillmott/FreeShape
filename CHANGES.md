@@ -8,7 +8,9 @@
   (`freeshape/assets/profiles.json`). A family is a shape (square, rectangular or round tube, angle, channel, I / H
   beam, flat, square or round bar) with a table of named sizes; a family of yours with the id of a built-in one
   takes its place, any other is added to Frame's *Type* list. The file is read again whenever it changes, and the
-  Frame dialog says so if it can't be used.
+  Frame dialog says so if it can't be used. A frame made in the dialog keeps its own copy of the size it was made
+  with, so a document stays as it is when the library changes or is opened where the library isn't: the dialog
+  says when the library's size is different now, and *Use the library's sizes* takes it.
 - **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
   along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
   sections (square, rectangular and round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar,

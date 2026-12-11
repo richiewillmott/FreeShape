@@ -2063,7 +2063,9 @@ class FeatureDialog(_ResizableFrame):
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
             b = QPushButton(spec["label"])
-            b.clicked.connect(lambda _=False, fn=spec["on"], a=tuple(spec.get("args", ())): getattr(self, fn)(*a))
+            # (on: the name of one of the dialog's own actions, or something to call with the dialog)
+            b.clicked.connect(lambda _=False, fn=spec["on"], a=tuple(spec.get("args", ())):
+                              fn(self, *a) if callable(fn) else getattr(self, fn)(*a))
             h.addWidget(b)
             h.addStretch(1)
             self.widgets[spec["key"]] = b
@@ -3535,6 +3537,9 @@ class FeatureDialog(_ResizableFrame):
 
     def _do_preview(self):
         self.feature["name"] = self.title.text().strip() or self.feature["name"]
+        if self.ftype == "frame":
+            from .. import frames as FR
+            FR.keep_entry(self.feature["params"])        # its own copy of the library profile chosen
         vp = self.main.viewport
         if not self._op_chosen and vp._manip_drag is None:
             self._auto_op()                     # a longer extrude may reach a part now (or no longer)

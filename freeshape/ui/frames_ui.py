@@ -48,9 +48,36 @@ def schemas(num, choice, check, flip, sel, segments):
             return library(p) and FR.library_size(p) == "custom" and key in PL.custom_keys(fam)
         return visible
 
+    def families(dlg):
+        out = [(k, v["label"]) for k, v in PL.families().items()]
+        kept = FR.kept_entry(dlg.feature["params"])       # (its own copy of a family the library no longer has)
+        if kept is not None and kept["family"] not in PL.families():
+            out.append((kept["family"], kept.get("label") or kept["family"]))
+        return out
+
     def sizes(dlg):
-        fam = PL.families().get(dlg.feature["params"].get("family", "shs"))
-        return [(name, name) for name in (fam["sizes"] if fam else ())] + [("custom", "Custom…")]
+        p = dlg.feature["params"]
+        fam = PL.families().get(p.get("family", "shs"))
+        names = list(fam["sizes"]) if fam else []
+        kept = FR.kept_entry(p)                           # (… or of a size it no longer has)
+        if kept is not None and kept["name"] not in names:
+            names.append(kept["name"])
+        return [(name, name) for name in names] + [("custom", "Custom…")]
+
+    def kept_note(p):
+        state, kept = FR.entry_state(p), FR.kept_entry(p)
+        if state == "changed":
+            return (f"{kept['short']} {kept['name']} is different in the profile library now. This frame keeps "
+                    "the sizes it was made with.")
+        if state == "gone":
+            return (f"{kept['short']} {kept['name']} isn't in the profile library any more. This frame keeps the "
+                    "sizes it was made with.")
+        return ""
+
+    def renew(dlg):
+        FR.keep_entry(dlg.feature["params"], renew=True)
+        dlg._sync_visibility()
+        dlg.schedule_preview()
 
     def overrides(p):
         return bool(p.get("overrides"))
@@ -61,10 +88,12 @@ def schemas(num, choice, check, flip, sel, segments):
     frame = [
         segments("source", [("library", "Library"), ("sketch", "Sketch profile")], "library"),
         # (live: the families and sizes are the profile library's, which may have changed since the last look)
-        {**choice("family", "Type", lambda dlg: [(k, v["label"]) for k, v in PL.families().items()],
-                  visible=library), "live": True},
+        {**choice("family", "Type", families, visible=library), "live": True},
         {**choice("size", "Size", sizes, visible=library), "live": True,
          "fallback": lambda dlg: FR.library_size({**dlg.feature["params"], "size": None})},
+        info("_kept", kept_note),
+        {"t": "button", "key": "_renew", "label": "Use the library's sizes", "on": renew,
+         "visible": lambda p: FR.entry_state(p) == "changed"},
         info("_library", lambda p: f"Your profile library isn't used: {PL.user_error()}"
              if library(p) and PL.user_error() else ""),
         num("c_w", "Width / diameter", visible=custom("c_w"), minimum=0.01),

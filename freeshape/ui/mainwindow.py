@@ -1622,6 +1622,8 @@ class MainWindow(QMainWindow):
             return
         f = d.feature
         self._close_dialog()
+        if f["type"] == "frame":
+            FR.keep_entry(f["params"])                   # (a choice made since the last preview)
         if d.is_new:
             # like Onshape, sketches consumed by a new feature are hidden to keep the view clean
             used = {r["sketch"] for r in f["params"].get("regions", [])}

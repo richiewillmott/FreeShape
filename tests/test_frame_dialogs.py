@@ -834,8 +834,69 @@ def test_frame_dialog_offers_the_families_and_sizes_of_your_own_profile_library(
     # a file that can't be used: the built-in library alone, and the dialog says why
     path.write_text("{ not json", encoding="utf-8")
     d._sync_visibility()
-    assert "tee" not in options(d, "family") and "can't be read" in d.widgets["_library"].text()
-    assert PL.user_error()
+    assert "can't be read" in d.widgets["_library"].text() and PL.user_error()
+    assert options(d, "family")[-1] == "tee" and "isn't in the profile library" in d.widgets["_kept"].text()
+    win.cancel_dialog()
+    win.start_feature("frame")                             # (a new frame: the built-in families only)
+    assert "tee" not in options(win.dialog, "family")
+    win.cancel_dialog()
+
+
+def test_a_frame_made_in_the_dialog_keeps_its_own_copy_of_the_library_profile(window, tmp_path, monkeypatch):
+    import json
+    from freeshape import profile_library as PL
+    app, win, doc, ids = window
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+
+    def library(*sizes):
+        tee = dict(id="tee", label="Tee bar", short="T", shape="flat_bar", dims=["w", "h"],
+                   sizes=[list(s) for s in sizes])
+        path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
+
+    library(("40x5", 40, 5), ("30x4", 30, 4))
+    win.start_feature("frame")
+    d = win.dialog
+    choose(d, "family", "tee")
+    choose(d, "size", "30x4")
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    assert made["params"]["entry"] == PL.entry("tee", "30x4") and not doc.errors
+    assert K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 4 * 400)
+    # the library's 30x4 changes: the frame doesn't, its dialog says so and offers the library's sizes
+    library(("40x5", 40, 5), ("30x4", 30, 6))
+    doc.rebuild()
+    assert K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 4 * 400)
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert "different in the profile library" in d.widgets["_kept"].text() and shown(d, "_renew")
+    d._do_preview()
+    assert d.feature["params"]["entry"]["dims"] == {"w": 30.0, "h": 4.0}           # (looking doesn't change it)
+    d.widgets["_renew"].click()
+    assert d.feature["params"]["entry"]["dims"] == {"w": 30.0, "h": 6.0}
+    assert d.widgets["_kept"].text() == "" and not shown(d, "_renew")
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    assert K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 6 * 400)
+    # the size is taken out of the library: the frame keeps it, and its dialog still lists it
+    library(("40x5", 40, 5))
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert options(d, "size") == ["40x5", "30x4", "custom"] and d.widgets["size"].currentData() == "30x4"
+    assert "isn't in the profile library any more" in d.widgets["_kept"].text() and not shown(d, "_renew")
+    choose(d, "size", "40x5")                                                       # choosing another lets it go
+    d._do_preview()
+    assert options(d, "size") == ["40x5", "custom"] and d.feature["params"]["entry"]["name"] == "40x5"
+    win.cancel_dialog()
+    # the whole family gone (the file is taken away): still built, still shown as it is
+    path.unlink()
+    doc.rebuild()
+    assert not doc.errors and K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 6 * 400)
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert options(d, "family")[-1] == "tee" and d.widgets["family"].currentData() == "tee"
+    assert d.widgets["family"].currentText() == "Tee bar" and d.widgets["size"].currentData() == "30x4"
     win.cancel_dialog()
 
 

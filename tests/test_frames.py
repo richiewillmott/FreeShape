@@ -754,3 +754,83 @@ def test_path_from_a_whole_sketch_uses_its_curves_and_follows_the_sketch():
     assert len(frame_parts(doc, f)) == 5
     _f, error = add_frame(doc, [["sketch", "nope"]], expect_error=True)
     assert "missing" in error
+
+
+# ------------------------------------------------------------------------- a frame's own copy of its library entry
+
+@pytest.fixture()
+def own_library(tmp_path, monkeypatch):
+    """write(families) puts them in your own profile library's file (None: takes the file away)."""
+    import json
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+
+    def write(families):
+        if families is None:
+            path.unlink()
+        else:
+            path.write_text(json.dumps({"version": 1, "families": families}), encoding="utf-8")
+    return write
+
+
+def _tee(*sizes):
+    return dict(id="tee", label="Tee bar", short="T", shape="flat_bar", standard="EN 10055", dims=["w", "h"],
+                sizes=[list(s) for s in sizes])
+
+
+def test_a_frame_with_its_own_copy_of_the_entry_stays_as_it_is_when_the_library_changes(own_library):
+    own_library([_tee(("40x5", 40, 5))])
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (300, 0)]))
+    kw = dict(family="tee", size="40x5")
+    FR.keep_entry(kw)                                       # (what the dialog does)
+    assert kw["entry"] == PL.entry("tee", "40x5") and FR.entry_state(kw) == "same"
+    f, parts = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert parts[0].name.startswith("T 40x5") and K.volume(parts[0].shape) == pytest.approx(40 * 5 * 300)
+    own_library([_tee(("40x5", 40, 8))])                    # the library's 40x5 is thicker now
+    assert FR.entry_state(f["params"]) == "changed"
+    doc.rebuild()
+    part = frame_parts(doc, f)[0]
+    assert not doc.errors and K.volume(part.shape) == pytest.approx(40 * 5 * 300)
+    own_library(None)                                       # no library of your own at all: still built
+    assert FR.entry_state(f["params"]) == "gone"
+    doc.rebuild()
+    part = frame_parts(doc, f)[0]
+    assert not doc.errors and K.volume(part.shape) == pytest.approx(40 * 5 * 300)
+    assert doc.state.frames[part.id]["standard"] == "EN 10055"
+    own_library([_tee(("40x5", 40, 8))])                    # taking the library's again
+    FR.keep_entry(f["params"], renew=True)
+    doc.replace_feature(f)
+    assert K.volume(frame_parts(doc, f)[0].shape) == pytest.approx(40 * 8 * 300)
+
+
+def test_the_copy_counts_only_for_the_type_and_size_it_was_made_for(own_library):
+    own_library([_tee(("40x5", 40, 5), ("30x4", 30, 4))])
+    kw = dict(family="tee", size="40x5")
+    FR.keep_entry(kw)
+    kept = dict(kw["entry"])
+    assert FR.kept_entry(dict(kw, size="30x4")) is None and FR.kept_entry(dict(kw, family="shs")) is None
+    assert FR.kept_entry(dict(kw, source="sketch")) is None
+    kw["size"] = "30x4"                                     # another size chosen: its copy is that size's
+    FR.keep_entry(kw)
+    assert kw["entry"]["name"] == "30x4" and kw["entry"] != kept
+    kw["size"] = "custom"                                   # a custom size keeps none
+    FR.keep_entry(kw)
+    assert "entry" not in kw and FR.entry_state(kw) is None
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (300, 0)]))
+    stale = dict(family="tee", size="30x4", entry=kept)     # a copy of another size is not used
+    _f, parts = add_frame(doc, [curve(fid, lines[0])], **stale)
+    assert K.volume(parts[0].shape) == pytest.approx(30 * 4 * 300)
+
+
+def test_a_frame_without_a_copy_follows_the_library(own_library):
+    """As scripts and older documents have it: the size is looked up when the frame is built."""
+    own_library([_tee(("40x5", 40, 5))])
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (300, 0)]))
+    f, parts = add_frame(doc, [curve(fid, lines[0])], family="tee", size_tee="40x5")
+    assert "entry" not in f["params"] and K.volume(parts[0].shape) == pytest.approx(40 * 5 * 300)
+    own_library(None)
+    doc.rebuild()
+    assert "Unknown profile type: tee" in doc.errors[f["id"]]

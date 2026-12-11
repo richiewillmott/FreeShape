@@ -9,6 +9,7 @@ work on them — Frame trim, Gusset, End cap, Tag profile and Cut list (as Onsha
 #   record   a frame part's data (profile, length, end angles, axis …): state.frames[part id]
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -419,13 +420,62 @@ def library_size(params):
     return own or size or (fam["default"] if fam else "")
 
 
+def kept_entry(params):
+    """The library entry a Frame keeps a copy of ("entry"), if it is the one its Type and Size name: the section is
+    built from the copy, so the document stays as it is when the library changes, or isn't there at all."""
+    e = params.get("entry")
+    if not isinstance(e, dict) or params.get("source", "library") != "library":
+        return None
+    if e.get("family") != params.get("family", "shs") or e.get("name") != library_size(params):
+        return None
+    return e if e.get("shape") in MAKERS and isinstance(e.get("dims"), dict) else None
+
+
+def keep_entry(params, renew=False):
+    """Give a Frame its copy of the library entry chosen (the dialog does, whenever the choice changes), unless it
+    has it already. renew: take the library's again, as it is now."""
+    size = library_size(params)
+    if params.get("source", "library") != "library" or size == "custom":
+        params.pop("entry", None)
+    elif renew or kept_entry(params) is None:
+        entry = PL.entry(params.get("family", "shs"), size)
+        if entry is not None:
+            params["entry"] = entry
+        elif kept_entry(params) is None:
+            params.pop("entry", None)
+
+
+def entry_state(params):
+    """How a Frame's copy of its library entry stands to the library: "same", "changed" (the library's is
+    different now), "gone" (the library no longer has it) or None (it keeps no copy)."""
+    kept = kept_entry(params)
+    if kept is None:
+        return None
+    now = PL.entry(kept["family"], kept["name"])
+    return "gone" if now is None else "same" if now == kept else "changed"
+
+
+def library_stamp(params) -> bytes:
+    """What a Frame takes from the profile library when it is built, for the rebuild cache: nothing if it keeps its
+    own copy of the entry, has a custom size or a sketch profile; otherwise the library's entry as it is now."""
+    if params.get("source", "library") != "library" or kept_entry(params) is not None:
+        return b""
+    size = library_size(params)
+    if size == "custom":
+        return b""
+    return json.dumps(PL.entry(params.get("family", "shs"), size), sort_keys=True).encode()
+
+
 def _library_profile(ctx):
     family = ctx.get("family", "shs")
-    fam = PL.families().get(family)
-    if fam is None:
-        _fail(f"Unknown profile type: {family}")
     size = library_size(ctx.params)
-    if size == "custom":
+    entry = kept_entry(ctx.params) if size != "custom" else None
+    fam = PL.families().get(family)
+    if entry is not None:
+        pass                                          # (its own copy: the library isn't asked)
+    elif fam is None:
+        _fail(f"Unknown profile type: {family}")
+    elif size == "custom":
         keys = PL.custom_keys(family)
         values = {k: float(ctx.get(k, 0.0)) for k in keys}
         if any(v < 0 if k == "c_r" else v <= 0 for k, v in values.items()):
@@ -435,8 +485,8 @@ def _library_profile(ctx):
         entry = PL.entry(family, size)
         if entry is None:
             _fail(f"Unknown {fam['short']} size: {size}")
-    return Profile(section_faces(entry["shape"], entry["dims"]), f"{entry['short']} {entry['name']}",
-                   entry["standard"])
+    return Profile(section_faces(entry["shape"], entry["dims"]),
+                   f"{entry.get('short') or entry['family']} {entry['name']}", entry.get("standard") or "")
 
 
 def profile_sketch(params):

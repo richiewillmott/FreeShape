@@ -186,12 +186,13 @@ def families():
 
 def entry(family, size):
     """One size of a family, with all that is needed to build and name it:
-    {family, name, short, shape, standard, dims: {dimension: mm}}; None if the library hasn't got it."""
+    {family, label, name, short, shape, standard, dims: {dimension: mm}}; None if the library hasn't got it.
+    (A Frame keeps a copy of its entry, so a document doesn't change when the library does.)"""
     fam = families().get(family)
     if fam is None or size not in fam["sizes"]:
         return None
-    return dict(family=fam["id"], name=size, short=fam["short"], shape=fam["shape"], standard=fam["standard"],
-                dims=dict(fam["sizes"][size]))
+    return dict(family=fam["id"], label=fam["label"], name=size, short=fam["short"], shape=fam["shape"],
+                standard=fam["standard"], dims=dict(fam["sizes"][size]))
 
 
 def custom_keys(family):
@@ -207,5 +208,5 @@ def custom_entry(family, values):
         return None
     shape = SHAPES[fam["shape"]]
     dims = {dim: float(values[key]) for dim, key in shape["custom"].items()}
-    return dict(family=fam["id"], name=shape["text"](dims), short=fam["short"], shape=fam["shape"], standard="",
-                dims=dims)
+    return dict(family=fam["id"], label=fam["label"], name=shape["text"](dims), short=fam["short"],
+                shape=fam["shape"], standard="", dims=dims)

@@ -24,8 +24,8 @@ def test_the_built_in_library_lists_the_standard_families_in_order():
 
 def test_an_entry_has_what_it_takes_to_build_and_name_a_size():
     e = PL.entry("ipe", "200")
-    assert e == dict(family="ipe", name="200", short="IPE", shape="i_beam", standard="EN 10365",
-                     dims=dict(h=200.0, b=100.0, tw=5.6, tf=8.5, r=12.0))
+    assert e == dict(family="ipe", label="I-beam (IPE)", name="200", short="IPE", shape="i_beam",
+                     standard="EN 10365", dims=dict(h=200.0, b=100.0, tw=5.6, tf=8.5, r=12.0))
     e["dims"]["h"] = 1.0                                        # (a copy: the library isn't changed through it)
     assert PL.entry("ipe", "200")["dims"]["h"] == 200.0
     assert PL.entry("ipe", "999") is None and PL.entry("nothing", "200") is None
@@ -117,8 +117,8 @@ def test_your_families_are_added_after_the_built_in_ones(own):
     own([TEE])
     fams = PL.families()
     assert list(fams)[-2:] == ["round", "tee"] and len(fams) == len(PL.builtin()) + 1
-    assert PL.entry("tee", "40x5") == dict(family="tee", name="40x5", short="T", shape="flat_bar",
-                                           standard="EN 10055", dims=dict(w=40.0, h=5.0))
+    assert PL.entry("tee", "40x5") == dict(family="tee", label="Tee bar", name="40x5", short="T",
+                                           shape="flat_bar", standard="EN 10055", dims=dict(w=40.0, h=5.0))
     assert PL.entry("shs", "40x40x3")["standard"] == "EN 10219"        # the built-in ones are as they were
 
 
