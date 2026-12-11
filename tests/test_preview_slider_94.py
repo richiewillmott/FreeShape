@@ -167,3 +167,25 @@ def test_batch_runs_skip_the_parts_left_out():
     assert vp._runs(lambda p: p != "a") == [(10, 12)]
     assert vp._runs(lambda p: p != "b", "E") == [(0, 8), (12, 6)]
     assert vp._runs(lambda p: p == "b", "Et") == [(0, 2)] and vp._runs(lambda p: p != "b", "Et") == []
+
+
+def test_the_sliders_words_are_readable_in_the_dark_theme():
+    """Richard on #115: in the dark theme the Preview / Before / After words stayed their light-theme greys. Their
+    colours are now ones theme.INLINE_MAP turns into dark-theme ones, as the rest of the dialogs' are."""
+    import re
+    from freeshape.ui import theme
+    from PySide6.QtWidgets import QLabel
+    app, w, vp = _window()
+    w.set_theme("dark", save=False)
+    try:
+        d = _open(app, w, "fillet")
+        labels = [lab for lab in d.preview_slider.findChildren(QLabel)]
+        assert {lab.text() for lab in labels} == {"Preview", "Before", "After"}
+        for lab in labels:
+            light = re.findall(r"#[0-9a-fA-F]{6}", lab.property("light_css") or "")
+            assert light and all(c.lower() in theme.INLINE_MAP for c in light)
+            dark = re.findall(r"#[0-9a-fA-F]{6}", lab.styleSheet())
+            assert dark == [theme.INLINE_MAP[c.lower()] for c in light]
+        w.cancel_dialog()
+    finally:
+        w.set_theme("light", save=False)
