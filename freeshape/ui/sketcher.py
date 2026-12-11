@@ -229,6 +229,9 @@ class Sketcher:
         self._drag = None
         self._box_start = None      # rubber-band selection: press point (screen) while dragging on empty space
         self._box = None
+        self.area_picks = []        # the sketch's areas picked with Select: a point (uv) inside each (#121)
+        self._press_target = None   # an area or part's edge / face pressed on, picked on let-go if it's a click
+        self._last_vp = None
         self.cursor_uv = None
         self.snap_info = None
         self.model_hover = None
@@ -255,6 +258,10 @@ class Sketcher:
 
     def set_tool(self, tool):
         self._end_editor()
+        if tool == "use" and self.tool == "select" and self.use_picked():
+            return                       # parts' edges / faces picked first: Use (U) projects them, as in Onshape (#121)
+        if tool != "select":
+            self.clear_other_picks()
         if tool in CONSTRAINT_TOOLS and self.selection and self._apply_constraint(tool, self.selection):
             # selection already satisfied the constraint: apply it and stay in select mode
             tool = "select"
@@ -828,6 +835,140 @@ class Sketcher:
             sk.solve(ignore=bad0)
             self._flash(vp, "Not joined there: the sketch's other constraints don't allow it")
 
+    # ---- picked with Select besides the sketch's own points and curves (#121): its areas (the blue regions), for
+    # Extrude / Revolve / Sweep from the sketch to use, and parts' edges, corners and faces, for Use (U) to project.
+    # An area is kept as a point inside it, so the pick lasts while the areas are worked out again after an edit;
+    # the part picks are the view's own selection (drawn as picks there; set aside when the sketch closes).
+    MODEL_KINDS = ("edge", "vertex", "face")
+
+    def _area_meshes(self, vp):
+        return next((ms for fid, _sr, ms in getattr(vp, "sketches", ()) if fid == self.fid), [])
+
+    def _area_index(self, vp, uv):
+        """Which of this sketch's areas (as the view draws them) point uv is in, or None."""
+        if uv is None:
+            return None
+        pl = self.plane
+        o, xd, yd = (np.asarray(a, float) for a in (pl.origin, pl.xdir, pl.ydir))
+        q = np.asarray(uv, float)
+        for ri, m in enumerate(self._area_meshes(vp)):
+            if not len(m.tris):
+                continue
+            V = np.asarray(m.verts, float) - o
+            P = np.column_stack((V @ xd, V @ yd))[np.asarray(m.tris)]          # (n, 3, 2) triangles in the plane
+            a, b, c = P[:, 0], P[:, 1], P[:, 2]
+            cross = lambda s, t, p: (t[:, 0] - s[:, 0]) * (p[1] - s[:, 1]) - (t[:, 1] - s[:, 1]) * (p[0] - s[:, 0])
+            d1, d2, d3 = cross(a, b, q), cross(b, c, q), cross(c, a, q)
+            eps = 1e-12
+            inside = ((d1 >= -eps) & (d2 >= -eps) & (d3 >= -eps)) | ((d1 <= eps) & (d2 <= eps) & (d3 <= eps))
+            if inside.any():
+                return ri
+        return None
+
+    def area_indices(self, vp) -> set:
+        """The areas picked, by their index among the sketch's areas as now drawn."""
+        out = set()
+        for uv in getattr(self, "area_picks", ()):
+            ri = self._area_index(vp, uv)
+            if ri is not None:
+                out.add(ri)
+        return out
+
+    def area_points(self) -> list:
+        """The areas picked, as a point (world) inside each."""
+        return [np.asarray(self.plane.to_world(float(u), float(v)), float) for u, v in getattr(self, "area_picks", ())]
+
+    def model_picks(self, vp) -> list:
+        return [pk for pk in getattr(vp, "selection", ()) if pk.kind in self.MODEL_KINDS]
+
+    def _other_pick(self, vp, x, y):
+        """Under the mouse, if not one of the sketch's own points or curves: a part's corner or edge (they're thin,
+        so they come first), else one of the sketch's areas, else a part's face. ("model", Pick) / ("area", uv)."""
+        try:
+            pk = vp.pick(x, y, kinds={"vertex", "edge"})
+        except Exception:
+            pk = None
+        if pk is not None:
+            return ("model", pk)
+        uv = self.uv(vp, x, y)
+        if self._area_index(vp, uv) is not None:
+            return ("area", uv)
+        try:
+            pk = vp.pick(x, y, kinds={"face"})
+        except Exception:
+            pk = None
+        return ("model", pk) if pk is not None else None
+
+    def _toggle_other_pick(self, vp, target):
+        kind, val = target
+        if kind == "area":
+            picks = getattr(self, "area_picks", [])
+            ri = self._area_index(vp, val)
+            same = [uv for uv in picks if self._area_index(vp, uv) == ri]
+            self.area_picks = [uv for uv in picks if not any(uv is s for s in same)] if same else \
+                picks + [np.asarray(val, float)]
+        elif hasattr(vp, "toggle"):
+            vp.toggle(val)
+        vp.update()
+
+    def clear_other_picks(self, vp=None):
+        self.area_picks = []
+        vp = vp or getattr(self, "_last_vp", None)
+        if vp is not None and self.model_picks(vp):
+            vp.selection = [pk for pk in vp.selection if pk.kind not in self.MODEL_KINDS]
+            vp.selectionChanged.emit()
+            vp.update()
+
+    def use_picked(self, vp=None) -> int:
+        """Use (U) on the parts' edges, corners and faces picked: project them all into the sketch, as fixed
+        geometry (a face: its edges). The number of curves and points made."""
+        vp = vp or getattr(self, "_last_vp", None)
+        picks = self.model_picks(vp) if vp is not None else []
+        if not picks:
+            return 0
+        import types
+        sk = self.sk
+        self.push_undo()
+        made, edges = 0, []
+        for pk in picks:
+            pid = pk.key[0]
+            shape = vp.part_shapes.get(pid)
+            if shape is None:
+                continue
+            if pk.kind == "vertex":
+                try:
+                    q = K.vertex_points(shape)[pk.key[1]]
+                except Exception:
+                    continue
+                uv = np.asarray(self.plane.to_local(q), float)
+                p = sk.add_point(*uv)
+                sk.add_constraint("fix", p, value=uv.tolist())
+                made += 1
+            elif pk.kind == "edge":
+                edges.append((pid, pk.key[1], False))
+            else:
+                seams = K.seam_edge_indices(shape)            # (not real edges: where a round face closes)
+                edges += [(pid, ei, True) for ei in sorted(K.face_edge_indices(shape, [pk.key[1]])) if ei not in seams]
+        seen = set()
+        for pid, ei, of_face in edges:
+            if (pid, ei) in seen:
+                continue                                       # (an edge two picked faces share: once)
+            seen.add((pid, ei))
+            if of_face:
+                poly = np.asarray(K.discretize_edge(K.edges(vp.part_shapes[pid])[ei]), float)
+                uvs = np.array([self.plane.to_local(q) for q in poly]) if len(poly) else np.zeros((0, 2))
+                if len(uvs) and float(np.ptp(uvs, axis=0).max()) < 1e-7:
+                    continue                                   # an edge of the face seen end-on: not a point
+            if self._use_edge(vp, types.SimpleNamespace(kind="edge", key=(pid, ei)), undo=False) is not None:
+                made += 1
+        if not made:
+            self.undo_stack.pop()
+            self._flash(vp, "Nothing there could be projected into the sketch")
+            return 0
+        self.clear_other_picks(vp)
+        self.changed(True)
+        return made
+
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
         self._end_editor()
@@ -839,11 +980,16 @@ class Sketcher:
         t = self.tool
         mods = e.modifiers()
         self._snap_disabled = bool(mods & Qt.ShiftModifier) and (t in DRAW_TOOLS | {"slot"} or self._placing())
+        self._last_vp = vp
         if t == "select":
             h = self.hit(vp, x, y)
             if h is None:
-                if not (mods & (Qt.ShiftModifier | Qt.ControlModifier)):
+                # not on the sketch's own points or curves: on one of its areas, or a part's edge, corner or face?
+                # (picked on let-go, if it's a click rather than a box: #121)
+                self._press_target = self._other_pick(vp, x, y)
+                if self._press_target is None and not (mods & (Qt.ShiftModifier | Qt.ControlModifier)):
                     self.selection = []
+                    self.clear_other_picks(vp)
                 self._drag = None
                 self._box_start = (x, y)
                 self._box = None
@@ -1044,8 +1190,11 @@ class Sketcher:
     def mouse_release(self, vp, x, y, e, moved):
         if self._box_start is not None:
             box, self._box, self._box_start = self._box, None, None
+            target, self._press_target = getattr(self, "_press_target", None), None
             if box is not None and self.tool == "select":
                 self._box_pick(vp, box, bool(e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)))
+            elif box is None and self.tool == "select" and target is not None:
+                self._toggle_other_pick(vp, target)         # a click on an area, or a part's edge / face (#121)
             elif box is not None and self.tool in PICK_FIRST_TOOLS:
                 self._pat.update(step="select", start=None)
                 self._box_pick(vp, box, True)              # (adds, as clicks do with these tools)
@@ -1184,6 +1333,7 @@ class Sketcher:
             self.set_tool("select")
         else:
             self.selection = []
+            self.clear_other_picks()
 
     def key_press(self, vp, e) -> bool:
         k = e.key()

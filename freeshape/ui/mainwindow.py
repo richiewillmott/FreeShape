@@ -1954,6 +1954,11 @@ class MainWindow(QMainWindow):
         self.sketcher = None
         vp = self.viewport
         vp.sketcher = None
+        if any(pk.kind in ("edge", "vertex", "face") for pk in vp.selection):
+            # parts' edges / faces picked inside the sketch were for Use (U): they mustn't carry into the next
+            # feature as its pre-picks (#121)
+            vp.selection = [pk for pk in vp.selection if pk.kind not in ("edge", "vertex", "face")]
+            vp.selectionChanged.emit()
         vp.pick_handler = None
         vp.select_filter = None
         vp.status_text = ""
@@ -1990,11 +1995,13 @@ class MainWindow(QMainWindow):
         it and open the feature with its areas picked; otherwise just open the feature."""
         if self.mode == "sketch" and self.sk_ctx:
             fid = self.sk_ctx["feature"]["id"]
+            # the areas picked in it, if any (#121): just those; none picked, all of them
+            points = self.sketcher.area_points() if self.sketcher is not None else []
             self.finish_sketch()
             if self.mode != "idle" or self.doc.feature(fid) is None:
                 return
             self.start_feature(ftype)
-            if self.dialog is not None:
+            if self.dialog is not None and not (points and self._sketch_areas_to_dialog(fid, points)):
                 self._tree_sketch_to_dialog(fid)
             return
         self.start_feature(ftype)
@@ -3196,6 +3203,35 @@ class MainWindow(QMainWindow):
             if not any(ex[0] == "region" and ex[1].get("sketch") == fid and ex[1] == item[1] for ex in fld.items):
                 fld.toggle(item)
         return True
+
+    def _sketch_areas_to_dialog(self, fid, points):
+        """Put the areas of sketch fid that contain these points (world) into the dialog's box for sketch areas:
+        the areas picked inside the sketch before Extrude / Revolve / Sweep (#121). False if none of them was
+        found (then all the sketch's areas are used, as before)."""
+        from OCP.BRepClass import BRepClass_FaceClassifier
+        from OCP.TopAbs import TopAbs_IN
+        from OCP.gp import gp_Pnt
+        d = self.dialog
+        fld = getattr(d, "active_field", None) if d is not None else None
+        sr = self.doc.state.sketches.get(fid)
+        if fld is None or "region" not in fld.want or sr is None or not sr.regions:
+            return False
+        found = []
+        for q in points:
+            p = gp_Pnt(*(float(v) for v in q))
+            for i, face in enumerate(sr.regions):
+                try:
+                    inside = BRepClass_FaceClassifier(face, p, 1e-6).State() == TopAbs_IN
+                except Exception:
+                    inside = False
+                if inside and i not in found:
+                    found.append(i)
+                    break
+        for i in found:
+            item = ("region", F.region_ref(sr, fid, sr.regions[i]))
+            if not any(ex[0] == "region" and ex[1] == item[1] for ex in fld.items):
+                fld.toggle(item)
+        return bool(found)
 
     def _tree_eye(self, key):
         """The eye in the feature list: show / hide a sketch or plane."""

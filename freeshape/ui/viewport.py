@@ -1535,9 +1535,12 @@ class Viewport(QOpenGLWidget):
         for fid, sr, meshes in self.sketches:
             if self.sketcher and self.sketcher.fid == fid and not self.sketcher.show_regions:
                 continue
+            # the areas picked inside the sketch being edited (for Extrude / Revolve / Sweep from it, #121)
+            picked = self.sketcher.area_indices(self) if self.sketcher and self.sketcher.fid == fid and \
+                getattr(self.sketcher, "area_picks", None) else ()
             for ri, m in enumerate(meshes):
                 pk = Pick("region", (fid, ri))
-                col = self._sel_color(pk)
+                col = theme.SELECT if ri in picked else self._sel_color(pk)
                 if col:
                     GL.glColor4f(*col, 0.75)
                 else:
