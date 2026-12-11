@@ -9,6 +9,16 @@
   fillet, so a bigger radius no longer gives "Missing edge reference", and a face whose edges are partly picked gets
   the rest added rather than swapped (all picked: the click takes them out). A pattern's copies can't be picked into
   that pattern, from the view or the Parts list. Thanks to otaolafranc for spotting the real cause.
+- **Customize toolbar** (#45, PR #114 by Tanops) — right-click a toolbar (or View ▸ Customize toolbar…) to put its
+  tools in your own order, as in Onshape. While the window is open, drag a tool along the toolbar (a line shows where
+  it will go), let go of it over another tool so they share a ▾ button, open a ▾ and drag its tools up or down, or
+  drag a tool onto the window to take it off. The window's list does the same with drag and drop, tick boxes and
+  keyboard buttons. Reset to default puts a toolbar back as it came. The Part Studio, Sketch, Assembly and Drawing
+  toolbars each keep their own layout between sessions, so the Sketch toolbar's Extrude can sit next to Select.
+- **Preview slider** (#94, PR #115 by Tanops) — every feature's dialog has a Preview slider at its foot, as in
+  Onshape: slide it left to see the model before the feature, right to see it after (the parts it changes fade out
+  and its result turns solid). It starts in the middle, the feature's result see-through over the parts before it;
+  double-click it to put it back there. Clicks still land on the parts before the feature wherever it is.
 
 ## 3.1.0
 
