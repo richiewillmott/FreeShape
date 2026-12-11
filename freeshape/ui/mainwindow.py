@@ -140,6 +140,26 @@ def _menu_with_big_icons(parent):
     m.setStyle(st)
     return m
 
+
+def sketches_used(params, sketches):
+    """The sketches a feature's params pick from (its regions', profiles', path's, axis's, points' sketches …):
+    the ids, among `sketches`, of every "sketch" a pick in them names."""
+    out = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            fid = v.get("sketch")
+            if isinstance(fid, str) and fid in sketches:
+                out.add(fid)
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+    walk(params)
+    return out
+
+
 class MainWindow(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
@@ -1563,14 +1583,11 @@ class MainWindow(QMainWindow):
             self.left.parts.populate(self.doc, st, made)
             self.left.parts_header.setText(f"Parts ({len(st.parts)})")
             self.left.features.set_pending_name(feature.get("name"))
-        p = feature["params"]
-        # sketches a feature uses stay visible while it is being edited
-        show = {r["sketch"] for r in p.get("regions", [])}
-        if p.get("sketch") and isinstance(p.get("sketch"), str):
-            show.add(p["sketch"])
-        ax = p.get("axis") or {}
-        if ax.get("kind") == "sketch_line":
-            show.add(ax["sketch"])
+        # sketches a feature uses stay visible while it is open (one whose picks have all been taken out too, so
+        # they can be picked again), and are seen and clicked through the parts in front of them: a cut's circle on
+        # a plane inside the block it cuts can be unpicked and picked again
+        show = self.viewport.xray_sketches | sketches_used(feature["params"], st.sketches)
+        self.viewport.xray_sketches = show
         self._show_state(st, also_show=show, before=base)
         self.viewport.overlays = overlays
         self.viewport.update()
@@ -1624,6 +1641,7 @@ class MainWindow(QMainWindow):
         vp.pick_handler = None
         vp.select_filter = None
         vp.overlays = []
+        vp.xray_sketches = set()
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()

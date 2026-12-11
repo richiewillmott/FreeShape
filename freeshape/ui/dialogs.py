@@ -244,6 +244,13 @@ def item_label(doc, item):
     return kind
 
 
+def _in_sketch(mesh, ref):
+    """Mark a pick's highlight with the sketch it lies in (mesh.sketch), if any: the view draws a pick in a sketch
+    the open feature uses through the parts in front, as it does that sketch."""
+    mesh.sketch = ref.get("sketch") if isinstance(ref, dict) and isinstance(ref.get("sketch"), str) else None
+    return mesh
+
+
 def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     """World geometry used to highlight a selected item: ('mesh', Mesh) or ('poly', ndarray). plane_rect(ref):
     the (u0, u1, v0, v1) a picked plane is drawn over (its resized size), or None for ±plane_half."""
@@ -251,7 +258,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     try:
         if kind == "region":
             face = F.resolve_regions(state, [ref])[0]
-            return ("mesh", K.tessellate(face))
+            return ("mesh", _in_sketch(K.tessellate(face), ref))
         if kind == "face":
             _, face = F.resolve(state, ref, "face")
             return ("mesh", K.tessellate(face))
@@ -277,7 +284,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
                                                             ref["entity"]]["p"]}), plane_half)
             m = K.Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32), np.zeros((0, 3), np.uint32),
                        np.zeros(0, np.int32), [], [K.discretize_edge(e) for e in K.edges(shp)])
-            return ("mesh", m)
+            return ("mesh", _in_sketch(m, ref))
         if kind == "plane":
             pl = F.resolve_plane(state, ref)
             h = plane_half
@@ -294,7 +301,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
             w = F._path_wire(state, [ref])
             m = K.Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32), np.zeros((0, 3), np.uint32),
                        np.zeros(0, np.int32), [], [K.discretize_edge(e) for e in K.edges(w)])
-            return ("mesh", m)
+            return ("mesh", _in_sketch(m, ref))
         if kind == "axis":
             a, d = F.resolve_axis(state, ref)
             return ("poly", np.array([a - d * plane_half * 1.5, a + d * plane_half * 1.5]))
