@@ -64,7 +64,10 @@ as in Onshape. While that window is open, hold a tool and drag it along the tool
 and it goes there when you let go (before the first tool or after the last too). Let go of it over the middle of
 another tool (it's outlined) and they share a ▾ button; let go of it over the window and it comes off the toolbar.
 Open a ▾ with its arrow and drag its tools up or down in it, a line showing where (the first is the one the button
-shows). A row dragged from the window's list onto the toolbar goes where the line shows. Clicking a tool then picks
+shows). A row dragged from the window's list onto the toolbar goes where the line shows. Dividers are dragged as
+tools are (they're drawn wider, in blue, while the window is open); new ones are dragged from the window onto the
+toolbar, or added after the row picked with *Add divider* (`Alt+D`), and one you've added goes when you drop it on
+the window. Clicking a tool then picks
 it in the list rather than starting it. The list runs from the toolbar's left end (top) to its right end, with a ▾ button's tools under it: drag
 rows to move them, a tool onto another to share a ▾ or out of its ▾ to give it a button of its own, and untick what
 you don't want on the toolbar. The buttons under the list do the same from the keyboard (`Alt+Up` / `Alt+Down`,
