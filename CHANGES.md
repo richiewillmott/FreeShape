@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **Tab groups** — the **+** beside the tabs also offers *Create Group…*. A group is a button on the tab strip that
+  holds any of your open tabs (Part Studios, Assemblies, Drawings); its tabs stay off the strip, except the one you
+  are in. Click the group to search its tabs, open one, take one out (×), add another tab (+) or create a new Part
+  Studio, Assembly or Drawing inside it; right-click a tab for *Move to group*, or a group to rename or delete it
+  (its tabs stay open). Groups last for the session, as open tabs do.
 - **Clicks in an open feature land on the parts before it** (#109, PR #110 by Tanops) — while a feature's dialog is
   open, the view shows the parts as they were before it, and that's what you pick on; the feature's result is drawn
   over them, see-through, as in Onshape. A face clicked in a Fillet's or Chamfer's edges box is the face before the

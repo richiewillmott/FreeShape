@@ -264,7 +264,7 @@ class MainWindow(QMainWindow):
         tl.setSpacing(0)
         plus = QToolButton()
         plus.setText("+")
-        plus.setToolTip("Create a Part Studio, an Assembly or a Drawing")
+        plus.setToolTip("Create a Part Studio, an Assembly, a Drawing or a Group of tabs")
         plus.setFixedSize(40, 32)
         plus.setStyleSheet("QToolButton { font-size: 20px; color: #3b4250; border: none; border-right: 1px solid #d5d9de;"
                            " border-radius: 0; background: #eef0f3; }"
@@ -274,8 +274,14 @@ class MainWindow(QMainWindow):
         pm.addAction(icon("part", 16), "Create Part Studio", self.new_doc)
         pm.addAction(icon("assembly", 16), "Create Assembly", self.new_assembly)
         pm.addAction(icon("drawing", 16), "Create Drawing…", lambda: self.new_drawing())
+        pm.addSeparator()
+        pm.addAction(icon("new_folder", 16), "Create Group…", lambda: self.tab_groups.new_group())
         plus.setMenu(pm)
+        self._plus_menu = pm
         tl.addWidget(plus)
+        from .tab_groups import TabGroups
+        self.tab_groups = TabGroups(self)          # groups of tabs: buttons beside the +, their tabs off the strip
+        tl.addWidget(self.tab_groups.strip)
         tl.addWidget(self.tabs, 1)
         tl.addStretch(0)
         self.units_label = QToolButton()               # Units: millimetre ▾ — this document's length unit
@@ -4092,6 +4098,7 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         m.addAction("Rename…", lambda: self._rename_tab(i))
         m.addAction("Duplicate", lambda: self._duplicate_tab(i))
+        self.tab_groups.fill_tab_menu(m, self.tabs.tabData(i))
         m.addSeparator()
         m.addAction("Close", lambda: self.close_tab(i))
         m.exec(self.tabs.mapToGlobal(pos))
