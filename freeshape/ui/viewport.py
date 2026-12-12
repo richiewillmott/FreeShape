@@ -191,6 +191,10 @@ class Viewport(QOpenGLWidget):
         self.overlays = []        # [((field_key, index), ("mesh", Mesh) | ("poly", ndarray))] dialog selections
         #                           also ("point", (xyz, pixels, rgb or None)): a dot of a fixed size on screen, as
         #                           a sketch point. A key of None: drawn, but not under the mouse (no hover, no click)
+        # the pick whose row in a dialog's selection box is under the mouse: [("mesh", Mesh) | ("poly", ndarray) |
+        # ("point", (xyz, pixels, None))], a point being a dot of a fixed size on screen, as a sketch point. Drawn
+        # over everything, so it is plain what the row's × would take out
+        self.overlay_focus = []
         # lines a dialog draws to show something that isn't (yet) geometry — a fillet too big to make, in purple,
         # its edges in red, as Onshape does: [(polyline, (r, g, b), width)]. Not picked.
         self.outlines = []
@@ -253,6 +257,9 @@ class Viewport(QOpenGLWidget):
         self._nav = None                     # what the current drag does: orbit / pan / zoom / None
         self._thumb = False            # drawing a clean picture for the home page
         self.hide_origin = False       # the origin's eye in the feature list is shut (#92)
+        self.xray_sketches = set()     # sketches the open feature uses: seen through the parts in front
+        self.xray_pick = set()         # ... and those clicked through them: the active box's (#113)
+        self.overlay_box = None        # the open feature's active box (its picks' highlights are keyed (box, i))
         self.see_through = set()       # parts the open feature makes or changes: drawn see-through (#93, #109)
         self.preview = []              # those parts as the feature leaves them: [(pid, Mesh, colour)] (#109)
         self._preview_lines = None     # (their edges, as one array of line segments)
@@ -1071,7 +1078,14 @@ class Viewport(QOpenGLWidget):
         GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
         GL.glPolygonOffset(1.0, 1.0)
         if fade and before_a > 0:
-            # the parts it replaces, as they were before it, fading out
+            # the parts it replaces, as they were before it, fading out: their nearest surfaces only (their depth
+            # first), so neither their own back faces nor their back edges show through them
+            if tris:
+                GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
+                self._bind_batch(colors=False)
+                self._draw_tris(lambda pid: pid in fade)
+                self._unbind_batch()
+                GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
             GL.glDepthMask(GL.GL_FALSE)
             if mode != "unshaded" and tris:
                 GL.glEnable(GL.GL_LIGHTING)
@@ -1212,6 +1226,75 @@ class Viewport(QOpenGLWidget):
         if pick == self.hover:
             return theme.HOVER
         return None
+
+    def _xray(self, key):
+        """Is this pick's sketch one the active box picks in, so picked through the parts in front of it?"""
+        return bool(self.xray_pick) and isinstance(key, tuple) and bool(key) and key[0] in self.xray_pick
+
+    def _xray_shown(self):
+        return [(fid, sr, meshes) for fid, sr, meshes in self.sketches
+                if fid in self.xray_sketches and not (self.sketcher and self.sketcher.fid == fid)]
+
+    def _draw_xray_sketches(self):
+        """The sketches the open feature uses, where parts in front hide them: their regions and curves drawn faintly
+        through the parts. A cut's circle on a plane inside the block it cuts can then be seen, and clicked, while
+        the cut is open (the block before the cut is what the view shows solid). Drawn before anything but the
+        parts and sketches has gone into the depth buffer, so "hidden" means hidden by a part."""
+        shown = self._xray_shown()
+        if not shown:
+            return
+        GL.glDisable(GL.GL_LIGHTING)
+        GL.glDepthFunc(GL.GL_GREATER)             # only where something in front hides them
+        GL.glDepthMask(GL.GL_FALSE)
+        GL.glDepthRange(0, 0.9993)                # (as the regions are drawn where nothing hides them)
+        for fid, sr, meshes in shown:
+            for ri, m in enumerate(meshes):
+                col = self._sel_color(Pick("region", (fid, ri)))
+                GL.glColor4f(*(col or theme.REGION), 0.5 if col else 0.22)
+                self._draw_mesh(m)
+        GL.glDepthRange(0, 0.9995)                # (and their curves)
+        for fid, sr, _meshes in shown:
+            sk = sr.sketch
+            helpers = sk.helper_ids()
+            for eid, e in sk.entities.items():
+                if eid in helpers or e["type"] == "point":
+                    continue
+                col = self._sel_color(Pick("sketch_line", (fid, eid))) or \
+                    (theme.SKETCH_CONSTRUCTION if e.get("construction") else theme.SKETCH_REMOTE)
+                if e.get("construction"):
+                    GL.glEnable(GL.GL_LINE_STIPPLE)
+                    GL.glLineStipple(2, 0x0F0F)
+                GL.glLineWidth(1.4)
+                GL.glColor4f(*col, 0.55)
+                for pts in sk.polylines(eid):
+                    self._draw_polyline([sr.plane.to_world(u, v) for u, v in pts])
+                GL.glDisable(GL.GL_LINE_STIPPLE)
+        GL.glDepthRange(0, 1)
+        GL.glDepthMask(GL.GL_TRUE)
+        GL.glDepthFunc(GL.GL_LEQUAL)
+
+    def _draw_xray_picks(self):
+        """The dialog's picks in those sketches, where parts hide them: drawn through them, fainter. (Right after
+        the picks themselves, drawn the same way, so where nothing hides one it isn't drawn twice.)"""
+        picked = [g for _key, (kind, g) in self.overlays
+                  if kind == "mesh" and getattr(g, "sketch", None) in self.xray_sketches]
+        if not picked:
+            return
+        GL.glDepthFunc(GL.GL_GREATER)
+        GL.glDepthMask(GL.GL_FALSE)
+        GL.glDepthRange(0, 0.998)
+        GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+        GL.glPolygonOffset(-1.0, -1.0)
+        for g in picked:
+            GL.glColor4f(*theme.SELECT, 0.5)
+            self._draw_mesh(g)
+            GL.glLineWidth(2.0)
+            for poly in g.edge_polys:
+                self._draw_polyline(poly)
+        GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
+        GL.glDepthRange(0, 1)
+        GL.glDepthMask(GL.GL_TRUE)
+        GL.glDepthFunc(GL.GL_LEQUAL)
 
     def _draw_scene(self):
         GL.glEnable(GL.GL_DEPTH_TEST)
@@ -1517,6 +1600,9 @@ class Viewport(QOpenGLWidget):
                 GL.glDisable(GL.GL_LINE_STIPPLE)
         GL.glDepthRange(0, 1)
 
+        if self.xray_sketches:
+            self._draw_xray_sketches()
+
         if self.sim_view is not None:
             self._draw_sim_view()
 
@@ -1557,6 +1643,43 @@ class Viewport(QOpenGLWidget):
                         GL.glEnd()
                 GL.glEnable(GL.GL_DEPTH_TEST)
             GL.glDepthRange(0, 1)
+            if self.xray_sketches:
+                self._draw_xray_picks()
+            GL.glLineWidth(1.4)
+
+        # ---- the pick whose row in a selection box is under the mouse: over the model and the other picks
+        if self.overlay_focus:
+            col = theme.REMOVE
+            for kind, g in self.overlay_focus:
+                if kind != "mesh" or not len(g.tris):
+                    continue
+                GL.glDepthRange(0, 0.997)                # (its face is also drawn as a pick: this one wins)
+                GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+                GL.glPolygonOffset(-2.0, -2.0)
+                GL.glColor4f(*col, 0.85)
+                self._draw_mesh(g)
+                GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
+                GL.glDepthRange(0, 1)
+            GL.glDisable(GL.GL_DEPTH_TEST)
+            GL.glColor3f(*col)
+            for kind, g in self.overlay_focus:
+                if kind == "mesh":
+                    GL.glLineWidth(3.0)
+                    for poly in g.edge_polys:
+                        self._draw_polyline(poly)
+                elif kind == "poly":
+                    GL.glLineWidth(5.0)
+                    self._draw_polyline(g)
+            for kind, g in self.overlay_focus:
+                if kind != "point":
+                    continue
+                for px, c in ((float(g[1]) + 3.0, theme.EDGE), (float(g[1]), col)):
+                    GL.glPointSize(px)
+                    GL.glColor3f(*c)
+                    GL.glBegin(GL.GL_POINTS)
+                    GL.glVertex3f(*[float(v) for v in g[0]])
+                    GL.glEnd()
+            GL.glEnable(GL.GL_DEPTH_TEST)
             GL.glLineWidth(1.4)
 
         # ---- a dialog's outlines (a fillet too big to make), over everything so they can be seen
@@ -1574,9 +1697,12 @@ class Viewport(QOpenGLWidget):
         for fid, sr, meshes in self.sketches:
             if self.sketcher and self.sketcher.fid == fid and not self.sketcher.show_regions:
                 continue
+            # the areas picked inside the sketch being edited (for Extrude / Revolve / Sweep from it, #121)
+            picked = self.sketcher.area_indices(self) if self.sketcher and self.sketcher.fid == fid and \
+                getattr(self.sketcher, "area_picks", None) else ()
             for ri, m in enumerate(meshes):
                 pk = Pick("region", (fid, ri))
-                col = self._sel_color(pk)
+                col = theme.SELECT if ri in picked else self._sel_color(pk)
                 if col:
                     GL.glColor4f(*col, 0.75)
                 else:
@@ -2133,7 +2259,10 @@ class Viewport(QOpenGLWidget):
             if len(P):
                 S = self.cam.to_screen(P)
                 dv = np.hypot(S[:, 0] - x, S[:, 1] - y)
-                dv[S[:, 2] < face_z - tol_z * 4] = np.inf          # hidden behind a face: not this one
+                hid = S[:, 2] < face_z - tol_z * 4                 # hidden behind a face: not this one,
+                if self.xray_pick:                                 # unless the active box picks in its sketch
+                    hid &= ~np.array([o_[0] in self.xray_pick for o_ in owner], bool)
+                dv[hid] = np.inf
                 i = int(np.argmin(dv))
                 if dv[i] < best_v[0]:
                     best_v = (float(dv[i]), Pick("sketch_point", owner[i]))
@@ -2162,7 +2291,7 @@ class Viewport(QOpenGLWidget):
                         continue
                     if kind == "sketch_line" and not want_sl:
                         continue
-                    if z[i] < face_z - tol_z * 4:
+                    if z[i] < face_z - tol_z * 4 and not (kind == "sketch_line" and self._xray(key)):
                         continue      # an edge or sketch line hidden behind a face
                     return Pick(kind, key)
 
@@ -2174,9 +2303,11 @@ class Viewport(QOpenGLWidget):
                     continue
                 for ri, m in enumerate(meshes):
                     tt, _ = _ray_tris(o, d, m.verts, m.tris)
-                    if tt < best[0]:
+                    # (one the active box picks in counts even behind a face: it is drawn through it)
+                    if tt < best[0] and (fid in self.xray_pick or np.isfinite(tt) and
+                                         self.cam.view_z_of_t(tt, d) >= face_z - tol_z * 4):
                         best = (tt, Pick("region", (fid, ri)))
-            if best[1] is not None and self.cam.view_z_of_t(best[0], d) >= face_z - tol_z * 4:
+            if best[1] is not None:
                 return best[1]
 
         # planes win when they're in front of, or level with, the nearest face
@@ -2316,6 +2447,7 @@ class Viewport(QOpenGLWidget):
         best_poly = (6.0, None)
         best_mesh = (np.inf, None)
         best_dot = (9.0, None)                       # (as a sketch point: within a few pixels)
+        see = None
         for key, (kind, g) in self.overlays:
             if key is None:
                 continue                             # shown only
@@ -2335,6 +2467,10 @@ class Viewport(QOpenGLWidget):
                 t, _ = _ray_tris(o, d, g.verts, g.tris)
                 if t < best_mesh[0]:
                     best_mesh = (t, key)
+                # (a pick in a sketch seen through the parts, held by the active box: clicked through them too)
+                xray = getattr(g, "sketch", None) in self.xray_pick and key[0] == self.overlay_box
+                if xray and np.isfinite(t) and (see is None or t < see[0]):
+                    see = (t, key)
         if best_dot[1] is not None:
             return Pick("overlay", best_dot[1])
         if best_poly[1] is not None:
@@ -2347,6 +2483,8 @@ class Viewport(QOpenGLWidget):
                 front = min(front, t)
             if best_mesh[0] <= front + self.cam.scale * 4:
                 return Pick("overlay", best_mesh[1])
+        if see is not None:
+            return Pick("overlay", see[1])     # a pick in a sketch the open feature uses: drawn through the parts
         return None
 
     def surface_point(self, x, y):

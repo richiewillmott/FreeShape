@@ -18,6 +18,7 @@ from .. import kernel as K
 from .. import features as F
 from .icons import icon, dialog_button
 from . import theme
+from .valuebox import select_on_click
 from .numparse import parse_number, fmt, has_vars
 from .viewport import Pick
 
@@ -244,6 +245,13 @@ def item_label(doc, item):
     return kind
 
 
+def _in_sketch(mesh, ref):
+    """Mark a pick's highlight with the sketch it lies in (mesh.sketch), if any: the view draws a pick in a sketch
+    the open feature uses through the parts in front, as it does that sketch."""
+    mesh.sketch = ref.get("sketch") if isinstance(ref, dict) and isinstance(ref.get("sketch"), str) else None
+    return mesh
+
+
 def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     """World geometry used to highlight a selected item: ('mesh', Mesh) or ('poly', ndarray). plane_rect(ref):
     the (u0, u1, v0, v1) a picked plane is drawn over (its resized size), or None for ±plane_half."""
@@ -251,7 +259,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     try:
         if kind == "region":
             face = F.resolve_regions(state, [ref])[0]
-            return ("mesh", K.tessellate(face))
+            return ("mesh", _in_sketch(K.tessellate(face), ref))
         if kind == "face":
             _, face = F.resolve(state, ref, "face")
             return ("mesh", K.tessellate(face))
@@ -277,7 +285,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
                                                             ref["entity"]]["p"]}), plane_half)
             m = K.Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32), np.zeros((0, 3), np.uint32),
                        np.zeros(0, np.int32), [], [K.discretize_edge(e) for e in K.edges(shp)])
-            return ("mesh", m)
+            return ("mesh", _in_sketch(m, ref))
         if kind == "plane":
             pl = F.resolve_plane(state, ref)
             h = plane_half
@@ -294,7 +302,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
             w = F._path_wire(state, [ref])
             m = K.Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32), np.zeros((0, 3), np.uint32),
                        np.zeros(0, np.int32), [], [K.discretize_edge(e) for e in K.edges(w)])
-            return ("mesh", m)
+            return ("mesh", _in_sketch(m, ref))
         if kind == "axis":
             a, d = F.resolve_axis(state, ref)
             return ("poly", np.array([a - d * plane_half * 1.5, a + d * plane_half * 1.5]))
@@ -342,8 +350,10 @@ class _WheelSteps(QObject):
 class _PickList(QListWidget):
     """The picks in a selection box, one per row, each with a × at its right end to take it out again (as in
     Onshape): faint while the mouse is elsewhere, red under the mouse. Delete removes the highlighted row, and a
-    double-click still works."""
+    double-click still works. The pick whose row is under the mouse is told to the dialog (rowHovered), which
+    lights it up in the view: it is plain what the × would take out."""
     removeRequested = Signal(int)
+    rowHovered = Signal(int)        # the pick (its index in the box) whose row the mouse is over; -1: none
     clicked = Signal()              # a click anywhere in the list but a row's ×: the box it is in becomes active
     spacePressed = Signal()
     X_W = 20
@@ -352,6 +362,7 @@ class _PickList(QListWidget):
         super().__init__()
         self.setMouseTracking(True)
         self._hover = -1
+        self._mouse = None          # where the mouse is over the rows (None: not over them)
         self.setItemDelegate(_PickRowDelegate(self))
 
     def _x_rect(self, row):
@@ -381,17 +392,32 @@ class _PickList(QListWidget):
     def mouseMoveEvent(self, e):
         super().mouseMoveEvent(e)
         it = self.itemAt(e.position().toPoint())
-        row = self.row(it) if it is not None else -1
-        if row != self._hover:
-            self._hover = row
-            self.viewport().update()
+        self._mouse = e.position().toPoint()
+        self._set_hover(self.row(it) if it is not None else -1)
         over = self._x_at(e.position().toPoint()) >= 0
         self.viewport().setCursor(Qt.PointingHandCursor if over else Qt.ArrowCursor)
 
     def leaveEvent(self, e):
         super().leaveEvent(e)
-        self._hover = -1
-        self.viewport().update()
+        self._mouse = None
+        self._set_hover(-1)
+
+    def _pick_at(self, row):
+        it = self.item(row) if row >= 0 else None
+        i = it.data(Qt.UserRole) if it is not None else None
+        return -1 if i is None else int(i)
+
+    def _set_hover(self, row, tell=False):
+        if row != self._hover or tell:
+            self._hover = row
+            self.viewport().update()
+            self.rowHovered.emit(self._pick_at(row))
+
+    def sync_hover(self):
+        """The rows changed under a still mouse (a pick was taken out, the next one moved up): look again at
+        which row it is over."""
+        it = self.itemAt(self._mouse) if self._mouse is not None else None
+        self._set_hover(self.row(it) if it is not None else -1, tell=True)
 
     def mousePressEvent(self, e):
         row = self._x_at(e.position().toPoint()) if e.button() == Qt.LeftButton else -1
@@ -462,6 +488,7 @@ class _PickRowDelegate(QStyledItemDelegate):
 class SelectionField(QFrame):
     activated = Signal(object)
     changed = Signal()
+    hovered = Signal(object, int)   # (this box, the pick whose row the mouse is over; -1: none)
 
     def __init__(self, key, label, want, multi=True, parent=None):
         super().__init__(parent)
@@ -493,6 +520,7 @@ class SelectionField(QFrame):
         self.list.removeRequested.connect(self.remove_at)
         self.list.clicked.connect(lambda: self.activated.emit(self))
         self.list.spacePressed.connect(self.clear)
+        self.list.rowHovered.connect(lambda i: self.hovered.emit(self, i))
         lay.addWidget(self.list)
         self.setProperty("hover", "false")
         self.set_active(False)
@@ -551,6 +579,7 @@ class SelectionField(QFrame):
         row_h = row_h if row_h > 0 else 22
         self._base_h = min(8, n) * row_h + 2 * self.list.frameWidth() + 2
         self.list.setFixedHeight(self._base_h + self.extra)
+        self.list.sync_hover()
 
     def set_extra(self, px):
         self.extra = max(0, int(px))
@@ -1744,11 +1773,11 @@ class PreviewSlider(QWidget):
         h.setContentsMargins(0, 2, 0, 0)
         h.setSpacing(6)
         name = QLabel("Preview")
-        name.setStyleSheet("color:#5b6470;")
+        name.setStyleSheet("color:#4b5563;")          # (colours from theme.INLINE_MAP: readable in the dark theme)
         h.addWidget(name)
         self.before, self.after = QLabel("Before"), QLabel("After")
         for lab in (self.before, self.after):
-            lab.setStyleSheet("color:#8a929c; font-size:11px;")
+            lab.setStyleSheet("color:#6a737d; font-size:11px;")
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, self.STEPS)
         self.slider.setSingleStep(5)
@@ -2083,6 +2112,7 @@ class FeatureDialog(_ResizableFrame):
             f = SelectionField(spec["key"], spec["label"], spec["want"], spec["multi"])
             f.activated.connect(self.activate)
             f.changed.connect(self._fields_changed)
+            f.hovered.connect(self._row_hovered)
             self.fields[spec["key"]] = f
             return f
         row = QWidget()
@@ -2112,6 +2142,7 @@ class FeatureDialog(_ResizableFrame):
             ed = QLineEdit(self._num_text(spec["key"], p.get(spec["key"], 0)))
             ed.setFixedWidth(110)
             ed.setAlignment(Qt.AlignRight)
+            select_on_click(ed)                 # a click takes the whole value, to type over it (Onshape)
             if unit:
                 ed.setPlaceholderText(unit)
                 ed.setToolTip(f"Value in {unit}. Expressions, units and variables work: '25/2', '1 in', '25 mm', "
@@ -2170,6 +2201,7 @@ class FeatureDialog(_ResizableFrame):
             ed.setFixedWidth(150)
             self.widgets[spec["key"]] = ed
             if spec.get("expr"):
+                select_on_click(ed)
                 from .varcomplete import attach
                 attach(ed, lambda: self.base_state.vars, lambda: getattr(self.base_state, "var_kinds", {}))
 
@@ -2457,6 +2489,9 @@ class FeatureDialog(_ResizableFrame):
         if "outline" in want:
             kinds |= {"region", "face"}
         self.main.viewport.select_filter = kinds
+        sync = getattr(self.main, "sync_xray", None)
+        if sync is not None:
+            sync()                                       # (what's clicked through the parts: this box's sketches)
         for f in self.fields.values():
             f.refresh(self.doc)
         if prev is not field and any(k == "part" for f in self.fields.values() for k, _r in f.items):
@@ -2861,6 +2896,31 @@ class FeatureDialog(_ResizableFrame):
         vp = self.main.viewport
         vp.overlays = self.overlays()
         vp.update()
+
+    def _row_hovered(self, fld, i):
+        """The mouse is over the row of pick i in a selection box (-1: over none): that pick lights up in the
+        view, so it is plain what the row's × (or Delete) would take out."""
+        cur = self.__dict__.get("_row_hover")
+        if i < 0 and (cur is None or cur[0] != fld.key):
+            return                                       # (another box's rows were rebuilt: not ours to clear)
+        self._row_hover = (fld.key, i) if i >= 0 else None
+        vp = self.main.viewport
+        vp.overlay_focus = self.row_geometry(fld.key, i) if i >= 0 else []
+        vp.update()
+
+    def row_geometry(self, key, i):
+        """What pick i of the box `key` is in the model, as the view draws it: [("mesh" | "poly" | "point", …)]."""
+        fld = self.fields.get(key)
+        if fld is None or not 0 <= i < len(fld.items):
+            return []
+        item = tuple(fld.items[i])
+        try:
+            if item[0] == "vertex":                      # a dot of a fixed size on screen, as a sketch point
+                return [("point", (np.asarray(F.resolve_point(self.base_state, item[1]), float), 11.0, None))]
+            g = item_geometry(self.base_state, item, self.main.viewport.plane_half())
+        except Exception:                                # (a pick whose reference is gone: nothing to show)
+            return []
+        return [g] if g is not None else []
 
     def _mc_nearest(self, cands, xy):
         """The place (index) nearest the screen point xy."""
@@ -3530,6 +3590,8 @@ class FeatureDialog(_ResizableFrame):
             self.adjustSize()
 
     def _do_preview(self):
+        if getattr(self.main, "dialog", None) is not self:
+            return              # closed (or another feature's open now): its preview would draw over that one's
         self.feature["name"] = self.title.text().strip() or self.feature["name"]
         vp = self.main.viewport
         if not self._op_chosen and vp._manip_drag is None:

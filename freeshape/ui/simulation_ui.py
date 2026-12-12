@@ -27,6 +27,7 @@ from . import theme
 from .dialogs import SelectionField, _ResizableFrame, item_geometry, pick_to_item
 from .icons import dialog_button, icon
 from .numparse import parse_number
+from .valuebox import select_on_click
 
 MESH = {"Coarse": 15.0, "Medium": 25.0, "Fine": 40.0}        # elements along the part's diagonal (about)
 # each box's picks in its own colour, so fixed and loaded faces can be told apart at a glance
@@ -279,7 +280,7 @@ class SimulationPanel(_ResizableFrame):
         sl.setSpacing(6)
         self._field(sl, "fixed", "Fixed faces — held in place")
         self._field(sl, "force", "Force on faces")
-        self.force = QLineEdit()
+        self.force = select_on_click(QLineEdit())
         self.force.setPlaceholderText("newtons")
         self.force.setToolTip("The total force, newtons, shared over the faces")
         self.direction = QComboBox()
@@ -291,7 +292,7 @@ class SimulationPanel(_ResizableFrame):
         r.addWidget(self.direction, 2)
         sl.addLayout(r)
         self._field(sl, "pressure", "Pressure on faces")
-        self.pressure = QLineEdit()
+        self.pressure = select_on_click(QLineEdit())
         self.pressure.setPlaceholderText("0")
         self.pressure.setToolTip("Pressure pushing into the faces, MPa (1 MPa = 1 N/mm² = 10 bar)")
         sl.addLayout(self._row("Pressure", self.pressure, "MPa"))
@@ -303,19 +304,19 @@ class SimulationPanel(_ResizableFrame):
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(6)
         self._field(hl, "heat", "Heat in — faces the heat enters")
-        self.power = QLineEdit()
+        self.power = select_on_click(QLineEdit())
         self.power.setPlaceholderText("watts")
         self.power.setToolTip("The heat going in, watts, shared over the faces (a chip's power, say)")
         hl.addLayout(self._row("Power", self.power, "W"))
         self._field(hl, "temp", "Held at a temperature (a cold plate)")
-        self.temp = QLineEdit()
+        self.temp = select_on_click(QLineEdit())
         self.temp.setPlaceholderText("°C")
         hl.addLayout(self._row("At", self.temp, "°C"))
         self._field(hl, "insulated", "Insulated faces — no heat crosses them")
         self.cooling = QComboBox()
         self.cooling.addItems(list(COOLING))
         self.cooling.setToolTip("How the other faces are cooled: it sets the convection coefficient beside it")
-        self.h = QLineEdit(f"{COOLING['Still air']:g}")
+        self.h = select_on_click(QLineEdit(f"{COOLING['Still air']:g}"))
         self.h.setToolTip("Convection coefficient, W/(m²·K): about 5–10 in still air, 20–100 with a fan, hundreds "
                           "or more in water")
         r = QHBoxLayout()
@@ -331,7 +332,7 @@ class SimulationPanel(_ResizableFrame):
         self.finish.setToolTip("How well the surface radiates heat: anodised or painted well, bare shiny metal "
                                "hardly at all")
         hl.addLayout(self._row("Finish", self.finish))
-        self.ambient = QLineEdit("25")
+        self.ambient = select_on_click(QLineEdit("25"))
         self.ambient.setToolTip("The air and surroundings, °C")
         hl.addLayout(self._row("Air", self.ambient, "°C"))
         lay.addWidget(self.heat_box)

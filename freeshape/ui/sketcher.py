@@ -229,6 +229,9 @@ class Sketcher:
         self._drag = None
         self._box_start = None      # rubber-band selection: press point (screen) while dragging on empty space
         self._box = None
+        self.area_picks = []        # the sketch's areas picked with Select: a point (uv) inside each (#121)
+        self._press_target = None   # an area or part's edge / face pressed on, picked on let-go if it's a click
+        self._last_vp = None
         self.cursor_uv = None
         self.snap_info = None
         self.model_hover = None
@@ -255,6 +258,10 @@ class Sketcher:
 
     def set_tool(self, tool):
         self._end_editor()
+        if tool == "use" and self.tool == "select" and self.use_picked():
+            return                       # parts' edges / faces picked first: Use (U) projects them, as in Onshape (#121)
+        if tool != "select":
+            self.clear_other_picks()
         if tool in CONSTRAINT_TOOLS and self.selection and self._apply_constraint(tool, self.selection):
             # selection already satisfied the constraint: apply it and stay in select mode
             tool = "select"
@@ -608,12 +615,14 @@ class Sketcher:
                     best = (d, (q, (pid, ei, "on")))
         return best[1]
 
-    def _model_point(self, uv, snap):
+    def _model_point(self, uv, snap, pid=None):
         """A sketch point for a click snapped to the face being sketched on: a fixed point on a corner, edge
-        midpoint or centre (so you can dimension from it), or a point held on the projected edge."""
+        midpoint or centre (so you can dimension from it), or a point held on the projected edge. pid: an existing
+        point to hold there instead (one dragged onto the face's edges, #117)."""
         sk = self.sk
         if snap[0] == "mpt":
-            pid = sk.add_point(*uv)
+            if pid is None:
+                pid = sk.add_point(*uv)
             sk.add_constraint("fix", pid, value=[float(uv[0]), float(uv[1])])
             return pid
         part, ei, _w = snap[1]
@@ -625,7 +634,8 @@ class Sketcher:
             eid = self._use_edge(vp, _Pk(), construction=True, undo=False)
             if eid in sk.entities:
                 sk.entities[eid]["helper"] = True
-        pid = sk.add_point(*uv)
+        if pid is None:
+            pid = sk.add_point(*uv)
         if eid in sk.entities and sk.entities[eid]["type"] in ("line", "circle", "arc"):
             sk.add_constraint("point_on", pid, eid)
         else:
@@ -742,6 +752,16 @@ class Sketcher:
                     self.sk.add_constraint(ctype, src, pid)
             return pid
         pid = self.sk.add_point(*uv)
+        self._hold_to_snap(pid, snap)
+        for ctype, ref in (cons or []):
+            src = self._source_point(ref)
+            if src and src != pid:
+                self.sk.add_constraint(ctype, src, pid)
+        return pid
+
+    def _hold_to_snap(self, pid, snap):
+        """Constrain point pid to what it was snapped to: on a curve, a midpoint, an intersection, a circle's
+        quadrant or a rectangle's centre (a snap to another point is left to the caller)."""
         if snap and snap[0] in ("on", "tan"):
             self.sk.add_constraint("point_on", pid, snap[1])
         elif snap and snap[0] == "mid":
@@ -762,11 +782,192 @@ class Sketcher:
                 diag = self.sk.add_line(a, b, True)
                 self.sk.entities[diag]["helper"] = True
             self.sk.add_constraint("midpoint", pid, diag)
-        for ctype, ref in (cons or []):
-            src = self._source_point(ref)
-            if src and src != pid:
-                self.sk.add_constraint(ctype, src, pid)
-        return pid
+
+    # ---- a point dragged with Select snaps as a point being drawn does, and is held there on release (#117)
+    def _dragging_point(self) -> bool:
+        """Is a point being dragged with Select (so its snap marker and guides are drawn)?"""
+        d = self._drag
+        return bool(d and d.get("pushed") and d.get("kind") == "point" and self.tool == "select")
+
+    def _drag_exclude(self, pid) -> set:
+        """What a dragged point mustn't snap to: itself, the curves it belongs to (and their other points), and
+        the points already coincident with it — they all move with it."""
+        sk = self.sk
+        own = {eid for eid in sk.entities if pid in sk.entity_points(eid)}
+        out = {pid} | own
+        for eid in own:
+            out.update(sk.entity_points(eid))
+        for c in sk.constraints:
+            if c["type"] == "coincident" and pid in c["refs"]:
+                out.update(c["refs"])
+        return out
+
+    def _drag_point_snap(self, vp, x, y, pid):
+        """(uv, snap) for point pid dragged to screen (x, y): snapped to a point, curve, midpoint … if one is near,
+        else (the plain mouse position, None). The horizontal / vertical guides show but add nothing."""
+        uv, snap = self.snap(vp, x, y, exclude=self._drag_exclude(pid))
+        if snap is not None and snap[0] == "tan":
+            snap = ("on", snap[1])
+        return uv, snap
+
+    def _hold_dragged(self, vp, pid, snap, bad0=()):
+        """A dragged point let go on what it snapped to: coincident with a point, or held on the curve, midpoint
+        … as a click there would be. Nothing is added if the sketch's other constraints won't allow it."""
+        sk = self.sk
+        saved = sk.to_dict()
+        before = {c["id"] for c in sk.constraints}
+        if snap[0] == "point":
+            other = snap[1]
+            if other == pid or any(c["type"] == "coincident" and set(c["refs"]) == {pid, other}
+                                   for c in sk.constraints):
+                return
+            sk.add_constraint("coincident", pid, other)
+        elif snap[0] in ("mpt", "medge"):
+            self._model_point(np.array(sk.points[pid], float), snap, pid=pid)
+        elif snap[0] in ("on", "mid") and any(c["type"] in ("point_on", "midpoint", "arc_midpoint") and
+                                              c["refs"] == [pid, snap[1]] for c in sk.constraints):
+            return                                       # (held there already)
+        else:
+            self._hold_to_snap(pid, snap)
+        new = [c["id"] for c in sk.constraints if c["id"] not in before]
+        if new and not self._solve_without_new_failures(bad0, keep=new):
+            sk.__dict__.update(Sketch.from_dict(saved).__dict__)
+            sk.solve(ignore=bad0)
+            self._flash(vp, "Not joined there: the sketch's other constraints don't allow it")
+
+    # ---- picked with Select besides the sketch's own points and curves (#121): its areas (the blue regions), for
+    # Extrude / Revolve / Sweep from the sketch to use, and parts' edges, corners and faces, for Use (U) to project.
+    # An area is kept as a point inside it, so the pick lasts while the areas are worked out again after an edit;
+    # the part picks are the view's own selection (drawn as picks there; set aside when the sketch closes).
+    MODEL_KINDS = ("edge", "vertex", "face")
+
+    def _area_meshes(self, vp):
+        return next((ms for fid, _sr, ms in getattr(vp, "sketches", ()) if fid == self.fid), [])
+
+    def _area_index(self, vp, uv):
+        """Which of this sketch's areas (as the view draws them) point uv is in, or None."""
+        if uv is None:
+            return None
+        pl = self.plane
+        o, xd, yd = (np.asarray(a, float) for a in (pl.origin, pl.xdir, pl.ydir))
+        q = np.asarray(uv, float)
+        for ri, m in enumerate(self._area_meshes(vp)):
+            if not len(m.tris):
+                continue
+            V = np.asarray(m.verts, float) - o
+            P = np.column_stack((V @ xd, V @ yd))[np.asarray(m.tris)]          # (n, 3, 2) triangles in the plane
+            a, b, c = P[:, 0], P[:, 1], P[:, 2]
+            cross = lambda s, t, p: (t[:, 0] - s[:, 0]) * (p[1] - s[:, 1]) - (t[:, 1] - s[:, 1]) * (p[0] - s[:, 0])
+            d1, d2, d3 = cross(a, b, q), cross(b, c, q), cross(c, a, q)
+            eps = 1e-12
+            inside = ((d1 >= -eps) & (d2 >= -eps) & (d3 >= -eps)) | ((d1 <= eps) & (d2 <= eps) & (d3 <= eps))
+            if inside.any():
+                return ri
+        return None
+
+    def area_indices(self, vp) -> set:
+        """The areas picked, by their index among the sketch's areas as now drawn."""
+        out = set()
+        for uv in getattr(self, "area_picks", ()):
+            ri = self._area_index(vp, uv)
+            if ri is not None:
+                out.add(ri)
+        return out
+
+    def area_points(self) -> list:
+        """The areas picked, as a point (world) inside each."""
+        return [np.asarray(self.plane.to_world(float(u), float(v)), float) for u, v in getattr(self, "area_picks", ())]
+
+    def model_picks(self, vp) -> list:
+        return [pk for pk in getattr(vp, "selection", ()) if pk.kind in self.MODEL_KINDS]
+
+    def _other_pick(self, vp, x, y):
+        """Under the mouse, if not one of the sketch's own points or curves: a part's corner or edge (they're thin,
+        so they come first), else one of the sketch's areas, else a part's face. ("model", Pick) / ("area", uv)."""
+        try:
+            pk = vp.pick(x, y, kinds={"vertex", "edge"})
+        except Exception:
+            pk = None
+        if pk is not None:
+            return ("model", pk)
+        uv = self.uv(vp, x, y)
+        if self._area_index(vp, uv) is not None:
+            return ("area", uv)
+        try:
+            pk = vp.pick(x, y, kinds={"face"})
+        except Exception:
+            pk = None
+        return ("model", pk) if pk is not None else None
+
+    def _toggle_other_pick(self, vp, target):
+        kind, val = target
+        if kind == "area":
+            picks = getattr(self, "area_picks", [])
+            ri = self._area_index(vp, val)
+            same = [uv for uv in picks if self._area_index(vp, uv) == ri]
+            self.area_picks = [uv for uv in picks if not any(uv is s for s in same)] if same else \
+                picks + [np.asarray(val, float)]
+        elif hasattr(vp, "toggle"):
+            vp.toggle(val)
+        vp.update()
+
+    def clear_other_picks(self, vp=None):
+        self.area_picks = []
+        vp = vp or getattr(self, "_last_vp", None)
+        if vp is not None and self.model_picks(vp):
+            vp.selection = [pk for pk in vp.selection if pk.kind not in self.MODEL_KINDS]
+            vp.selectionChanged.emit()
+            vp.update()
+
+    def use_picked(self, vp=None) -> int:
+        """Use (U) on the parts' edges, corners and faces picked: project them all into the sketch, as fixed
+        geometry (a face: its edges). The number of curves and points made."""
+        vp = vp or getattr(self, "_last_vp", None)
+        picks = self.model_picks(vp) if vp is not None else []
+        if not picks:
+            return 0
+        import types
+        sk = self.sk
+        self.push_undo()
+        made, edges = 0, []
+        for pk in picks:
+            pid = pk.key[0]
+            shape = vp.part_shapes.get(pid)
+            if shape is None:
+                continue
+            if pk.kind == "vertex":
+                try:
+                    q = K.vertex_points(shape)[pk.key[1]]
+                except Exception:
+                    continue
+                uv = np.asarray(self.plane.to_local(q), float)
+                p = sk.add_point(*uv)
+                sk.add_constraint("fix", p, value=uv.tolist())
+                made += 1
+            elif pk.kind == "edge":
+                edges.append((pid, pk.key[1], False))
+            else:
+                seams = K.seam_edge_indices(shape)            # (not real edges: where a round face closes)
+                edges += [(pid, ei, True) for ei in sorted(K.face_edge_indices(shape, [pk.key[1]])) if ei not in seams]
+        seen = set()
+        for pid, ei, of_face in edges:
+            if (pid, ei) in seen:
+                continue                                       # (an edge two picked faces share: once)
+            seen.add((pid, ei))
+            if of_face:
+                poly = np.asarray(K.discretize_edge(K.edges(vp.part_shapes[pid])[ei]), float)
+                uvs = np.array([self.plane.to_local(q) for q in poly]) if len(poly) else np.zeros((0, 2))
+                if len(uvs) and float(np.ptp(uvs, axis=0).max()) < 1e-7:
+                    continue                                   # an edge of the face seen end-on: not a point
+            if self._use_edge(vp, types.SimpleNamespace(kind="edge", key=(pid, ei)), undo=False) is not None:
+                made += 1
+        if not made:
+            self.undo_stack.pop()
+            self._flash(vp, "Nothing there could be projected into the sketch")
+            return 0
+        self.clear_other_picks(vp)
+        self.changed(True)
+        return made
 
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
@@ -779,11 +980,16 @@ class Sketcher:
         t = self.tool
         mods = e.modifiers()
         self._snap_disabled = bool(mods & Qt.ShiftModifier) and (t in DRAW_TOOLS | {"slot"} or self._placing())
+        self._last_vp = vp
         if t == "select":
             h = self.hit(vp, x, y)
             if h is None:
-                if not (mods & (Qt.ShiftModifier | Qt.ControlModifier)):
+                # not on the sketch's own points or curves: on one of its areas, or a part's edge, corner or face?
+                # (picked on let-go, if it's a click rather than a box: #121)
+                self._press_target = self._other_pick(vp, x, y)
+                if self._press_target is None and not (mods & (Qt.ShiftModifier | Qt.ControlModifier)):
                     self.selection = []
+                    self.clear_other_picks(vp)
                 self._drag = None
                 self._box_start = (x, y)
                 self._box = None
@@ -899,6 +1105,7 @@ class Sketcher:
             d["pushed"] = True
             d["orig"] = self.sk.to_dict()
             d["bad0"] = self._failing_now(d["orig"])
+            self._rectangle_snap_cache = None
         sk = self.sk
         kind, i = d["kind"], d["id"]
         delta = uv - d["start"]
@@ -918,7 +1125,15 @@ class Sketcher:
         if kind == "point":
             if i == ORIGIN:
                 return
-            sk.points[i] = (np.array(base.points[i]) + delta).tolist()
+            # snapped (with the sketch as it was before the drag, so what it snaps to stays put): onto that point,
+            # curve, midpoint …; held there when let go. Shift: no snapping, as when drawing (#117)
+            self._snap_disabled = bool(e is not None and e.modifiers() & Qt.ShiftModifier)
+            s_uv, snap = self._drag_point_snap(vp, x, y, i)
+            d["snap"] = snap
+            target = np.asarray(s_uv, float) if s_uv is not None and (snap is not None or self.infer_hits) else \
+                np.array(base.points[i]) + delta
+            self.cursor_uv, self.snap_info = target, snap
+            sk.points[i] = target.tolist()
             weights = {(i, 0): 1e3, (i, 1): 1e3}
         elif kind == "entity":
             ent = sk.entities[i]
@@ -975,8 +1190,11 @@ class Sketcher:
     def mouse_release(self, vp, x, y, e, moved):
         if self._box_start is not None:
             box, self._box, self._box_start = self._box, None, None
+            target, self._press_target = getattr(self, "_press_target", None), None
             if box is not None and self.tool == "select":
                 self._box_pick(vp, box, bool(e.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)))
+            elif box is None and self.tool == "select" and target is not None:
+                self._toggle_other_pick(vp, target)         # a click on an area, or a part's edge / face (#121)
             elif box is not None and self.tool in PICK_FIRST_TOOLS:
                 self._pat.update(step="select", start=None)
                 self._box_pick(vp, box, True)              # (adds, as clicks do with these tools)
@@ -988,6 +1206,9 @@ class Sketcher:
         self._drag = None
         if self.tool == "select" and d:
             if d.get("pushed"):
+                if d["kind"] == "point" and d.get("snap") is not None:
+                    self._hold_dragged(vp, d["id"], d["snap"], d.get("bad0", ()))     # (#117)
+                self.snap_info, self.infer_hits, self.model_hover = None, [], None
                 self.changed(True)
             elif d.get("toggle") and not moved:
                 if d["id"] in self.selection:
@@ -1112,6 +1333,7 @@ class Sketcher:
             self.set_tool("select")
         else:
             self.selection = []
+            self.clear_other_picks()
 
     def key_press(self, vp, e) -> bool:
         k = e.key()
@@ -1854,7 +2076,8 @@ class Sketcher:
         font = QFontComboBox()
         font.setCurrentFont(_QF(e.get("font", "Arial")))
         form.addRow("Font:", font)
-        size = QDoubleSpinBox()
+        from .valuebox import select_on_click
+        size = select_on_click(QDoubleSpinBox())
         size.setRange(0.1, 10000)
         size.setDecimals(2)
         size.setSuffix(" mm")                       # (text size: always mm, like a font size)
@@ -1868,7 +2091,7 @@ class Sketcher:
         style.addWidget(italic)
         style.addStretch(1)
         form.addRow("Style:", style)
-        ang = QDoubleSpinBox()
+        ang = select_on_click(QDoubleSpinBox())
         ang.setRange(-360, 360)
         ang.setSuffix("°")
         ang.setValue(float(e.get("angle", 0.0)))
@@ -3267,7 +3490,7 @@ class Sketcher:
                 strip(_arc_pts(c, a, b))
         GL.glDisable(GL.GL_LINE_STIPPLE)
         # yellow dotted alignment guides (horizontal / vertical inference from a hovered point or midpoint)
-        if self.infer_hits and (self.tool in DRAW_TOOLS or self.tool == "slot"):
+        if self.infer_hits and (self.tool in DRAW_TOOLS or self.tool == "slot" or self._dragging_point()):
             GL.glColor3f(0.96, 0.78, 0.08)
             GL.glLineWidth(1.4)
             GL.glEnable(GL.GL_LINE_STIPPLE)
@@ -3280,7 +3503,7 @@ class Sketcher:
             GL.glDisable(GL.GL_LINE_STIPPLE)
         # the part edge being snapped to
         mh = getattr(self, "model_hover", None)
-        if mh and (self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot")):
+        if mh and (self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot") or self._dragging_point()):
             for pid_, ei_, uvs_, _p in getattr(self, "_mgeo", []):
                 if (pid_, ei_) == mh[:2]:
                     GL.glLineWidth(3)
@@ -3291,7 +3514,7 @@ class Sketcher:
                     GL.glEnd()
                     GL.glLineWidth(1)
         # snap marker
-        if self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot"):
+        if self.tool in DRAW_TOOLS or self.tool in ("dimension", "slot") or self._dragging_point():
             GL.glPointSize(8)
             GL.glColor3f(*(theme.HOVER if self.snap_info else theme.SKETCH_FREE))
             GL.glBegin(GL.GL_POINTS)

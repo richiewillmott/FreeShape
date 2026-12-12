@@ -141,6 +141,26 @@ def _menu_with_big_icons(parent):
     m.setStyle(st)
     return m
 
+
+def sketches_used(params, sketches):
+    """The sketches a feature's params pick from (its regions', profiles', path's, axis's, points' sketches …):
+    the ids, among `sketches`, of every "sketch" a pick in them names."""
+    out = set()
+
+    def walk(v):
+        if isinstance(v, dict):
+            fid = v.get("sketch")
+            if isinstance(fid, str) and fid in sketches:
+                out.add(fid)
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+    walk(params)
+    return out
+
+
 class MainWindow(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
@@ -265,7 +285,7 @@ class MainWindow(QMainWindow):
         tl.setSpacing(0)
         plus = QToolButton()
         plus.setText("+")
-        plus.setToolTip("Create a Part Studio, an Assembly or a Drawing")
+        plus.setToolTip("Create a Part Studio, an Assembly, a Drawing or a Group of tabs")
         plus.setFixedSize(40, 32)
         plus.setStyleSheet("QToolButton { font-size: 20px; color: #3b4250; border: none; border-right: 1px solid #d5d9de;"
                            " border-radius: 0; background: #eef0f3; }"
@@ -275,8 +295,14 @@ class MainWindow(QMainWindow):
         pm.addAction(icon("part", 16), "Create Part Studio", self.new_doc)
         pm.addAction(icon("assembly", 16), "Create Assembly", self.new_assembly)
         pm.addAction(icon("drawing", 16), "Create Drawing…", lambda: self.new_drawing())
+        pm.addSeparator()
+        pm.addAction(icon("new_folder", 16), "Create Group…", lambda: self.tab_groups.new_group())
         plus.setMenu(pm)
+        self._plus_menu = pm
         tl.addWidget(plus)
+        from .tab_groups import TabGroups
+        self.tab_groups = TabGroups(self)          # groups of tabs: buttons beside the +, their tabs off the strip
+        tl.addWidget(self.tab_groups.strip)
         tl.addWidget(self.tabs, 1)
         tl.addStretch(0)
         self.units_label = QToolButton()               # Units: millimetre ▾ — this document's length unit
@@ -1599,18 +1625,14 @@ class MainWindow(QMainWindow):
             self.left.parts.populate(self.doc, st, made)
             self.left.parts_header.setText(f"Parts ({len(st.parts)})")
             self.left.features.set_pending_name(feature.get("name"))
-        p = feature["params"]
-        # sketches a feature uses stay visible while it is being edited
-        show = {r["sketch"] for r in p.get("regions", [])}
-        if p.get("sketch") and isinstance(p.get("sketch"), str):
-            show.add(p["sketch"])
-        ax = p.get("axis") or {}
-        if ax.get("kind") == "sketch_line":
-            show.add(ax["sketch"])
-        if feature["type"] in ("frame", "tag_profile"):     # the path's and the profile's sketches
-            for key in ("path", "profile", "points", "align_at", "ref"):
-                show |= {r["sketch"] for _k, r in p.get(key) or [] if isinstance(r, dict) and r.get("sketch")}
-            show |= {r for k, r in p.get("path") or [] if k == "sketch"}       # (a whole sketch as the path)
+        # sketches a feature uses stay visible while it is open (one whose picks have all been taken out too, so
+        # they can be picked again), and are seen and clicked through the parts in front of them: a cut's circle on
+        # a plane inside the block it cuts can be unpicked and picked again
+        show = self.viewport.xray_sketches | sketches_used(feature["params"], st.sketches)
+        if feature["type"] == "frame":                     # (a whole sketch as a Frame's path)
+            show |= {r for k, r in feature["params"].get("path") or [] if k == "sketch" and r in st.sketches}
+        self.viewport.xray_sketches = show
+        self.sync_xray()
         self._show_state(st, also_show=show, before=base)
         self.viewport.overlays = overlays
         self.viewport.update()
@@ -1649,11 +1671,30 @@ class MainWindow(QMainWindow):
         self._close_dialog()
         self._show_state(self.doc.state)
 
+    def sync_xray(self):
+        """Which of the open feature's sketches can be clicked through the parts in front of them: those the box
+        being picked for has had picks in while it's open (#113). So with the profiles box active, the cut's circle
+        inside the block is unpicked and picked again; with another box active (Direction, say), a click there
+        takes the block's face as usual."""
+        vp = self.viewport
+        d = self.dialog
+        f = getattr(d, "active_field", None)
+        if f is None or not vp.xray_sketches:
+            vp.xray_pick, vp.overlay_box = set(), getattr(f, "key", None)
+            return
+        seen = d.__dict__.setdefault("_xray_seen", {})
+        box = seen.setdefault(f.key, set())
+        box |= sketches_used(list(f.items), vp.xray_sketches)
+        vp.xray_pick, vp.overlay_box = set(box), f.key
+
     def _close_dialog(self):
         if self.dialog:
             stop = getattr(self.dialog, "_stop_shift_filter", None)
             if stop is not None:
                 stop()                                   # (its app-wide listeners go now, not when Qt deletes it)
+            timer = getattr(self.dialog, "_timer", None)
+            if timer is not None:
+                timer.stop()     # a preview it had queued mustn't run once it's closed: it would draw over the view
             self.dialog.hide()
             self.dialog.deleteLater()
         self.dialog = None
@@ -1663,6 +1704,10 @@ class MainWindow(QMainWindow):
         vp.pick_handler = None
         vp.select_filter = None
         vp.overlays = []
+        vp.overlay_focus = []
+        vp.xray_sketches = set()
+        vp.xray_pick = set()
+        vp.overlay_box = None
         vp.outlines = []
         vp.manipulators = []
         vp.see_through = set()
@@ -1994,6 +2039,11 @@ class MainWindow(QMainWindow):
         self.sketcher = None
         vp = self.viewport
         vp.sketcher = None
+        if any(pk.kind in ("edge", "vertex", "face") for pk in vp.selection):
+            # parts' edges / faces picked inside the sketch were for Use (U): they mustn't carry into the next
+            # feature as its pre-picks (#121)
+            vp.selection = [pk for pk in vp.selection if pk.kind not in ("edge", "vertex", "face")]
+            vp.selectionChanged.emit()
         vp.pick_handler = None
         vp.select_filter = None
         vp.status_text = ""
@@ -2030,11 +2080,13 @@ class MainWindow(QMainWindow):
         it and open the feature with its areas picked; otherwise just open the feature."""
         if self.mode == "sketch" and self.sk_ctx:
             fid = self.sk_ctx["feature"]["id"]
+            # the areas picked in it, if any (#121): just those; none picked, all of them
+            points = self.sketcher.area_points() if self.sketcher is not None else []
             self.finish_sketch()
             if self.mode != "idle" or self.doc.feature(fid) is None:
                 return
             self.start_feature(ftype)
-            if self.dialog is not None:
+            if self.dialog is not None and not (points and self._sketch_areas_to_dialog(fid, points)):
                 self._tree_sketch_to_dialog(fid)
             return
         self.start_feature(ftype)
@@ -3244,6 +3296,35 @@ class MainWindow(QMainWindow):
                 fld.toggle(item)
         return True
 
+    def _sketch_areas_to_dialog(self, fid, points):
+        """Put the areas of sketch fid that contain these points (world) into the dialog's box for sketch areas:
+        the areas picked inside the sketch before Extrude / Revolve / Sweep (#121). False if none of them was
+        found (then all the sketch's areas are used, as before)."""
+        from OCP.BRepClass import BRepClass_FaceClassifier
+        from OCP.TopAbs import TopAbs_IN
+        from OCP.gp import gp_Pnt
+        d = self.dialog
+        fld = getattr(d, "active_field", None) if d is not None else None
+        sr = self.doc.state.sketches.get(fid)
+        if fld is None or "region" not in fld.want or sr is None or not sr.regions:
+            return False
+        found = []
+        for q in points:
+            p = gp_Pnt(*(float(v) for v in q))
+            for i, face in enumerate(sr.regions):
+                try:
+                    inside = BRepClass_FaceClassifier(face, p, 1e-6).State() == TopAbs_IN
+                except Exception:
+                    inside = False
+                if inside and i not in found:
+                    found.append(i)
+                    break
+        for i in found:
+            item = ("region", F.region_ref(sr, fid, sr.regions[i]))
+            if not any(ex[0] == "region" and ex[1] == item[1] for ex in fld.items):
+                fld.toggle(item)
+        return bool(found)
+
     def _tree_eye(self, key):
         """The eye in the feature list: show / hide a sketch or plane."""
         _kind, fid = key.split(":", 1)
@@ -4144,6 +4225,7 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         m.addAction("Rename…", lambda: self._rename_tab(i))
         m.addAction("Duplicate", lambda: self._duplicate_tab(i))
+        self.tab_groups.fill_tab_menu(m, self.tabs.tabData(i))
         m.addSeparator()
         m.addAction("Close", lambda: self.close_tab(i))
         m.exec(self.tabs.mapToGlobal(pos))
@@ -4752,7 +4834,8 @@ class MainWindow(QMainWindow):
                            ("medium", "Medium — fine for most 3D printing"),
                            ("fine", "Fine — smooth curves, bigger files"), ("custom", "Custom")):
             combo.addItem(label, key)
-        dev, ang = QDoubleSpinBox(), QDoubleSpinBox()
+        from .valuebox import select_on_click
+        dev, ang = select_on_click(QDoubleSpinBox()), select_on_click(QDoubleSpinBox())
         dev.setDecimals(3)
         dev.setRange(0.001, 10.0)
         dev.setSingleStep(0.01)
