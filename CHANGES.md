@@ -20,7 +20,10 @@
   variables (`#a`, `#t`, `#r` …), and a size is a row of values for them: the columns of the family's size table.
   The built-in families (tubes, angle, UPN, IPE / HEA / HEB, bars) are such sketches too, in the library file
   rather than in the code — they give the sections they always did (the tubes' corner radius is a column now) —
-  so a section of another shape needs no code: draw it with dimensions that follow variables, choose it as a
+  and their sizes are held to the limits the family gives (a wall thinner than half the tube …), which the
+  Profile library window shows and lets you write for your own families: a line each, `#t < #w / 2 : what to
+  say`. A size that breaks a limit, or that the sketch can't be drawn at, isn't saved and isn't read from a library
+  file, and a custom size is refused with the same words. So a section of another shape needs no code: draw it with dimensions that follow variables, choose it as a
   Frame's sketch profile and *Save to library…* as *Parametric*. The family gets the sketch and a first size with
   the variables as they are; more sizes are rows in the Profile library window, or come in from a spreadsheet.
   Saving the sketch again to the same family replaces the sketch and keeps the sizes. A frame's own copy of its

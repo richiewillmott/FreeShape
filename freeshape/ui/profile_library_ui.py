@@ -16,8 +16,8 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QTableWidget,
+                               QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import frames as FR
 from .. import profile_library as PL
@@ -31,11 +31,13 @@ def _text(v):
 def working(fam):
     """A family as the window edits it: its texts as typed, its size table as rows of cells ([name, a cell for
     each of its `dims`]; a family of outlines has one, not shown: the size's outline as JSON), and `more`: what a
-    sketch family has besides (its sketch and what goes with it), which the window leaves as it is."""
+    sketch family has besides (its sketch and what goes with it), which the window leaves as it is — but for the
+    limits, which are edited as text (`limits`: a line each, as profile_library.limit_text() writes one)."""
     cell = json.dumps if fam["shape"] == PL.CONTOUR else _text
     return dict(id=fam["id"], label=fam["label"], short=fam["short"], shape=fam["shape"], standard=fam["standard"],
                 default=fam["default"], builtin=fam["id"] in PL.builtin(), dims=list(fam["dims"]),
-                more={k: fam[k] for k in PL.EXTRAS if k in fam},
+                more={k: fam[k] for k in PL.EXTRAS if k in fam and k != "limits"},
+                limits="\n".join(PL.limit_text(lim) for lim in fam.get("limits") or ()),
                 rows=[[name] + [cell(v[c]) for c in fam["dims"]] for name, v in fam["sizes"].items()])
 
 
@@ -49,10 +51,18 @@ def row_dims(w, row):
     return dict(zip(w["dims"], PL.read_size_table(w["dims"], [row], comma=True)[0][1:]))
 
 
+def limits(w):
+    """The limits typed for a working copy. LibraryError if a line isn't one."""
+    return [PL.read_limit(line, w["dims"]) for line in w["limits"].splitlines() if line.strip()]
+
+
 def family(w):
     """The family a working copy stands for. LibraryError (saying what is wrong) if it can't be one yet."""
     fid = w["id"].strip()
+    more = dict(w["more"])
     try:
+        if w["shape"] == PL.SKETCH:
+            more["limits"] = limits(w)
         if w["shape"] == PL.CONTOUR:
             if not all(row[0] for row in w["rows"]):
                 raise PL.LibraryError("A size needs a name")
@@ -63,7 +73,18 @@ def family(w):
         raise PL.LibraryError(f"{w['label'].strip() or fid}: {e}") from None
     return PL.read_family(dict(id=fid, label=w["label"].strip(), short=w["short"].strip(), shape=w["shape"],
                                standard=w["standard"].strip(), default=w["default"], dims=w["dims"], sizes=sizes,
-                               **w["more"]))
+                               **more))
+
+
+def unbuilt(fam) -> str:
+    """Why a size of the family can't be made into a section ("" if every one can): what the Frame tool would say
+    of it. (A section already made is remembered, so only what changed is made again.)"""
+    for name in fam["sizes"]:
+        try:
+            FR.entry_faces(PL.family_entry(fam, name))
+        except Exception as e:
+            return f"{fam['label']}: {name}: {e}"
+    return ""
 
 
 class SizeTable(QTableWidget):
@@ -194,7 +215,7 @@ class ProfileLibrary(QDialog):
         super().__init__(main, Qt.Tool)
         self.main = main
         self.setWindowTitle("Profile library")
-        self.resize(900, 540)
+        self.resize(900, 620)
         self._filling = False
         self._said = ""                                    # what the last action has to say (shown until the next)
         self.fams = []                                     # the working copies, in the order of the list
@@ -255,6 +276,18 @@ class ProfileLibrary(QDialog):
         self.legend.setWordWrap(True)
         self.legend.setStyleSheet(f"color:{theme.TEXT_MUTED};")
         right.addWidget(self.legend)
+        self.l_limits = QLabel("Limits the sizes must keep")
+        right.addWidget(self.l_limits)
+        self.e_limits = QPlainTextEdit()
+        self.e_limits.setFixedHeight(64)
+        self.e_limits.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.e_limits.setToolTip("A limit to a line: two expressions of the sketch's variables with < or > between "
+                                 "them and, after a colon, what to say of a size that doesn't keep it.\n"
+                                 "    #t < #w / 2 : The wall must be less than half the width\n"
+                                 "A size that breaks a limit isn't saved, and a custom size in the Frame dialog "
+                                 "is refused with the same words.")
+        self.e_limits.textChanged.connect(lambda: self._edited())
+        right.addWidget(self.e_limits)
         row = QHBoxLayout()
         self.b_add = QPushButton("Add size")
         self.b_add.clicked.connect(lambda: self.add_size())
@@ -314,14 +347,18 @@ class ProfileLibrary(QDialog):
 
     def own(self):
         """The families Save would write: the ones you added, and the built-in ones you changed. LibraryError if
-        one of the working copies can't be a family yet."""
+        one of the working copies can't be a family yet, or has a size that can't be made into a section."""
         out = {}
         for w in self.fams:
             fam = family(w)
             if fam["id"] in out or (not w["builtin"] and fam["id"] in PL.builtin()):
                 raise PL.LibraryError(f"The family id {fam['id']!r} is used twice")
             out[fam["id"]] = fam
-        return [fam for w, fam in zip(self.fams, out.values()) if not w["builtin"] or fam != PL.builtin()[fam["id"]]]
+        own = [fam for w, fam in zip(self.fams, out.values()) if not w["builtin"] or fam != PL.builtin()[fam["id"]]]
+        why = next(filter(None, (unbuilt(fam) for fam in own)), "")
+        if why:
+            raise PL.LibraryError(why)
+        return own
 
     def error(self):
         try:
@@ -389,6 +426,9 @@ class ProfileLibrary(QDialog):
                                 or "The columns are the variables of the family's sketch: "
                                 + ", ".join("#" + c for c in cols))
             self.b_add.setEnabled(not sketched)
+            self.e_limits.setPlainText(w["limits"])
+            self.e_limits.setVisible(not sketched)
+            self.l_limits.setVisible(not sketched)
         finally:
             self._filling = False
         self._refresh()
@@ -438,7 +478,7 @@ class ProfileLibrary(QDialog):
         entry = None
         if r < len(w["rows"]):
             try:
-                entry = dict(w["more"], shape=w["shape"], dims=row_dims(w, w["rows"][r]))
+                entry = dict(w["more"], shape=w["shape"], dims=row_dims(w, w["rows"][r]), limits=limits(w))
             except PL.LibraryError:
                 pass
         self.picture.show_section(entry)
@@ -454,6 +494,8 @@ class ProfileLibrary(QDialog):
         if not w["builtin"]:
             w["id"] = self.e_id.text()
         w["rows"] = self.table.rows()
+        if w["shape"] == PL.SKETCH:
+            w["limits"] = self.e_limits.toPlainText()
         if default:
             w["default"] = self.c_default.currentText()
         self._said = ""

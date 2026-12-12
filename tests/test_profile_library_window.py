@@ -63,6 +63,8 @@ def test_the_window_lists_the_families_and_shows_the_one_chosen(lib):
     assert w.table.rows()[0] == ["20x20x2", "20", "2", "4"]
     assert w.table.rowCount() == len(PL.builtin()["shs"]["sizes"])
     assert not hasattr(w, "b_new") and "starts as a copy of this one" in w.b_copy.toolTip()
+    assert w.e_limits.toPlainText().splitlines()[0] == \
+        "#t > 0 : The wall thickness must be less than half the tube's size" and not w.e_limits.isHidden()
     assert w.c_default.currentText() == "40x40x3" and "a: side · t: wall thickness" in w.legend.text()
     assert len(w.picture.loops) == 2 and w.picture.message == ""                   # (the default size, drawn)
     assert not w.b_save.isEnabled() and not w.b_delete.isEnabled() and w.b_delete.text() == "Restore"
@@ -144,6 +146,8 @@ def test_what_cant_be_saved_is_said_and_isnt_saved(lib):
     cell(w, 0, 2, "12")                                                            # a wall thicker than the tube
     w.table.setCurrentCell(0, 2)
     assert "wall thickness must be less than half" in w.picture.message
+    assert w.note.text() == "shs 20x20x2: The wall thickness must be less than half the tube's size"
+    assert not w.b_save.isEnabled()
     cell(w, 0, 2, "2")
     cell(w, 1, 0, "20x20x2")                                                       # a name twice
     assert "the size name '20x20x2' can't be used twice" in w.note.text()
@@ -259,6 +263,7 @@ def test_a_family_of_sketched_sections_is_shown_renamed_and_thinned_out(lib, tmp
     choose(w, "rails")
     assert titles(w)[-1] == "Rails  —  yours" and w.l_shape.text() == "Sketched outlines" and not w.unsaved()
     assert w.table.isColumnHidden(1) and [r[0] for r in w.table.rows()] == ["30x10", "40x10"]
+    assert w.e_limits.isHidden() and w.l_limits.isHidden()
     assert not w.b_add.isEnabled() and "Sections saved from sketches" in w.legend.text()
     assert len(w.picture.loops) == 2 and w.picture.message == ""                   # the plate and its hole
     w.table.setCurrentCell(1, 0)
@@ -311,3 +316,23 @@ def test_a_parametric_family_of_your_own_has_its_sketchs_variables_as_columns(li
     assert open(path, encoding="utf-8").read() == "name,w,h\n30x4,30,4\n50x6,50,6\n"
     one = w.export_family(str(tmp_path / "strips.json"))                           # sketch and all, as a library
     assert PL.load_file(one)["strips"] == PL.user()["strips"]
+    # limits of your own: a size that breaks one isn't saved, and is told what you wrote
+    assert w.e_limits.toPlainText() == ""
+    w.e_limits.setPlainText("#h < #w / 4 : Too thick for a strip")
+    assert w.error() == "" and w.b_save.isEnabled()
+    cell(w, 1, 2, "20")                                                            # 50x6: 20 thick
+    assert w.note.text() == "strips 50x6: Too thick for a strip" and not w.b_save.isEnabled()
+    w.table.setCurrentCell(1, 2)
+    assert w.picture.loops == [] and w.picture.message == "Too thick for a strip"
+    cell(w, 1, 2, "6")
+    w.e_limits.setPlainText("#h < #d")
+    assert w.note.text() == "Strips: The limit uses #d, which isn't a variable of the sketch: #h < #d"
+    w.e_limits.setPlainText("#h < #w / 4 : Too thick for a strip\n\n#w > 10\n")
+    assert w.save() and PL.user()["strips"]["limits"] == [["(#w / 4) - (#h)", "Too thick for a strip"],
+                                                          ["(#w) - (10)", "The sizes must keep #w > 10"]]
+    assert w.e_limits.toPlainText().splitlines()[1] == "(#w) - (10) > 0 : The sizes must keep #w > 10"
+    assert not w.unsaved()                                                         # (as shown, it reads back so)
+    # a size the sketch can't be drawn at, though no limit says so, isn't saved either
+    cell(w, 0, 2, "0")
+    assert w.note.text() == "Strips: 30x4: The profile's sketch doesn't close into its section with these sizes"
+    assert not w.b_save.isEnabled() and not w.save()
