@@ -44,9 +44,13 @@
   (Z) and a hat (omega): one thickness, bent with an inside radius. They come with one size each, as a start —
   the sizes are a maker's, so add your own rows in the Profile library window or from a spreadsheet, or use
   *Custom…*, which has a *Lip length* box for the lips and the hat's brims.
-- **Frame: an angle reference along the path** — a member that runs along the angle reference can't face it, and
-  stood by another rule than its neighbours (an I-beam upright next to one on its side). It now takes the
-  reference from the member round the corner, turned with the path, so the members all stand the same way.
+- **Frame: the angle on loops and faces, and a reference along the path** — one reference direction can't be the
+  same thing to every side of a closed loop or a face's outline (up is out of the loop at the top and into it at
+  the bottom), so the members stood differently and their miters didn't meet. There the members now stand as
+  they do without a reference — Y out of the face or the loop's plane, X into the loop — and the angle turns
+  each of them from that; the reference only switches the angle on. On an open path, a member that runs along
+  the reference can't face it and stood by another rule than its neighbours (an I-beam upright next to one on
+  its side): it now takes the reference from the member round the corner, turned with the path.
 
 
 ## 3.2.0

@@ -732,8 +732,9 @@ def _alignment_offset(ctx):
 
 
 def profile_angle(ctx) -> float:
-    """Rotation of the section about the path (degrees). The angle is measured from the "Angle reference" direction:
-    it has no effect if no reference is selected."""
+    """Rotation of the section about the path (degrees). The angle is measured from the "Angle reference" direction
+    — on the edges of a picked face and round a closed loop, from how each member stands there: it has no effect if
+    no reference is selected."""
     return float(ctx.get("angle", 0.0) or 0.0) if ctx.get("ref") else 0.0
 
 
@@ -965,6 +966,7 @@ class Network:
                 for which in (0, 1):
                     at.setdefault(seg.nodes[which], []).append((seg, which))
         flip, groups = {}, []                          # segment index → reversed?; [(chain's segments, loop?)]
+        ring_up = {}                                   # segment index → the "up" of the closed loop it is in
         for seed in segments:
             if seed.idx in flip:
                 continue
@@ -1000,6 +1002,8 @@ class Network:
                 up = _fit_plane(np.vstack([s.samples() for s in group]))
             if up is None:
                 continue                               # non-planar loop: keeps the first segment's direction
+            for s in group:
+                ring_up[s.idx] = up
             centre, turn = np.vstack([s.samples() for s in group]).mean(axis=0), 0.0
             for s in group:
                 pts = np.vstack([e.points[::-1] if rev else e.points for e, rev in s.items]) - centre
@@ -1008,8 +1012,11 @@ class Network:
             if turn < -1e-9:                           # clockwise: all are reversed
                 for s in group:
                     flip[s.idx] = not flip[s.idx]
-        return [Segment(s.idx, [(e, not rev) for e, rev in reversed(s.items)], s.closed) if flip[s.idx] else s
-                for s in segments]
+        out = [Segment(s.idx, [(e, not rev) for e, rev in reversed(s.items)], s.closed) if flip[s.idx] else s
+               for s in segments]
+        for s in out:
+            s.ring_up = ring_up.get(s.idx)
+        return out
 
     def _node(self, p):
         for i, q in enumerate(self.pos):
@@ -1340,10 +1347,11 @@ def _on_faces(seg, faces):
 
 def set_frames(net, reference, lock_faces):
     """Sets each segment's profile axes (x, y) at its start. The profile's Y axis faces: the surface normal on a
-    locked segment; the angle reference if one is given (a member that runs along it: as its neighbour, turned round
-    the corner — see _carry_reference); the outward normal of the face if the path is the edges of a face; the normal
-    of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the corner it makes
-    with its neighbour; failing all of these, world Z."""
+    locked segment; out of the face if the path is the edges of a picked face, and along the loop's "up" in a closed
+    loop (the angle reference doesn't change how these stand: it only lets the angle turn them); the angle reference
+    if one is given (a member that runs along it: as its neighbour, turned round the corner — see _carry_reference);
+    the normal of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the
+    corner it makes with its neighbour; failing all of these, world Z."""
     plane = None if reference is not None else _fit_plane(np.vstack([e.points for e in net.edges]))
     for seg in net.segments:
         t = seg.travel(0)
@@ -1352,7 +1360,13 @@ def set_frames(net, reference, lock_faces):
         ups = []
         if seg.locked:
             ups.append(_surface_normal(lock_faces, seg.point(0))[0])
-        ups += [up for up in (reference, seg.up, plane) if up is not None]
+        # on the edges of a picked face, and round a closed loop, the members stand by the face or the loop — one
+        # direction can't be the same thing to all of them — and the angle turns each from there; elsewhere (and on
+        # the edges of a picked part, whose faces the reference chooses between) the reference comes first
+        firm = any(e.firm for e, _rev in seg.items)
+        own = seg.up if seg.up is not None and not firm else getattr(seg, "ring_up", None)
+        ups += [up for up in ((own, reference, seg.up, plane) if own is not None else (reference, seg.up, plane))
+                if up is not None]
         if seg.plane_normal is not None:
             ups.append(seg.plane_normal)
         if seg.straight and not seg.closed:

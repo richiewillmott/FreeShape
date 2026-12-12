@@ -311,6 +311,25 @@ def test_a_member_along_the_angle_reference_stands_as_its_neighbour_does():
     assert union_volume(parts) == pytest.approx(sum(volumes(parts)), rel=1e-6)   # (and the miter closes)
 
 
+def test_round_a_closed_loop_the_angle_turns_each_member_from_how_it_stands_there():
+    # one direction can't be the same thing to the four sides of a loop (up is out of the loop at the top, into it
+    # at the bottom): the members stand by the loop, reference or not, and the angle turns each of them from there
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline(RECT, closed=True))
+    path = [curve(fid, ln) for ln in lines]
+    along = [["axis", {"kind": "sketch_line", "sketch": fid, "line": lines[0]}]]
+    kw = dict(family="upn", size_upn="100")                               # (a section with two different sides)
+    _f, plain = add_frame(doc, path, **kw)
+    _f, same = add_frame(doc, path, ref=along, **kw)
+    assert np.allclose(np.array(bbox(same)), np.array(bbox(plain)), atol=1e-6)
+    assert sorted(volumes(same)) == pytest.approx(sorted(volumes(plain)), rel=1e-9)
+    _f, turned = add_frame(doc, path, ref=along, angle=30.0, **kw)
+    a, b, c, d = volumes(turned)                                          # opposite sides are the same member,
+    assert a == pytest.approx(c, rel=1e-6) and b == pytest.approx(d, rel=1e-6)
+    assert union_volume(turned) == pytest.approx(sum(volumes(turned)), rel=1e-6)     # and the miters close
+    assert not np.allclose(np.array(bbox(turned)), np.array(bbox(plain)), atol=1e-3)
+
+
 # ------------------------------------------------------------------------------------------- corners
 def test_miter_corners_meet_on_the_bisector_without_overlap():
     doc = new_doc()
