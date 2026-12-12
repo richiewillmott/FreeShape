@@ -50,6 +50,13 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="3.2.0" date="2026-12-12">
+      <description>
+        <p>Frames (structural members with trims, gussets, end caps and a cut list), tab groups, a customizable
+        toolbar, a preview slider in every feature, and picking areas, an axis or a path inside a sketch.</p>
+      </description>
+      <url type="details">https://github.com/richiewillmott/FreeShape/releases/tag/v3.2.0</url>
+    </release>
     <release version="3.1.0" date="2026-12-09">
       <description>
         <p>Faces and edges that survive edits, threads for 3D printing, live linear and circular sketch patterns,

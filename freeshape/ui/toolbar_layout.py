@@ -5,7 +5,7 @@ Customize toolbar… (or View ▸ Customize toolbar…). While its window is ope
   over the middle of another (it's outlined) and they share a ▾ button;
 - open a ▾ (its arrow) and drag its tools up or down in it, a line showing where;
 - drag a tool off the toolbar onto the window to take it off, and a row from the window's list onto the toolbar to
-  put it there;
+  put it there; dividers are dragged as tools are, and new ones dragged from the window (or added with its button);
 - in the window's list (the toolbar from its left end to its right end, a ▾'s tools under it), drag rows to move them,
   drag a tool onto another to share a ▾, or out of its ▾ to give it a button of its own; untick a row to take it off
   the toolbar. The buttons under the list do the same from the keyboard.
@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
-from PySide6.QtCore import Qt, QEvent, QObject, QSize, QTimer, Signal
+from PySide6.QtCore import Qt, QEvent, QMimeData, QObject, QSize, QTimer, Signal
+from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QMenu, QPushButton, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
@@ -41,6 +43,21 @@ FIXED = {"finish_sketch": "always on the Sketch toolbar: it is how a sketch ends
 ROLE = Qt.UserRole
 # the icons the Customize toolbar window and menu draw (built-in, so they're saved and can be replaced like the rest)
 ICONS = ("tb_customize", "tb_reset", "tb_move_up", "tb_move_down", "tb_group", "tb_ungroup", "tb_divider", "tb_space")
+
+
+NEW_DIVIDER = re.compile(r"divider_new\d+")         # dividers added in Customize toolbar (#122)
+DIVIDER_MIME = "application/x-freeshape-toolbar-divider"
+
+
+def is_new_divider(key):
+    return isinstance(key, str) and NEW_DIVIDER.fullmatch(key) is not None
+
+
+def styled(w, light_css):
+    """Give a widget a style written with light-theme colours (ones theme.INLINE_MAP knows), as the window's own
+    are: shown in the theme's colours now, and again when the theme changes (MainWindow._adapt_tree). "" clears it."""
+    w.setProperty("light_css", light_css or None)
+    w.setStyleSheet(theme.adapt(light_css) if light_css else "")
 
 
 def _label(tip: str) -> str:
@@ -199,7 +216,9 @@ class ToolbarLayout:
         out, seen = [], set()
         for e in entries:
             if isinstance(e, str):
-                if e in self.fixed_widgets and e not in seen:
+                if (e in self.fixed_widgets or is_new_divider(e)) and e not in seen:
+                    if e not in self.fixed_widgets:
+                        self._divider(e)
                     out.append(e)
                     seen.add(e)
                 continue
@@ -348,7 +367,35 @@ class ToolbarLayout:
         if sk is not None and hasattr(win, "_sketch_tool_changed"):
             win._sketch_tool_changed(sk.tool)
 
+    def _divider(self, key):
+        """The widget for a divider added in Customize toolbar: a divider as the built-in ones are."""
+        from .mainwindow import _sep
+        w = _sep()
+        w.setParent(self.inner)
+        w.hide()
+        w.setProperty("toolbar_owned", True)
+        self.fixed_widgets[key] = w
+        return w
+
     # ------------------------------------------------------------------ changes
+    def add_divider(self, before=None):
+        """A new divider, put before the entry `before` (None: at the end). Its key."""
+        n = 1 + max([int(k[len("divider_new"):]) for k in self.fixed_widgets if is_new_divider(k)] or [0])
+        key = f"divider_new{n}"
+        self._divider(key)
+        entries = list(self.entries)
+        keys = self.keys()
+        entries.insert(keys.index(before) if before in keys else len(entries), key)
+        self.apply(entries)
+        return key
+
+    def remove(self, key):
+        """Take a divider added in Customize toolbar away (the built-in entries can only be taken off)."""
+        if not is_new_divider(key) or key not in self.keys():
+            return False
+        self.apply([e for e in self.entries if e != key], self.hidden - {key})
+        return True
+
     def move(self, key, index):
         """Move an entry to `index` in the order."""
         e = self.entry(key)
@@ -463,6 +510,8 @@ def customize(win, name=None):
     if d is None or not d.isVisible():
         d = CustomizeToolbarDialog(win, name)
         win._toolbar_dialog = d
+        if hasattr(win, "_adapt_tree"):
+            win._adapt_tree(d)                          # (its colours in the theme's, as the other dialogs')
         d.show()
     else:
         d.set_toolbar(name)
@@ -583,10 +632,10 @@ class _DragAlong(QObject):
         tl = self.dialog.layout_
         old = tl.in_use.get(self.target) if self.target is not None else None
         if old is not None:
-            old.setStyleSheet("")
+            styled(old, "")
         self.target = key
         if key is not None:
-            tl.in_use[key].setStyleSheet("QToolButton { border: 2px solid %s; border-radius: 4px; }" % theme.ACCENT)
+            styled(tl.in_use[key], "QToolButton { border: 2px solid #1f6fd1; border-radius: 4px; }")
 
     def line_x(self, before, leaving=None):
         """Where the line goes for a drop before the entry `before` (None: after the last): between the two shown
@@ -612,7 +661,7 @@ class _DragAlong(QObject):
             self.line = QFrame(tl.inner)
             self.line.setObjectName("toolbarDropLine")
             self.line.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.line.setStyleSheet("QFrame#toolbarDropLine { background: %s; border-radius: 1px; }" % theme.ACCENT)
+        styled(self.line, "QFrame#toolbarDropLine { background: #1f6fd1; border-radius: 1px; }")
         x = self.line_x(self.before, leaving)
         self.line.setGeometry(max(0, x - 1), 3, 3, max(10, tl.inner.height() - 6))
         self.line.raise_()
@@ -627,7 +676,21 @@ class _DragAlong(QObject):
         if t == QEvent.DragLeave:
             self._show_line(False)
             return False
-        if t not in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop) or e.source() is not d.tree:
+        if t not in (QEvent.DragEnter, QEvent.DragMove, QEvent.Drop):
+            return False
+        if e.mimeData() is not None and e.mimeData().hasFormat(DIVIDER_MIME):     # a new divider (#122)
+            e.setDropAction(Qt.CopyAction)
+            e.accept()
+            x = int(e.position().x())
+            self.before = d._entry_at(x)
+            if t == QEvent.Drop:
+                self._show_line(False)
+                before = self.before
+                QTimer.singleShot(0, lambda: d.add_divider(before))
+            else:
+                self._show_line(True)
+            return True
+        if e.source() is not d.tree:
             return False
         e.setDropAction(Qt.CopyAction)                  # (so the list doesn't take the row out itself)
         e.accept()
@@ -703,7 +766,7 @@ class _DragAlong(QObject):
             self.menu_line = QFrame(menu)
             self.menu_line.setObjectName("menuDropLine")
             self.menu_line.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.menu_line.setStyleSheet("QFrame#menuDropLine { background: %s; border-radius: 1px; }" % theme.ACCENT)
+        styled(self.menu_line, "QFrame#menuDropLine { background: #1f6fd1; border-radius: 1px; }")
         name = self.menu_drag[1] if self.menu_drag else None
         tl = self.dialog.layout_
         entry = tl.entry_of(name) or []
@@ -729,6 +792,37 @@ def on_arrow(button, pos):
 
 
 # ---------------------------------------------------------------------- the window
+class _DividerChip(QLabel):
+    """A divider to drag onto the toolbar (#122): it goes where the line shows when let go."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("dividerChip")
+        self.setText("Drag a new divider onto the toolbar")
+        self.setToolTip("Drag onto the toolbar: a new divider goes where the line shows")
+        self.setCursor(Qt.OpenHandCursor)
+        self.start = None
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.start = e.position().toPoint()
+
+    def mouseMoveEvent(self, e):
+        if self.start is None or (e.position().toPoint() - self.start).manhattanLength() < \
+                QApplication.startDragDistance():
+            return
+        self.start = None
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(DIVIDER_MIME, b"1")
+        drag.setMimeData(data)
+        drag.setPixmap(icon("tb_divider").pixmap(24, 24))
+        drag.exec(Qt.CopyAction)
+
+    def mouseReleaseEvent(self, e):
+        self.start = None
+
+
 class _Tree(QTreeWidget):
     """The window's list: tells the window when a row has been dropped in it."""
     dropped = Signal()
@@ -773,12 +867,12 @@ class CustomizeToolbarDialog(QDialog):
         self.which.currentIndexChanged.connect(lambda _i: self.set_toolbar(self.which.currentData()))
         top.addWidget(self.which, 1)
         lay.addLayout(top)
-        hint = QLabel("Drag tools along the toolbar: a line shows where one will go when you let go. Let go over the "
-                      "middle of another tool to share its ▾, or over this window to take it off. Open a ▾ with its "
-                      "arrow to drag its tools up or down. In the list (its top is the toolbar's left end), drag rows "
-                      "to move them, a tool onto another to share a ▾ or out of one to give it its own button, and "
-                      "untick what you don't want on the toolbar. While this window is open, clicking a tool picks "
-                      "it here instead of starting it.")
+        hint = QLabel("Drag tools and dividers along the toolbar: a line shows where one will go when you let go. "
+                      "Let go over the middle of another tool to share its ▾, or over this window to take it off. "
+                      "Open a ▾ with its arrow to drag its tools up or down. In the list (its top is the toolbar's "
+                      "left end), drag rows to move them, a tool onto another to share a ▾ or out of one to give it "
+                      "its own button, and untick what you don't want on the toolbar. While this window is open, "
+                      "clicking a tool picks it here instead of starting it.")
         hint.setWordWrap(True)
         lay.addWidget(hint)
         self.tree = _Tree()
@@ -794,7 +888,7 @@ class CustomizeToolbarDialog(QDialog):
         lay.addWidget(self.tree, 1)
         self.note = QLabel("")
         self.note.setWordWrap(True)
-        self.note.setStyleSheet("color:#b26a00;")
+        styled(self.note, "QLabel { background: #fff4dc; color: #1f2328; border-radius: 4px; padding: 4px 6px; }")
         self.note.hide()
         lay.addWidget(self.note)
         self.drop = QLabel("Drop a tool here to take it off the toolbar")
@@ -802,6 +896,15 @@ class CustomizeToolbarDialog(QDialog):
         self.drop.setObjectName("toolbarDropZone")
         self.drop_hint(False)
         lay.addWidget(self.drop)
+        row = QHBoxLayout()                             # new dividers (#122): dragged onto the toolbar, or added
+        self.chip = _DividerChip()
+        styled(self.chip, "QLabel#dividerChip { border: 1px solid #d5d9de; border-radius: 4px; padding: 5px 8px; "
+                          "background: #f5f6f8; color: #3b4250; }")
+        row.addWidget(self.chip, 1)
+        self.b_divider = _button("Add divider", "tb_divider", "A new divider after the row picked (or before the "
+                                 "space that keeps the last tools at the right end)", self._add_divider, "Alt+D")
+        row.addWidget(self.b_divider)
+        lay.addLayout(row)
         row = QHBoxLayout()
         self.b_up = _button("Up", "tb_move_up", "Up the list: left on the toolbar, or earlier in its ▾ (the first "
                             "is the one it shows)", lambda: self._step(-1), "Alt+Up")
@@ -843,8 +946,13 @@ class CustomizeToolbarDialog(QDialog):
         if tl is None:
             return
         for w in list(tl._made.values()) + list(tl.fixed_widgets.values()):
-            if w is None or isinstance(w, QFrame) and w.objectName() == "sep":
+            if w is None:
                 continue
+            if isinstance(w, QFrame) and w.objectName() == "sep":
+                # (dividers are dragged too, #122: wider, in the accent colour, while customizing)
+                w.setProperty("customizing", bool(on))
+                w.style().unpolish(w)
+                w.style().polish(w)
             menu = w.menu() if isinstance(w, QToolButton) and w.popupMode() == QToolButton.MenuButtonPopup else None
             if on:
                 w.installEventFilter(self.drag)
@@ -856,6 +964,8 @@ class CustomizeToolbarDialog(QDialog):
                 w.unsetCursor()
                 if menu is not None:
                     menu.removeEventFilter(self.drag)
+        tl.lay.invalidate()                             # (the dividers' new width: laid out again)
+        tl.inner.updateGeometry()
         tl.inner.setAcceptDrops(on)
         if on:
             tl.inner.installEventFilter(self.drag)
@@ -1055,14 +1165,38 @@ class CustomizeToolbarDialog(QDialog):
             self._done(("tool", name))
 
     def take_off(self, key):
-        """Take an entry off the toolbar (it stays in the list, unticked)."""
+        """Take an entry off the toolbar (it stays in the list, unticked; a divider added here goes)."""
         tl = self.layout_
         if tl.fixed(key) or key not in tl.keys():
             self.say(f"{tl.label(key)} can't be taken off the toolbar.")
             return False
+        if tl.remove(key):
+            self._done()
+            return True
         tl.apply(hidden=tl.hidden | {key})
         self._done(key)
         return True
+
+    def add_divider(self, before=None):
+        """A new divider before the entry `before` (None: at the end)."""
+        key = self.layout_.add_divider(before)
+        self._done(key)
+        return key
+
+    def _add_divider(self):
+        """Add divider: after the row picked (a tool in a ▾: after its ▾), or before the space."""
+        tl = self.layout_
+        cur = self.current()
+        if isinstance(cur, tuple):
+            e = tl.entry_of(cur[1])
+            cur = e[0] if e else None
+        keys = tl.keys()
+        if cur in keys:
+            i = keys.index(cur) + 1
+            before = keys[i] if i < len(keys) else None
+        else:
+            before = SPACE if SPACE in keys else None
+        return self.add_divider(before)
 
     def drop_from_list(self, kind, val, x):
         """A row of the list dropped on the toolbar at x: its entry goes there (and on, if it was off); a tool in a
@@ -1126,9 +1260,9 @@ class CustomizeToolbarDialog(QDialog):
 
     def drop_hint(self, on):
         """Light up the drop zone while a tool dragged off the toolbar is over the window."""
-        self.drop.setStyleSheet("QLabel#toolbarDropZone { border: 2px dashed %s; border-radius: 6px; padding: 10px;"
-                                " color: %s; background: %s; }" % ((theme.ACCENT, theme.ACCENT, theme.ACCENT_LIGHT) if on
-                                                                   else (theme.BORDER, theme.TEXT_MUTED, "transparent")))
+        styled(self.drop, "QLabel#toolbarDropZone { border: 2px dashed %s; border-radius: 6px; padding: 10px; "
+                          "color: %s; background: %s; }" % (("#1f6fd1", "#1f6fd1", "#e3eefb") if on else
+                                                            ("#d5d9de", "#6a737d", "transparent")))
 
     def closeEvent(self, e):
         self.drag._mark(None)

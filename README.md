@@ -5,7 +5,7 @@ account, no public-by-default designs.
 
 ![FreeShape demo: change a number and the part rebuilds, sketch lines that become surfaces and then a solid, a gear train that turns and explodes, stress and heat simulation, and a 2D drawing](docs/images/freeshape_demo.gif)
 
-**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.1](docs/releases/3.1.0.md)
+**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.2](docs/releases/3.2.0.md)
 
 ## Why
 
@@ -38,19 +38,18 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |    **Sheet metal** | **Stress simulation** | **Heat simulation** |
 | ![A sheet metal part and its flat pattern](docs/images/sheet_metal.png) | ![Stress simulation: an aluminium bracket held by its bolt hole, 400 N on its base, coloured by von Mises stress with a safety factor of 2.1](docs/images/simulation_stress.png) | ![Heat simulation: a finned aluminium heatsink with 15 W into its pad, in still air, coloured by temperature, 3.71 °C/W](docs/images/simulation_heat.png) |
 
-## New in 3.1
+## New in 3.2
 
-- **Features that follow your edits** — faces and edges are named after the sketch curves they came from, as in
-  Onshape, so a fillet or chamfer stays on its edge when you make an Extrude deeper, a hole bigger or the sketch a
-  different shape; draw holes into a sketch after extruding it and they go through.
-- **Threads for 3D printing** — thread angle, multi-start threads, print-fit clearances and a lead-in chamfer.
-- **Live sketch patterns** — linear and circular patterns stay editable: change the spacing, angle or count (×N,
-  even with the mouse wheel) and the copies follow. Trim now works on circles and arcs.
-- **Fewer steps** — make a mate connector right inside Revolve, Circular pattern or Transform; Enclose fills the
-  spaces inside hollow parts; the toolbar's ▾ buttons remember the tool you picked; the dimension tool has its own
-  pointer and lights up what it will dimension.
+- **Frames** — structural members along sketches, curves and edges: square, rectangular and round tube, angles,
+  channels, IPE / HEA / HEB beams, bars, or your own sketch profile, with miter, butt or coped corners. Trim them
+  against each other, add gussets and end caps, and get a cut list with lengths and end angles to copy or export.
+- **Your own toolbar** — right-click a toolbar to put its tools in your own order, group them under ▾ buttons and
+  add dividers; each toolbar keeps its layout.
+- **Tab groups** — keep related Part Studios, Assemblies and Drawings together under one button on the tab strip.
+- **Onshape habits** — a Preview slider in every feature; in a sketch, pick areas, a Revolve axis or a Sweep path
+  first and then press the tool; a click in a number box selects its value; dragged sketch points snap and join.
 
-[Release notes](docs/releases/3.1.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
+[Release notes](docs/releases/3.2.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 

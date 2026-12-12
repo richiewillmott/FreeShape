@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QComboBox, QSlider, 
 from .. import kernel as K
 from ..expr import parse_number, fmt
 from .icons import icon
+from .valuebox import select_on_click
 
 
 class SectionPanel(QFrame):
@@ -52,7 +53,7 @@ class SectionPanel(QFrame):
         self.slider.setRange(-1000, 1000)
         self.slider.setFixedWidth(220)
         row.addWidget(self.slider)
-        self.offset = QLineEdit("0")
+        self.offset = select_on_click(QLineEdit("0"))
         self.offset.setFixedWidth(70)
         self.offset.setAlignment(Qt.AlignRight)
         self.offset.setToolTip("Offset from the plane, in mm")
