@@ -12,6 +12,7 @@ dimensions from a fixed point far off to the lower left (so a coordinate never c
 rounded corners are arcs between such points, which come down to nothing when the radius is 0.
 """
 import json
+import math
 import os
 import sys
 
@@ -229,6 +230,56 @@ def taper_beam(d):
     return d.curves[first:], [("#tw", fit), (toe, fit), ("#b - #tw", fit), (f"#h - 2*({root})", fit)]
 
 
+TEE_TAPER = 0.02                                          # (EN 10055: flange and web both taper 2 %)
+
+
+def num(v):
+    """A number as the expressions take it (no exponent, a negative one in brackets)."""
+    text = f"{abs(v):.12f}".rstrip("0").rstrip(".") or "0"
+    return f"(0 - {text})" if v < 0 else text
+
+
+def tee(d):
+    """T profile, the flange on top. Flange and web taper 2 % a face: tf is the flange's thickness a quarter of the
+    width in from its edge, tw the web's at half the height. r: root radius, r2: the flange's toes, r3: the web's."""
+    k = TEE_TAPER
+    n = math.hypot(1, k)
+    # where the flange's inner face and the web's face would meet (x from the web's middle, y from the flange's
+    # outer face), the flange's edge and the web's end
+    px = f"(#tw/2 + {num(k / 2)}*#h - {num(k)}*#tf - {num(k * k / 4)}*#b)/{num(1 - k * k)}"
+    py = f"#tf + {num(k / 4)}*#b - {num(k)}*({px})"
+    edge, end = f"#tf - {num(k / 4)}*#b", f"#tw/2 - {num(k / 2)}*#h"
+
+    def rounding(corner, u, v, radius, room=None):
+        """The rounding of `corner` between the unit directions u and v leaving it: centre, and where it ends."""
+        half = math.acos(u[0] * v[0] + u[1] * v[1]) / 2
+        reach = f"{mx('0', radius)}*{num(1 / math.tan(half))}"              # along each face
+        if room:
+            reach = mn(reach, f"0.499*({room})")                           # (a toe's rounding stays on its end)
+        b = math.hypot(u[0] + v[0], u[1] + v[1])
+        mid = ((u[0] + v[0]) / b / math.cos(half), (u[1] + v[1]) / b / math.cos(half))
+        to = lambda w: (f"({corner[0]}) + {num(w[0])}*({reach})", f"({corner[1]}) + {num(w[1])}*({reach})")
+        return to(mid), to(u), to(v)
+
+    first = len(d.curves)
+    ends = []
+    for left in (False, True):
+        at = lambda q: ((f"0 - ({q[0]})" if left else q[0]), f"#h/2 - ({q[1]})")
+        toe = rounding(("#b/2", edge), (0, -1), (-1 / n, k / n), "#r2", edge)
+        root = rounding((px, py), (1 / n, -k / n), (-k / n, 1 / n), "#r")
+        foot = rounding((end, "#h"), (k / n, -1 / n), (-1, 0), "#r3", end)
+        for c, a, b in (toe, root, foot):
+            d.arc(at(c), at(a), at(b))
+        d.line(at(("#b/2", "0")), at(toe[1]))
+        d.line(at(toe[2]), at(root[1]))
+        d.line(at(root[2]), at(foot[1]))
+        ends.append(at(foot[2]))
+    d.line(ends[0], ends[1])
+    d.line(("0 - #b/2", "#h/2"), ("#b/2", "#h/2"))
+    fit = "The profile's thicknesses don't fit its size"
+    return d.curves[first:], [(end, fit), (edge, fit), (f"#b/2 - ({px})", fit), (f"#h - ({py})", fit)]
+
+
 def flat_bar(d):
     return d.outline(rect("#w", "#h")), [("#w", POSITIVE), ("#h", POSITIVE)]
 
@@ -263,6 +314,11 @@ SHAPES["ipn"] = (taper_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r"
                  dict(h="height", b="flange width", tw="web thickness",
                       tf="flange thickness (a quarter of its width from the edge)", r="root radius",
                       r2="toe radius", slope="taper of the flanges' inner faces (IPN: 0.14)"))
+SHAPES["t_section"] = (tee, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r", r2=0, r3=0),
+                       "{h}x{b}x{tw}x{tf}",
+                       dict(h="height", b="flange width", tw="web thickness (at half the height)",
+                            tf="flange thickness (a quarter of its width from the edge)", r="root radius",
+                            r2="toe radius of the flange", r3="toe radius of the web"))
 SHAPES["upe"] = SHAPES["upn"]
 for _fid in ("ipe", "hea", "heb", "hem"):
     SHAPES[_fid] = (i_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r"), "{h}x{b}x{tw}x{tf}",
