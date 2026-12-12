@@ -9,6 +9,11 @@ A library is a list of families; a family is one shape with a table of sizes:
 `shape` names one of SHAPES, which says what dimensions the shape has; `dims` gives the order of the numbers in each
 row of `sizes`, after the size's name. Dimensions are in mm.
 
+A family of the shape "contour" holds sections that were drawn rather than made from dimensions (a sketch profile
+saved to the library). Each of its sizes is its name and its outline, [name, faces]: a face is its loops, the outer
+one first and then the holes; a loop is its start point [x, y] followed by lines [x, y] and arcs [x on the arc,
+y on the arc, x, y], each from where the last one ended, closing back on the start.
+
 The built-in library is assets/profiles.json. Your own library is a file of the same form, profiles.json in
 FreeShape's data folder (user_path()): a family in it with the id of a built-in one takes its place, sizes and all;
 any other is added after the built-in ones. The file is read again whenever it has changed.
@@ -20,13 +25,18 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
+import re
 
 BUILTIN = os.path.join(os.path.dirname(__file__), "assets", "profiles.json")
 
 
 def _g(x):
     return "%g" % x
+
+
+CONTOUR = "contour"
 
 
 def _shape(label, dims, optional=(), custom=None, text=None):
@@ -53,6 +63,7 @@ SHAPES = {
     "flat_bar": _shape("Flat bar", ("w", "h"), (), dict(w="c_w", h="c_h"), lambda d: f"{_g(d['w'])}x{_g(d['h'])}"),
     "square_bar": _shape("Square bar", ("a",), (), dict(a="c_w"), lambda d: _g(d["a"])),
     "round_bar": _shape("Round bar", ("d",), (), dict(d="c_w"), lambda d: _g(d["d"])),
+    CONTOUR: _shape("Sketched profile", ("faces",)),         # (an outline, not numbers; no custom size)
 }
 
 
@@ -70,11 +81,36 @@ DIM_LABELS = {
     "flat_bar": dict(w="width", h="thickness"),
     "square_bar": dict(a="side"),
     "round_bar": dict(d="diameter"),
+    CONTOUR: dict(faces="outline"),
 }
 
 
 class LibraryError(ValueError):
     """A library file that can't be used; the message says what is wrong with it."""
+
+
+def read_contour(raw):
+    """A sketched section's outline as it is kept ([[loop, …], …] with numbers as floats), from its form in a
+    library file. LibraryError (what is wrong, without saying where) if it isn't one."""
+    if not isinstance(raw, list) or not raw:
+        raise LibraryError("an outline is a list of faces")
+    out = []
+    for face in raw:
+        if not isinstance(face, list) or not face:
+            raise LibraryError("a face is a list of loops")
+        loops = []
+        for loop in face:
+            if not isinstance(loop, list) or len(loop) < 2:
+                raise LibraryError("a loop is its start point and at least one line or arc")
+            for i, item in enumerate(loop):
+                if not (isinstance(item, list) and len(item) in ((2,) if i == 0 else (2, 4))
+                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                                for v in item)):
+                    raise LibraryError("a loop is its start point [x, y], then lines [x, y] and arcs "
+                                       "[x on the arc, y on the arc, x, y]")
+            loops.append([[float(v) for v in item] for item in loop])
+        out.append(loops)
+    return out
 
 
 def read_family(raw):
@@ -99,10 +135,16 @@ def read_family(raw):
         if not isinstance(row, list) or len(row) != len(dims) + 1 or not isinstance(row[0], str) or not row[0]:
             raise LibraryError(f"{fid}: a size is its name and {len(dims)} numbers ({', '.join(dims)}): {row!r}")
         try:
-            values = {k: float(v) for k, v in zip(dims, row[1:])}
+            if raw["shape"] == CONTOUR:
+                values = {"faces": read_contour(row[1])}
+            else:
+                values = {k: float(v) for k, v in zip(dims, row[1:])}
+        except LibraryError as e:
+            raise LibraryError(f"{fid} {row[0]}: {e}") from None
         except (TypeError, ValueError):
             raise LibraryError(f"{fid} {row[0]}: its dimensions must be numbers") from None
-        low = [k for k, v in values.items() if not (v > 0 if k in shape["dims"] else v >= 0) or v == float("inf")]
+        low = [k for k, v in values.items() if raw["shape"] != CONTOUR
+               and (not (v > 0 if k in shape["dims"] else v >= 0) or v == float("inf"))]
         if low:
             raise LibraryError(f"{fid} {row[0]}: {low[0]} must be "
                                + ("more than 0" if low[0] in shape["dims"] else "0 or more"))
@@ -141,6 +183,8 @@ def load_file(path):
 
 
 def _number(v):
+    if isinstance(v, list):                             # (an outline: its numbers, each the same way)
+        return [_number(x) for x in v]
     return int(v) if float(v).is_integer() else float(v)
 
 
@@ -202,6 +246,8 @@ def save_user(fams):
 
 def sizes_csv(fam) -> str:
     """A family's size table as CSV: the headings (name and the dimensions), then a row for each size."""
+    if fam["shape"] == CONTOUR:
+        raise LibraryError("Sketched profiles are outlines, not a table of sizes")
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(["name"] + list(fam["dims"]))
@@ -231,6 +277,8 @@ def read_size_table(shape, cols, rows, comma=False, join=", "):
     """(dims, sizes) as a library file has them, from a size table as text: `cols` names the dimension in each
     column after the name's, `rows` are [name, cell, …]. comma: a decimal comma is read too. A dimension that
     sizes may leave out is left out of the family when its column is empty."""
+    if shape == CONTOUR:
+        raise LibraryError("Sketched profiles are outlines, not a table of sizes")
     sh = SHAPES[shape]
     cols = list(cols)
     known = sh["dims"] + sh["optional"]
@@ -354,9 +402,32 @@ def custom_keys(family):
 def custom_entry(family, values):
     """An entry for a family's "Custom…" size, from the Frame settings in `values` ({"c_w": mm, …})."""
     fam = families().get(family)
-    if fam is None:
+    if fam is None or not SHAPES[fam["shape"]]["custom"]:
         return None
     shape = SHAPES[fam["shape"]]
     dims = {dim: float(values[key]) for dim, key in shape["custom"].items()}
     return dict(family=fam["id"], label=fam["label"], name=shape["text"](dims), short=fam["short"],
                 shape=fam["shape"], standard="", dims=dims)
+
+
+def add_sketched(label, name, faces, standard=""):
+    """Put a drawn section in your library, as the size `name` of the sketched family called `label` (made if you
+    haven't one of that name; a size of that name there is replaced). Returns (family id, whether a size was
+    replaced)."""
+    label, name = str(label).strip(), str(name).strip()
+    if user_error():
+        raise LibraryError(f"Your profile library can't be used: {user_error()}")
+    if not label or not name or name == "custom":
+        raise LibraryError("The profile needs a family and a name" if not (label and name) else
+                           "The size name 'custom' can't be used")
+    own = dict(user())
+    fam = next((f for f in own.values() if f["shape"] == CONTOUR and f["label"].lower() == label.lower()), None)
+    if fam is None:
+        base = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "sketched"
+        fid = next(c for c in [base] + [f"{base}_{i}" for i in range(2, 1000)] if c not in families())
+        fam = dict(id=fid, label=label, short=label, shape=CONTOUR, standard=str(standard or ""), default=name,
+                   dims=("faces",), sizes={})
+    replaced = name in fam["sizes"]
+    own[fam["id"]] = dict(fam, sizes={**fam["sizes"], name: {"faces": read_contour(faces)}})
+    save_user(own)
+    return fam["id"], replaced

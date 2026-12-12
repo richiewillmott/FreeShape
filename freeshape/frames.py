@@ -26,13 +26,13 @@ from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset, BRepOffsetAPI_MakePipeShell
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
-from OCP.BRepTools import BRepTools
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.Bnd import Bnd_Box
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.GProp import GProp_GProps
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Circle, GeomAbs_Line, GeomAbs_Plane
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
@@ -263,15 +263,16 @@ def _circle_wire(radius):
 
 
 def _face(outer, hole=None):
+    """The face inside the wire `outer`, less the wire `hole` (or each of a list of them)."""
     face = BRepBuilderAPI_MakeFace(outer, True).Face()
-    if hole is None:
-        return face
-    cut = BRepAlgoAPI_Cut(face, BRepBuilderAPI_MakeFace(hole, True).Face())
-    cut.Build()
-    got = _faces(cut.Shape())
-    if len(got) != 1:
-        _fail("The wall is too thick for this profile")
-    return got[0]
+    for wire in ([] if hole is None else hole if isinstance(hole, list) else [hole]):
+        cut = BRepAlgoAPI_Cut(face, BRepBuilderAPI_MakeFace(wire, True).Face())
+        cut.Build()
+        got = _faces(cut.Shape())
+        if len(got) != 1:
+            _fail("The wall is too thick for this profile")
+        face = got[0]
+    return face
 
 
 def _rect(w, h):
@@ -340,6 +341,82 @@ def round_bar(d):
     return [_face(_circle_wire(d / 2))]
 
 
+# ---- sketched sections: an outline kept in the profile library (profile_library: the "contour" shape)
+def _contour_wire(loop):
+    def p3(q):
+        return gp_Pnt(float(q[0]), float(q[1]), 0.0)
+
+    items = list(loop[1:])
+    if math.dist(items[-1][-2:], loop[0]) > 1e-7:
+        items.append(list(loop[0]))                       # (closing back on the start)
+    mk, at = BRepBuilderAPI_MakeWire(), loop[0]
+    for item in items:
+        end = item[-2:]
+        if len(item) == 4:
+            arc = GC_MakeArcOfCircle(p3(at), p3(item[:2]), p3(end))
+            if not arc.IsDone():
+                _fail("The profile's outline has an arc that can't be made")
+            mk.Add(BRepBuilderAPI_MakeEdge(arc.Value()).Edge())
+        elif math.dist(at, end) > 1e-9:
+            mk.Add(BRepBuilderAPI_MakeEdge(p3(at), p3(end)).Edge())
+        at = end
+    if not mk.IsDone():
+        _fail("The profile's outline could not be built")
+    return mk.Wire()
+
+
+def contour_faces(faces):
+    """The faces of a sketched section, from its outline as the library keeps it."""
+    out = []
+    for loops in faces:
+        wires = [_contour_wire(loop) for loop in loops]
+        out.append(_face(wires[0], wires[1:]))
+    return out
+
+
+def _wire_contour(wire):
+    """A wire in the XY plane as a library loop: lines stay lines and circular arcs stay arcs (a whole circle is two
+    of them); any other curve becomes short lines."""
+    def xy(ad, t):
+        p = ad.Value(t)
+        return [round(p.X(), 7) + 0.0, round(p.Y(), 7) + 0.0]
+
+    start, items, n = None, [], 0
+    ex = BRepTools_WireExplorer(wire)
+    while ex.More():
+        e = ex.Current()
+        ad = BRepAdaptor_Curve(e)
+        a, b = ad.FirstParameter(), ad.LastParameter()
+        if e.Orientation() == TopAbs_REVERSED:
+            a, b = b, a
+        start = xy(ad, a) if start is None else start
+        if ad.GetType() == GeomAbs_Line:
+            items.append(xy(ad, b))
+        elif ad.GetType() == GeomAbs_Circle:
+            parts = 2 if abs(abs(b - a) - 2 * math.pi) < 1e-9 else 1
+            for k in range(parts):
+                t0, t1 = a + (b - a) * k / parts, a + (b - a) * (k + 1) / parts
+                items.append(xy(ad, (t0 + t1) / 2) + xy(ad, t1))
+        else:
+            items += [xy(ad, a + (b - a) * i / 32) for i in range(1, 33)]
+        n += 1
+        ex.Next()
+    if n != len(_edges(wire)) or not items:                # (not walked end to end: its points in order will do)
+        pts = _loop(wire)
+        return [[round(float(x), 7) + 0.0, round(float(y), 7) + 0.0] for x, y in pts]
+    return [start] + items
+
+
+def face_contours(faces):
+    """The outline of faces in the XY plane, as the library keeps a sketched section: for each face its loops, the
+    outer one first."""
+    out = []
+    for f in faces:
+        outer = BRepTools.OuterWire_s(f)
+        out.append([_wire_contour(w) for w in [outer] + [w for w in _wires(f) if not w.IsSame(outer)]])
+    return out
+
+
 def _g(x):
     return ("%g" % x)
 
@@ -355,6 +432,7 @@ MAKERS = {
     "flat_bar": flat_bar,
     "square_bar": lambda a: flat_bar(a, a),
     "round_bar": round_bar,
+    PL.CONTOUR: contour_faces,
 }
 
 
@@ -482,6 +560,8 @@ def _library_profile(ctx):
         _fail(f"Unknown profile type: {family}")
     elif size == "custom":
         keys = PL.custom_keys(family)
+        if not keys:
+            _fail(f"{fam['label']} has no custom size")
         values = {k: float(ctx.get(k, 0.0)) for k in keys}
         if any(v < 0 if k == "c_r" else v <= 0 for k, v in values.items()):
             _fail("The profile's sizes must be more than 0")
@@ -523,6 +603,14 @@ def _sketch_profile(ctx):
     label = tag.get("description") or tag.get("standard") or "Custom profile"
     columns = dict(tag.get("columns") or [])
     return Profile(faces, label, tag.get("standard", ""), tag.get("description", ""), columns), tag
+
+
+def sketch_entry(state, params):
+    """What the profile library keeps of a Frame's sketch profile: {"faces": its outline in the sketch's axes (so
+    the profile origin stays where it was drawn), "standard" and "description": its Tag profile's}."""
+    prof, tag = _sketch_profile(_ctx(state, {"id": "", "params": params}))
+    return dict(faces=face_contours(prof.faces), standard=tag.get("standard", ""),
+                description=tag.get("description", ""))
 
 
 def _source_profile(ctx):

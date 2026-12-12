@@ -225,3 +225,62 @@ def test_csv_as_spreadsheets_write_it():
 def test_csv_that_cant_be_used_says_why(text, shape, message):
     with pytest.raises(PL.LibraryError, match=message):
         PL.read_sizes_csv(text, shape)
+
+
+# ---------------------------------------------------------------------------------------- sketched profiles
+
+PLATE = [[[[0, 0], [30, 0], [30, 10], [0, 10]],                       # a 30 x 10 plate …
+          [[18, 5], [15, 8, 12, 5], [15, 2, 18, 5]]]]                 # … with a round hole (two arcs)
+RAIL = dict(id="rail", label="Rails", short="RAIL", shape="contour", sizes=[["30x10", PLATE]])
+
+
+def test_a_sketched_family_keeps_outlines_rather_than_dimensions(own, tmp_path):
+    fam = PL.read_family(RAIL)
+    assert fam["dims"] == ("faces",) and fam["default"] == "30x10"
+    assert fam["sizes"]["30x10"]["faces"][0][1][1] == [15.0, 8.0, 12.0, 5.0]
+    own([RAIL])
+    e = PL.entry("rail", "30x10")
+    assert e["shape"] == "contour" and e["dims"] == fam["sizes"]["30x10"] and json.dumps(e)   # (a document keeps it)
+    assert PL.custom_keys("rail") == () and PL.custom_entry("rail", {}) is None
+    path = str(tmp_path / "out.json")
+    PL.save_file(path, PL.user())
+    assert PL.load_file(path) == PL.user()
+    assert '["30x10", [[[[0, 0], [30, 0], [30, 10], [0, 10]], [[18, 5], [15, 8, 12, 5], ' in open(path).read()
+    for call in (lambda: PL.sizes_csv(fam), lambda: PL.read_sizes_csv("name\n", "contour")):
+        with pytest.raises(PL.LibraryError, match="Sketched profiles are outlines, not a table of sizes"):
+            call()
+
+
+@pytest.mark.parametrize("faces, message", [
+    ([], "rail 30x10: an outline is a list of faces"),
+    ([[]], "rail 30x10: a face is a list of loops"),
+    ([[[[0, 0]]]], "rail 30x10: a loop is its start point and at least one line or arc"),
+    ([[[[0, 0, 1, 1], [5, 5]]]], r"rail 30x10: a loop is its start point \[x, y\], then lines"),
+    ([[[[0, 0], [5, "five"]]]], "then lines"),
+    ([[[[0, 0], [5, 5, 5]]]], "then lines"),
+    ([[[[0, 0], [5, float("nan")]]]], "then lines"),
+])
+def test_an_outline_that_isnt_one_says_why(faces, message):
+    with pytest.raises(PL.LibraryError, match=message):
+        PL.read_family(dict(RAIL, sizes=[["30x10", faces]]))
+
+
+def test_adding_a_sketched_section_to_your_library(own):
+    assert PL.add_sketched("Rails", "30x10", PLATE, standard="Works standard 7") == ("rails", False)
+    fam = PL.user()["rails"]
+    assert (fam["label"], fam["short"], fam["standard"], fam["default"]) == ("Rails", "Rails", "Works standard 7",
+                                                                             "30x10")
+    assert PL.add_sketched(" rails ", "40x10", [[[[0, 0], [40, 0], [40, 10], [0, 10]]]]) == ("rails", False)
+    assert PL.add_sketched("Rails", "30x10", [[[[0, 0], [30, 0], [30, 12], [0, 12]]]]) == ("rails", True)
+    assert list(PL.user()["rails"]["sizes"]) == ["30x10", "40x10"]
+    assert PL.entry("rails", "30x10")["dims"]["faces"][0][0][2] == [30.0, 12.0]
+    assert PL.add_sketched("Flat bar", "x", PLATE)[0] == "flat_bar"       # (its own family: not the built-in's id …
+    assert PL.add_sketched("SHS", "x", PLATE)[0] == "shs_2" and "shs" not in PL.user()     # … nor in its place)
+    assert PL.add_sketched("Çerçeve — özel", "x", PLATE)[0] == "er_eve_zel"
+    for label, size, message in (("", "x", "needs a family and a name"), ("Rails", " ", "needs a family and a name"),
+                                 ("Rails", "custom", "'custom' can't be used"), ("Rails", "y", "an outline is")):
+        with pytest.raises(PL.LibraryError, match=message):
+            PL.add_sketched(label, size, PLATE if size != "y" else [])
+    own(None, raw="{ not json")
+    with pytest.raises(PL.LibraryError, match="Your profile library can't be used"):
+        PL.add_sketched("Rails", "30x10", PLATE)

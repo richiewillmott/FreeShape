@@ -834,3 +834,70 @@ def test_a_frame_without_a_copy_follows_the_library(own_library):
     own_library(None)
     doc.rebuild()
     assert "Unknown profile type: tee" in doc.errors[f["id"]]
+
+
+# ------------------------------------------------------------------------- sketched sections in the library
+
+def _plate_with_hole(doc):
+    """A 30 x 10 plate (x: 5…35) with a round hole of radius 3, drawn on Front: (sketch id, the plate's region)."""
+    def build(s):
+        polyline([(5, 0), (35, 0), (35, 10), (5, 10)], closed=True)(s)
+        s.add_circle(s.add_point(20, 5), 3)
+    pid, _ = add_sketch(doc, build, plane="Front")
+    sr = doc.state.sketches[pid]
+    refs = [F.region_ref(sr, pid, r) for r in sr.regions]
+    plate = max(refs, key=lambda ref: FR._area(F.resolve_regions(doc.state, [ref])[0]))
+    return pid, ["region", plate]
+
+
+def test_a_sketch_profile_goes_to_the_library_and_makes_the_same_frame(own_library):
+    own_library([])
+    doc = new_doc()
+    pid, region = _plate_with_hole(doc)
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (100, 0)]))
+    area = 300 - math.pi * 9
+    f1, drawn = add_frame(doc, [curve(fid, lines[0])], source="sketch", profile=[region])
+    assert K.volume(drawn[0].shape) == pytest.approx(area * 100, rel=1e-9)
+    got = FR.sketch_entry(doc.state, f1["params"])
+    assert got["standard"] == "" and len(got["faces"]) == 1 and len(got["faces"][0]) == 2
+    outer, hole = got["faces"][0]
+    assert sorted(map(tuple, outer))[0] == (5.0, 0.0) and all(len(item) == 2 for item in outer)   # lines, as drawn
+    assert [len(item) for item in hole] == [2, 4, 4]                               # the circle: two arcs
+    faces = FR.contour_faces(got["faces"])
+    assert sum(FR._area(face) for face in faces) == pytest.approx(area, rel=1e-9)  # (arcs, not short lines)
+    assert PL.add_sketched("Plates", "30x10", got["faces"]) == ("plates", False)
+    kw = dict(family="plates", size="30x10")
+    FR.keep_entry(kw)
+    f2, made = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert made[0].name.startswith("Plates 30x10 - ") and not doc.errors
+    assert K.volume(made[0].shape) == pytest.approx(area * 100, rel=1e-9)
+    assert np.allclose(bbox(made[0]), bbox(drawn[0]), atol=1e-6)                   # the sketch's axes are kept
+    own_library(None)                                                              # the copy builds it anywhere
+    doc.rebuild()
+    assert not doc.errors and K.volume(frame_parts(doc, f2)[0].shape) == pytest.approx(area * 100, rel=1e-9)
+    _f, error = add_frame(doc, [curve(fid, lines[0])], expect_error=True, family="plates", size="30x10")
+    assert "Unknown profile type: plates" in error
+
+
+def test_outlines_keep_arcs_and_take_other_curves_as_short_lines(own_library):
+    own_library([])
+    # a slot: two lines and two half circles, then an ellipse (not a circle: short lines)
+    slot = [[[[0, 0], [20, 0], [25, 5, 20, 10], [0, 10], [-5, 5, 0, 0]]]]
+    faces = FR.contour_faces(slot)
+    assert FR._area(faces[0]) == pytest.approx(200 + math.pi * 25, rel=1e-12)
+    assert [len(item) for item in FR.face_contours(faces)[0][0]].count(4) == 2     # (the arcs are arcs still)
+    again = FR.contour_faces(FR.face_contours(faces))
+    assert FR._area(again[0]) == pytest.approx(200 + math.pi * 25, rel=1e-9)
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Elips, gp_Pnt
+    wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Elips(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)),
+                                                                    20, 10)).Edge()).Wire()
+    oval = FR.face_contours([BRepBuilderAPI_MakeFace(wire, True).Face()])
+    assert len(oval[0][0]) == 33 and all(len(item) == 2 for item in oval[0][0])
+    assert FR._area(FR.contour_faces(oval)[0]) == pytest.approx(math.pi * 200, rel=0.01)
+    with pytest.raises(Exception, match="has no custom size"):
+        PL.add_sketched("Slots", "20", slot)
+        doc = new_doc()
+        fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (100, 0)]))
+        ctx = FR._ctx(doc.state, {"id": "", "params": dict(family="slots", size="custom")})
+        FR._library_profile(ctx)
