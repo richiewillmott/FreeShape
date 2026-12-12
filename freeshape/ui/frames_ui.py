@@ -9,8 +9,9 @@ import math
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
-                               QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from .. import frames as FR
 from .. import profile_library as PL
@@ -103,6 +104,8 @@ def schemas(num, choice, check, flip, sel, segments):
         num("c_tf", "Flange thickness", visible=custom("c_tf"), minimum=0.01),
         num("c_r", "Corner radius", visible=custom("c_r"), minimum=0),
         sel("profile", "Sketch profile (closed sketch region)", {"region"}, visible=lambda p: not library(p)),
+        {"t": "button", "key": "_save_profile", "label": "Save to library…", "on": save_profile,
+         "visible": lambda p: not library(p) and bool(p.get("profile"))},
         # (edge_only + face + part: a face or a part stays one pick, and the frame follows its edges; "sketch": a
         #  sketch clicked in the feature list is one pick too, and the frame follows all of its curves)
         sel("path", "Sketches, sketch curves, edges, faces, parts and vertices to follow",
@@ -248,6 +251,75 @@ def schemas(num, choice, check, flip, sel, segments):
     ]
     return {"frame": frame, "frame_trim": trim, "gusset": gusset, "end_cap": end_cap, "tag_profile": tag,
             "cut_list": cut_list}
+
+
+class SaveProfile(QDialog):
+    """Frame's "Save to library…": the sketch profile chosen goes to your profile library as a size of a family of
+    sketched sections, to be had from the Library list in any document. It asks for the family (one of yours, or the
+    name of a new one) and the size's name."""
+
+    def __init__(self, dialog):
+        super().__init__(dialog)
+        self.dialog, self.saved = dialog, None             # saved: (family id, size name) once it is in the library
+        self.setWindowTitle("Save profile to library")
+        p = dialog.feature["params"]
+        self.entry = FR.sketch_entry(dialog.base_state, p)
+        lay = QVBoxLayout(self)
+        form = QFormLayout()
+        self.family = QComboBox()
+        self.family.setEditable(True)
+        self.family.setToolTip("One of your families of sketched sections, or the name of a new one")
+        mine = [f["label"] for f in PL.user().values() if f["shape"] == PL.CONTOUR]
+        self.family.addItems(mine or ["My profiles"])
+        self.name = QLineEdit()
+        self.name.setToolTip("What the section is called in the family: the Size in the Frame dialog")
+        sketch = dialog.main.doc.feature(FR.profile_sketch(p)) or {}
+        self.name.setText(self.entry["description"] or sketch.get("name") or "")
+        form.addRow("Family", self.family)
+        form.addRow("Name", self.name)
+        lay.addLayout(form)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet(f"color:{theme.ERROR};")
+        lay.addWidget(self.note)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        ok, cancel = QPushButton("Save"), QPushButton("Cancel")
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        row.addWidget(ok)
+        row.addWidget(cancel)
+        lay.addLayout(row)
+
+    def accept(self):
+        """Save: put it in the library; if that can't be done the window stays and says why."""
+        label, name = self.family.currentText().strip(), self.name.text().strip()
+        try:
+            fid, replaced = PL.add_sketched(label, name, self.entry["faces"], self.entry["standard"])
+        except PL.LibraryError as e:
+            self.note.setText(str(e))
+            return
+        self.saved = (fid, name)
+        main = self.dialog.main
+        main.status.showMessage(f"{label} {name} is in your profile library"
+                                + (" (in place of the one that was there)" if replaced else "")
+                                + f" — choose it under Library, Type: {PL.families()[fid]['label']}", 8000)
+        window = getattr(main, "_profile_library", None)
+        if window is not None and window.isVisible():
+            window.library_changed(fid)
+        super().accept()
+
+
+def save_profile(dialog):
+    """The Frame dialog's "Save to library…" button."""
+    try:
+        ask = SaveProfile(dialog)
+    except Exception as e:                                 # (no region chosen yet, or one that isn't flat)
+        dialog.main.status.showMessage(str(e), 6000)
+        return None
+    ask.exec()
+    return ask.saved
 
 
 class ProfilePicture(QWidget):

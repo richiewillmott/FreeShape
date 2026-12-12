@@ -17,6 +17,12 @@
   *Restore* puts a built-in family back. Rows copied from a spreadsheet paste into the table, a size table goes out
   to and comes in from CSV (commas, semicolons or tabs; a decimal comma is read), and families and whole libraries
   go between computers as JSON library files (*Import*, *Export*).
+- **Sketch profiles into the library** — with a sketch profile chosen, the Frame dialog's *Save to library…* puts it
+  in your profile library as a size of a family of sketched sections (one of yours, or a new one you name). From
+  then on it is under *Library* in any document, and a frame made with it keeps its own copy like any other size.
+  The outline is kept as drawn — lines and arcs, holes, and where it sits on the sketch's origin — so the frame is
+  the same as from the sketch. The Profile library window shows such families with their pictures; their sizes can
+  be renamed and removed there, and they go between computers as library files.
 - **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
   along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
   sections (square, rectangular and round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar,

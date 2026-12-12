@@ -904,6 +904,54 @@ def test_a_frame_made_in_the_dialog_keeps_its_own_copy_of_the_library_profile(wi
     win.cancel_dialog()
 
 
+def test_a_sketch_profile_is_saved_to_the_library_from_the_frame_dialog(window, tmp_path, monkeypatch):
+    from freeshape import profile_library as PL
+    from freeshape.ui.frames_ui import SaveProfile
+    app, win, doc, ids = window
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(tmp_path / "profiles.json"))
+    # the profile: a 30 x 10 rectangle drawn on Front, called "Rail 30"
+    pid, _ = add_sketch(doc, polyline([(5, 0), (35, 0), (35, 10), (5, 10)], closed=True), plane="Front")
+    doc.rename_feature(pid, "Rail 30")
+    sr = doc.state.sketches[pid]
+    win.start_feature("frame")
+    d = win.dialog
+    assert not shown(d, "_save_profile")                                           # (the library: nothing to save)
+    d.feature["params"]["source"] = "sketch"
+    d._sync_visibility()
+    assert not shown(d, "_save_profile")                                           # (no profile chosen yet)
+    d.feature["params"]["profile"] = [["region", F.region_ref(sr, pid, sr.regions[0])]]
+    d._sync_visibility()
+    assert shown(d, "_save_profile") and d.widgets["_save_profile"].text() == "Save to library…"
+    ask = SaveProfile(d)
+    assert ask.family.currentText() == "My profiles" and ask.name.text() == "Rail 30"
+    ask.name.setText(" ")
+    ask.accept()
+    assert ask.saved is None and ask.note.text() == "The profile needs a family and a name"
+    ask.family.setEditText("Rails")
+    ask.name.setText("30x10")
+    library = win.show_profile_library()                                           # (open meanwhile: it follows)
+    ask.accept()
+    assert ask.saved == ("rails", "30x10") and "Rails 30x10 is in your profile library" in win.status.currentMessage()
+    assert [w["id"] for w in library.fams][-1] == "rails" and not library.unsaved()
+    again = SaveProfile(d)                                                         # your families are offered now
+    assert again.family.currentText() == "Rails"
+    again.name.setText("30x10")
+    again.accept()
+    assert "in place of the one that was there" in win.status.currentMessage()
+    # the Frame dialog offers it under Library, without a custom size, and makes the same member
+    d.feature["params"]["source"] = "library"
+    d._sync_visibility()
+    choose(d, "family", "rails")
+    assert options(d, "size") == ["30x10"] and d.feature["params"]["size"] == "30x10"
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    part = frame_parts(doc, made)[-1]
+    assert not doc.errors and part.name == name("Rails 30x10", 400)
+    assert K.volume(part.shape) == pytest.approx(300 * 400, rel=1e-9)
+    assert made["params"]["entry"]["shape"] == "contour"
+
+
 def test_frame_dialog_shows_the_size_an_older_document_or_a_script_gave(window):
     app, win, doc, ids = window
     f, parts = add_frame(doc, [curve(ids["sketch"], ids["lines"][0])], family="rhs", size_rhs="80x40x3")
