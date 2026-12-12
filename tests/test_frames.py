@@ -55,6 +55,7 @@ def test_frame_is_a_core_feature():
     ("upn", "300", 5880), ("upe", "300", 5660),
     ("ipea", "80", 638), ("ipea", "300", 4653), ("ipea", "600", 13700),
     ("ipeo", "180", 2710), ("ipeo", "300", 6283), ("ipeo", "600", 19680),
+    ("heaa", "100", 1560), ("heaa", "200", 4413), ("heaa", "400", 11770),
 ])
 def test_library_profiles_match_the_standard_section_areas(family, size, area):
     faces = FR.entry_faces(PL.entry(family, size))

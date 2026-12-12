@@ -37,9 +37,9 @@
   the same as from the sketch. The Profile library window shows such families with their pictures; their sizes can
   be renamed and removed there, and they go between computers as library files.
 - **More standard sections** — the built-in library gains HEM beams, UPE channels, unequal-leg angles, IPN beams
-  (tapered flanges) and T-sections, the IPE A (light) and IPE O (heavy) series, and the larger sizes of IPE (to
-  600), HEA / HEB (to 400), HEM, UPN and UPE (to 300): 18 families and 230 sizes, their areas checked against the
-  published tables.
+  (tapered flanges) and T-sections, the IPE A (light), IPE O (heavy) and HE AA series, and the larger sizes of IPE
+  (to 600), HEA / HEB (to 400), HEM, UPN and UPE (to 300): 19 families and 245 sizes, their areas checked against
+  the published tables.
 
 
 ## 3.2.0
