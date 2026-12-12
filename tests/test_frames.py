@@ -48,6 +48,7 @@ def test_frame_is_a_core_feature():
     ("upn", "100", 1350), ("ipe", "100", 1032), ("ipe", "200", 2848), ("hea", "100", 2124), ("heb", "200", 7808),
     ("flat", "40x5", 200), ("square", "20", 400), ("round", "20", 314.16),
     ("hem", "100", 5324), ("hem", "300", 30310), ("upe", "100", 1250), ("upe", "200", 2900),
+    ("angle_unequal", "100x65x7", 1120), ("angle_unequal", "150x100x10", 2420),
 ])
 def test_library_profiles_match_the_standard_section_areas(family, size, area):
     faces = FR.entry_faces(PL.entry(family, size))
