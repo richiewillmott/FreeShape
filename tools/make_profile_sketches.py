@@ -320,7 +320,7 @@ SHAPES["t_section"] = (tee, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r",
                             tf="flange thickness (a quarter of its width from the edge)", r="root radius",
                             r2="toe radius of the flange", r3="toe radius of the web"))
 SHAPES["upe"] = SHAPES["upn"]
-for _fid in ("ipe", "hea", "heb", "hem"):
+for _fid in ("ipe", "hea", "heb", "hem", "ipea"):
     SHAPES[_fid] = (i_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r"), "{h}x{b}x{tw}x{tf}",
                     dict(h="height", b="flange width", tw="web thickness", tf="flange thickness", r="root radius"))
 
