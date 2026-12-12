@@ -140,6 +140,7 @@ QToolButton::menu-button {{ border: none; width: 11px; border-top-right-radius: 
 QToolButton::menu-button:hover {{ background: {g['ACCENT_SOFT']}; }}
 QToolButton#sketchButton {{ font-weight: 600; padding: 3px 9px 3px 4px; }}
 QFrame#sep {{ background: {g['BORDER']}; max-width: 1px; min-width: 1px; margin: 6px 4px; }}
+QFrame#sep[customizing="true"] {{ background: {g['ACCENT']}; max-width: 3px; min-width: 3px; margin: 4px 6px; }}
 
 QWidget#leftpanel {{ background: {g['PANEL']}; border-right: 1px solid {g['BORDER']}; }}
 QLabel#sectionHeader {{ font-weight: 700; padding: 8px 10px 4px 10px; color: {g['TEXT']}; }}
