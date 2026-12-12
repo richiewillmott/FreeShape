@@ -18,6 +18,7 @@ from .. import kernel as K
 from .. import features as F
 from .icons import icon, dialog_button
 from . import theme
+from .valuebox import select_on_click
 from .numparse import parse_number, fmt, has_vars
 from .viewport import Pick
 
@@ -2093,6 +2094,7 @@ class FeatureDialog(_ResizableFrame):
             ed = QLineEdit(self._num_text(spec["key"], p.get(spec["key"], 0)))
             ed.setFixedWidth(110)
             ed.setAlignment(Qt.AlignRight)
+            select_on_click(ed)                 # a click takes the whole value, to type over it (Onshape)
             if unit:
                 ed.setPlaceholderText(unit)
                 ed.setToolTip(f"Value in {unit}. Expressions, units and variables work: '25/2', '1 in', '25 mm', "
@@ -2151,6 +2153,7 @@ class FeatureDialog(_ResizableFrame):
             ed.setFixedWidth(150)
             self.widgets[spec["key"]] = ed
             if spec.get("expr"):
+                select_on_click(ed)
                 from .varcomplete import attach
                 attach(ed, lambda: self.base_state.vars, lambda: getattr(self.base_state, "var_kinds", {}))
 
