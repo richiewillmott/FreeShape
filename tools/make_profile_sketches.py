@@ -196,6 +196,39 @@ def channel(d):
     return d.curves[first:], [("#tw", fit), (toe, fit), ("#b - #tw", fit), (f"#h - 2*({root})", fit)]
 
 
+def taper_beam(d):
+    """I profile whose flanges' inner faces are tapered (IPN: 14 %); tf is the thickness a quarter of the width in
+    from the flange's edge. r: root radius, r2: toe radius."""
+    k = "sqrt(1 + #slope*#slope)"
+    c, s = f"1/{k}", f"#slope/{k}"                        # the taper's direction: its cosine and sine
+    toe, root = "#tf - #slope*#b/4", "#tf + #slope*(#b/4 - #tw/2)"
+    d1 = f"{mx('0', '#r')}*({c})/(1 + {s})"               # (as in the channel: how far each rounding reaches)
+    d2 = mn(f"{mx('0', '#r2')}*({c})/(1 + {s})", f"0.499*({toe})")
+    r2 = f"({d2})*(1 + {s})/({c})"
+
+    def at(x, y, left, top):                              # (x from the web's middle, y from the flange's outer face)
+        return (f"0 - ({x})" if left else x), (f"#h/2 - ({y})" if top else f"({y}) - #h/2")
+
+    first = len(d.curves)
+    for left in (False, True):
+        ends = {}
+        for top in (False, True):
+            a2 = at("#b/2", f"({toe}) - ({d2})", left, top)
+            b2 = at(f"#b/2 - ({c})*({d2})", f"({toe}) + ({s})*({d2})", left, top)
+            a3 = at(f"#tw/2 + ({c})*({d1})", f"({root}) - ({s})*({d1})", left, top)
+            b3 = at("#tw/2", f"({root}) + ({d1})", left, top)
+            d.arc(at(f"#b/2 - {r2}", f"({toe}) - ({d2})", left, top), a2, b2)
+            d.arc(at(f"#tw/2 + {mx('0', '#r')}", f"({root}) + ({d1})", left, top), a3, b3)
+            d.line(at("#b/2", "0", left, top), a2)
+            d.line(b2, a3)
+            ends[top] = b3
+        d.line(ends[False], ends[True])
+    for top in (False, True):
+        d.line(at("#b/2", "0", True, top), at("#b/2", "0", False, top))
+    fit = "The beam's thicknesses don't fit its size"
+    return d.curves[first:], [("#tw", fit), (toe, fit), ("#b - #tw", fit), (f"#h - 2*({root})", fit)]
+
+
 def flat_bar(d):
     return d.outline(rect("#w", "#h")), [("#w", POSITIVE), ("#h", POSITIVE)]
 
@@ -226,6 +259,10 @@ SHAPES = {
     "round": (round_bar, dict(d="c_w"), "{d}", dict(d="diameter")),
 }
 SHAPES["angle_unequal"] = SHAPES["angle"]
+SHAPES["ipn"] = (taper_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r", r2=0, slope=0), "{h}x{b}x{tw}x{tf}",
+                 dict(h="height", b="flange width", tw="web thickness",
+                      tf="flange thickness (a quarter of its width from the edge)", r="root radius",
+                      r2="toe radius", slope="taper of the flanges' inner faces (IPN: 0.14)"))
 SHAPES["upe"] = SHAPES["upn"]
 for _fid in ("ipe", "hea", "heb", "hem"):
     SHAPES[_fid] = (i_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r"), "{h}x{b}x{tw}x{tf}",

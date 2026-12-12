@@ -18,8 +18,8 @@
   go between computers as JSON library files (*Import*, *Export*).
 - **Sections are parametric sketches** — every family of the profile library is a sketch whose dimensions follow
   variables (`#a`, `#t`, `#r` …), and a size is a row of values for them: the columns of the family's size table.
-  The built-in families (tubes, angles, UPN / UPE, IPE / HEA / HEB / HEM, bars) are such sketches too, in the
-  library file
+  The built-in families (tubes, angles, UPN / UPE, IPN, IPE / HEA / HEB / HEM, bars) are such sketches too, in
+  the library file
   rather than in the code — they give the sections they always did (the tubes' corner radius is a column now) —
   and their sizes are held to the limits the family gives (a wall thinner than half the tube …), which the
   Profile library window shows and lets you write for your own families: a line each, `#t < #w / 2 : what to
@@ -39,7 +39,7 @@
 - **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
   along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
   sections (square, rectangular and round tube, equal and unequal angle, UPN and UPE channel,
-  IPE / HEA / HEB / HEM beams, flat, square and round bar,
+  IPN and IPE / HEA / HEB / HEM beams, flat, square and round bar,
   or a custom size) or your own sketch profile; alignment at the profile origin, the centroid, nine points of the
   section, one of its corners or a sketch point you pick, with an optional X / Y offset (a picture of the profile in
   the dialog shows the points, corners numbered, and takes clicks), an angle measured from a reference you pick,
