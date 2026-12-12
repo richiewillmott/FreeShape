@@ -139,7 +139,7 @@ def test_frame_dialog_shows_the_rows_for_the_current_choices(window):
     assert not shown(d, "lock_faces") and not shown(d, "ov_butt") and not shown(d, "limit_start")
     choose(d, "family", "ipe")                 # the sizes follow the type; the size is the type's usual one
     assert options(d, "size") == ["80", "100", "120", "140", "160", "180", "200", "220", "240", "270", "300",
-                                  "custom"]
+                                  "330", "360", "400", "450", "500", "550", "600", "custom"]
     assert d.feature["params"]["size"] == "100" and d.widgets["size"].currentData() == "100"
     choose(d, "size", "custom")
     assert all(shown(d, k) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r"))
