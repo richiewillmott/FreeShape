@@ -811,6 +811,7 @@ class DocTabBar(QTabBar):
     """Bottom document tabs styled like Onshape's: flat, icon + name, blue underline on the active tab.
     No close buttons — close from the right-click menu, with a middle-click or with Ctrl+W."""
     middleClicked = Signal(int)
+    tabsChanged = Signal()          # a tab was taken away (the tab groups drop it)
 
     STYLE = """
     QTabBar { background: transparent; }
@@ -835,6 +836,10 @@ class DocTabBar(QTabBar):
         self.setIconSize(QSize(16, 16))
         self.setStyleSheet(self.STYLE)
         self.setDocumentMode(True)
+
+    def tabRemoved(self, index):
+        super().tabRemoved(index)
+        self.tabsChanged.emit()
 
     def mouseReleaseEvent(self, e):
         if e.button() == Qt.MiddleButton:

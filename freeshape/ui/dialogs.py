@@ -18,6 +18,7 @@ from .. import kernel as K
 from .. import features as F
 from .icons import icon, dialog_button
 from . import theme
+from .valuebox import select_on_click
 from .numparse import parse_number, fmt, has_vars
 from .viewport import Pick
 
@@ -244,6 +245,13 @@ def item_label(doc, item):
     return kind
 
 
+def _in_sketch(mesh, ref):
+    """Mark a pick's highlight with the sketch it lies in (mesh.sketch), if any: the view draws a pick in a sketch
+    the open feature uses through the parts in front, as it does that sketch."""
+    mesh.sketch = ref.get("sketch") if isinstance(ref, dict) and isinstance(ref.get("sketch"), str) else None
+    return mesh
+
+
 def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     """World geometry used to highlight a selected item: ('mesh', Mesh) or ('poly', ndarray). plane_rect(ref):
     the (u0, u1, v0, v1) a picked plane is drawn over (its resized size), or None for ±plane_half."""
@@ -251,7 +259,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     try:
         if kind == "region":
             face = F.resolve_regions(state, [ref])[0]
-            return ("mesh", K.tessellate(face))
+            return ("mesh", _in_sketch(K.tessellate(face), ref))
         if kind == "face":
             _, face = F.resolve(state, ref, "face")
             return ("mesh", K.tessellate(face))
@@ -277,7 +285,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
                                                             ref["entity"]]["p"]}), plane_half)
             m = K.Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32), np.zeros((0, 3), np.uint32),
                        np.zeros(0, np.int32), [], [K.discretize_edge(e) for e in K.edges(shp)])
-            return ("mesh", m)
+            return ("mesh", _in_sketch(m, ref))
         if kind == "plane":
             pl = F.resolve_plane(state, ref)
             h = plane_half
@@ -294,7 +302,7 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
             w = F._path_wire(state, [ref])
             m = K.Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32), np.zeros((0, 3), np.uint32),
                        np.zeros(0, np.int32), [], [K.discretize_edge(e) for e in K.edges(w)])
-            return ("mesh", m)
+            return ("mesh", _in_sketch(m, ref))
         if kind == "axis":
             a, d = F.resolve_axis(state, ref)
             return ("poly", np.array([a - d * plane_half * 1.5, a + d * plane_half * 1.5]))
@@ -1750,11 +1758,11 @@ class PreviewSlider(QWidget):
         h.setContentsMargins(0, 2, 0, 0)
         h.setSpacing(6)
         name = QLabel("Preview")
-        name.setStyleSheet("color:#5b6470;")
+        name.setStyleSheet("color:#4b5563;")          # (colours from theme.INLINE_MAP: readable in the dark theme)
         h.addWidget(name)
         self.before, self.after = QLabel("Before"), QLabel("After")
         for lab in (self.before, self.after):
-            lab.setStyleSheet("color:#8a929c; font-size:11px;")
+            lab.setStyleSheet("color:#6a737d; font-size:11px;")
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, self.STEPS)
         self.slider.setSingleStep(5)
@@ -2115,6 +2123,7 @@ class FeatureDialog(_ResizableFrame):
             ed = QLineEdit(self._num_text(spec["key"], p.get(spec["key"], 0)))
             ed.setFixedWidth(110)
             ed.setAlignment(Qt.AlignRight)
+            select_on_click(ed)                 # a click takes the whole value, to type over it (Onshape)
             if unit:
                 ed.setPlaceholderText(unit)
                 ed.setToolTip(f"Value in {unit}. Expressions, units and variables work: '25/2', '1 in', '25 mm', "
@@ -2173,6 +2182,7 @@ class FeatureDialog(_ResizableFrame):
             ed.setFixedWidth(150)
             self.widgets[spec["key"]] = ed
             if spec.get("expr"):
+                select_on_click(ed)
                 from .varcomplete import attach
                 attach(ed, lambda: self.base_state.vars, lambda: getattr(self.base_state, "var_kinds", {}))
 
@@ -2407,6 +2417,9 @@ class FeatureDialog(_ResizableFrame):
         if "outline" in want:
             kinds |= {"region", "face"}
         self.main.viewport.select_filter = kinds
+        sync = getattr(self.main, "sync_xray", None)
+        if sync is not None:
+            sync()                                       # (what's clicked through the parts: this box's sketches)
         for f in self.fields.values():
             f.refresh(self.doc)
         if prev is not field and any(k == "part" for f in self.fields.values() for k, _r in f.items):
@@ -3492,6 +3505,8 @@ class FeatureDialog(_ResizableFrame):
             self.adjustSize()
 
     def _do_preview(self):
+        if getattr(self.main, "dialog", None) is not self:
+            return              # closed (or another feature's open now): its preview would draw over that one's
         self.feature["name"] = self.title.text().strip() or self.feature["name"]
         vp = self.main.viewport
         if not self._op_chosen and vp._manip_drag is None:

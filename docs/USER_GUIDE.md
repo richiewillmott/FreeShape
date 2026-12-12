@@ -47,7 +47,8 @@ lists every key in a table you can search.
 **Planes** come last when you click, as in Onshape: you get a plane only where nothing else is under the mouse, so a
 face, sketch or edge in front of (or with a plane running through it) is what gets picked. Click a plane where it
 sticks out past the parts, or in the feature list. What's hidden behind a face (sketch lines, edges) can't be picked
-through it either.
+through it either, except the sketches an open feature uses: they're drawn faintly through the parts in front of
+them and can be clicked there, so a cut's circle on a plane inside the block it cuts can be unpicked and picked again.
 
 **Resize a plane** — select it (or several: each selected plane gets its dots, as in Onshape) and drag one of the
 four dots at its corners; the opposite corner stays put (hold Shift for unsnapped sizes). The size is kept in the
@@ -64,7 +65,10 @@ as in Onshape. While that window is open, hold a tool and drag it along the tool
 and it goes there when you let go (before the first tool or after the last too). Let go of it over the middle of
 another tool (it's outlined) and they share a ▾ button; let go of it over the window and it comes off the toolbar.
 Open a ▾ with its arrow and drag its tools up or down in it, a line showing where (the first is the one the button
-shows). A row dragged from the window's list onto the toolbar goes where the line shows. Clicking a tool then picks
+shows). A row dragged from the window's list onto the toolbar goes where the line shows. Dividers are dragged as
+tools are (they're drawn wider, in blue, while the window is open); new ones are dragged from the window onto the
+toolbar, or added after the row picked with *Add divider* (`Alt+D`), and one you've added goes when you drop it on
+the window. Clicking a tool then picks
 it in the list rather than starting it. The list runs from the toolbar's left end (top) to its right end, with a ▾ button's tools under it: drag
 rows to move them, a tool onto another to share a ▾ or out of its ▾ to give it a button of its own, and untick what
 you don't want on the toolbar. The buttons under the list do the same from the keyboard (`Alt+Up` / `Alt+Down`,
@@ -166,8 +170,10 @@ icons there* writes them all as PNGs with the right names to start from; *Reload
 `Shift+Enter` accepts and starts another of the same. Things selected before opening a feature are pre-filled.
 Each pick in a selection box has its own row; click the **×** at its end (or press `Delete`) to take just that
 one out, or click it again in the view. The × at the box's top clears it. An empty box shows just what it's for; a
-click anywhere in a box makes it the one being picked for, and `Space` empties it. The **mouse wheel** over a number
-box turns its value up or down (1 a notch, `Shift` 10, `Ctrl` 0.1). Take the plane out of a sketch's *Sketch plane*
+click anywhere in a box makes it the one being picked for, and `Space` empties it. A click into a **number box**
+selects its whole value, as in Onshape, so you just type the new one; click again (or press `←` / `→`) to put the
+cursor in it and change part of it. The **mouse wheel** over a number box turns its value up or down (1 a notch,
+`Shift` 10, `Ctrl` 0.1). Take the plane out of a sketch's *Sketch plane*
 box and the next plane or flat face you click is the new one — what's drawn comes with it.
 
 **Preview slider**: at the foot of each feature's dialog, as in Onshape. It starts in the middle: the feature's

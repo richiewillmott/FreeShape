@@ -383,7 +383,8 @@ def _shown_window(app, w, name):
     app.processEvents()
     d = TL.customize(w, name)
     d.move(w.geometry().right() + 50, w.geometry().bottom() + 50)   # (out of the toolbar's way)
-    app.processEvents()
+    for _ in range(3):
+        app.processEvents()                                 # (dividers are wider while customizing: laid out again)
     return w.toolbar_layouts[name], d
 
 
@@ -600,7 +601,7 @@ def test_the_windows_icons_are_freeshapes_own_saved_and_replaceable(win, tmp_pat
     d = TL.customize(w, "sketch")
     buttons = [b for b in d.findChildren(QToolButton) if b.property("icon_name")]
     assert {b.property("icon_name") for b in buttons} == {"tb_move_up", "tb_move_down", "tb_group", "tb_ungroup",
-                                                         "tb_reset"}
+                                                         "tb_reset", "tb_divider"}
     assert all(not b.icon().isNull() for b in buttons)
     assert all(b.icon().isNull() for b in d.findChildren(QPushButton))     # Close: words only, no style's icon
     # your own icon replaces the built-in one in the window too, once the icons are reloaded
