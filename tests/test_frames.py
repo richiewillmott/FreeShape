@@ -297,6 +297,20 @@ def test_angle_reference_sets_the_direction_of_the_profile_y_axis():
     assert bbox(parts)[1][1:] == pytest.approx([30, 20], abs=1e-6)
 
 
+def test_a_member_along_the_angle_reference_stands_as_its_neighbour_does():
+    # the reference is the path's own first line: that member can't face it, so it takes the reference from the
+    # member round the corner, turned with the path — both stand the same way to the path's plane
+    doc = new_doc()
+    fid, (lines, _) = add_sketch(doc, polyline([(0, 0), (200, 0), (200, 150)]))
+    along = [["axis", {"kind": "sketch_line", "sketch": fid, "line": lines[0]}]]
+    _f, parts = add_frame(doc, [curve(fid, ln) for ln in lines[:2]], ref=along, family="rhs", size_rhs="60x40x3")
+    assert len(parts) == 2
+    for part in parts:                                                    # (the 60 side up on both, not on one)
+        lo, hi = bbox([part])
+        assert (lo[2], hi[2]) == pytest.approx((-30, 30), abs=1e-6)
+    assert union_volume(parts) == pytest.approx(sum(volumes(parts)), rel=1e-6)   # (and the miter closes)
+
+
 # ------------------------------------------------------------------------------------------- corners
 def test_miter_corners_meet_on_the_bisector_without_overlap():
     doc = new_doc()

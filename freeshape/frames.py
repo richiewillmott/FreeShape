@@ -1340,9 +1340,10 @@ def _on_faces(seg, faces):
 
 def set_frames(net, reference, lock_faces):
     """Sets each segment's profile axes (x, y) at its start. The profile's Y axis faces: the surface normal on a
-    locked segment; the angle reference if one is given; the outward normal of the face if the path is the edges of a
-    face; the normal of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the
-    corner it makes with its neighbour; failing all of these, world Z."""
+    locked segment; the angle reference if one is given (a member that runs along it: as its neighbour, turned round
+    the corner — see _carry_reference); the outward normal of the face if the path is the edges of a face; the normal
+    of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the corner it makes
+    with its neighbour; failing all of these, world Z."""
     plane = None if reference is not None else _fit_plane(np.vstack([e.points for e in net.edges]))
     for seg in net.segments:
         t = seg.travel(0)
@@ -1365,12 +1366,52 @@ def set_frames(net, reference, lock_faces):
                         ups.append(_canonical(n))
                         break
         ups += [WORLD_Z, WORLD_Y, WORLD_X]
+        seg.referred = False                           # does its Y come from the angle reference?
         for up in ups:
             y = _unit(up - (up @ t) * t)
             if y is not None and np.linalg.norm(up - (up @ t) * t) > 1e-6:
-                seg.y = y
+                seg.y, seg.referred = y, up is reference
                 break
         seg.x = np.cross(seg.y, t)
+    if reference is not None:
+        _carry_reference(net)
+
+
+def _turned(v, a, b):
+    """v, turned the way that takes the direction a onto b (the shortest turn); None if they are opposite."""
+    axis, c = np.cross(a, b), float(a @ b)
+    s = float(np.linalg.norm(axis))
+    if s < 1e-9:
+        return v if c > 0 else None
+    k = axis / s
+    return v * c + np.cross(k, v) * s + k * float(k @ v) * (1.0 - c)
+
+
+def _carry_reference(net):
+    """A straight member that runs along the angle reference can't face it. It takes the reference from a straight
+    neighbour that does, turned round the corner between them with the path — so the members of a path all stand the
+    same way to it, whichever of them the reference lies along. (Not on the edges of a picked face or part: there
+    the faces say how a member stands.)"""
+    waiting = [seg for seg in net.segments
+               if not seg.referred and not seg.locked and seg.up is None and seg.straight and not seg.closed]
+    while waiting:
+        left = []
+        for seg in waiting:
+            y = None
+            for which in (0, 1):
+                for other, end in net.ends[seg.nodes[which]]:
+                    if other is seg or not other.referred or not other.straight or y is not None:
+                        continue
+                    y = _turned(other.y, -other.inward(end), seg.inward(which))
+            if y is None:
+                left.append(seg)
+                continue
+            t = seg.travel(0)
+            seg.y, seg.referred = _unit(y - (y @ t) * t), True
+            seg.x = np.cross(seg.y, t)
+        if len(left) == len(waiting):
+            break
+        waiting = left
 
 
 # ---------------------------------------------------------------------------------------------------------

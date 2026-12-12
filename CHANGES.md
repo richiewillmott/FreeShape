@@ -44,6 +44,9 @@
   (Z) and a hat (omega): one thickness, bent with an inside radius. They come with one size each, as a start —
   the sizes are a maker's, so add your own rows in the Profile library window or from a spreadsheet, or use
   *Custom…*, which has a *Lip length* box for the lips and the hat's brims.
+- **Frame: an angle reference along the path** — a member that runs along the angle reference can't face it, and
+  stood by another rule than its neighbours (an I-beam upright next to one on its side). It now takes the
+  reference from the member round the corner, turned with the path, so the members all stand the same way.
 
 
 ## 3.2.0
