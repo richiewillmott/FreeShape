@@ -1129,8 +1129,9 @@ class MainWindow(QMainWindow):
         h.addWidget(_sep())
         # straight on to 3D: finish the sketch and start the feature with its regions already picked
         self._tb_group(h, [(f, tip, lambda _=False, f=f: self._feature_from_sketch(f)) for f, tip in (
-            ("extrude", "Extrude this sketch (Shift+E)"), ("revolve", "Revolve this sketch (Shift+W)"),
-            ("sweep", "Sweep this sketch — then pick the path"))])
+            ("extrude", "Extrude this sketch (Shift+E)"),
+            ("revolve", "Revolve this sketch (Shift+W) — a straight line picked first is the axis"),
+            ("sweep", "Sweep this sketch — curves picked first (joined end to end) are the path"))])
         done = QToolButton()
         done.setText("✓  Finish sketch")
         done.setStyleSheet("QToolButton { background:%s; color:white; font-weight:600; padding:5px 12px; border-radius:4px; }"
@@ -2082,12 +2083,17 @@ class MainWindow(QMainWindow):
             fid = self.sk_ctx["feature"]["id"]
             # the areas picked in it, if any (#121): just those; none picked, all of them
             points = self.sketcher.area_points() if self.sketcher is not None else []
+            # the sketch curves picked (#121): one straight line is Revolve's axis, curves joined end to end Sweep's path
+            curves = [i for i in (self.sketcher.selection if self.sketcher is not None else [])
+                      if i in self.sketcher.sk.entities and self.sketcher.sk.entities[i].get("type") != "point"]
             self.finish_sketch()
             if self.mode != "idle" or self.doc.feature(fid) is None:
                 return
             self.start_feature(ftype)
             if self.dialog is not None and not (points and self._sketch_areas_to_dialog(fid, points)):
                 self._tree_sketch_to_dialog(fid)
+            if self.dialog is not None and curves:
+                self._sketch_curves_to_dialog(fid, curves)
             return
         self.start_feature(ftype)
 
@@ -3295,6 +3301,52 @@ class MainWindow(QMainWindow):
             if not any(ex[0] == "region" and ex[1].get("sketch") == fid and ex[1] == item[1] for ex in fld.items):
                 fld.toggle(item)
         return True
+
+    def _sketch_curves_to_dialog(self, fid, eids):
+        """Revolve / Sweep started from inside a sketch with curves picked (#121), as in Onshape: one straight line
+        goes in the axis box; curves that join end to end into one path go in the path box. Anything else: nothing
+        (the dialog asks for it, as before). The areas next to the axis line still go in as the profile."""
+        d = self.dialog
+        sr = d.base_state.sketches.get(fid) if d is not None else None
+        if sr is None or any(e not in sr.sketch.entities for e in eids):
+            return False
+        ents = sr.sketch.entities
+        if d.ftype == "revolve":
+            fld = d.fields.get("axis_sel")
+            if fld is None or len(eids) != 1 or ents[eids[0]].get("type") != "line":
+                return False
+            fld.toggle(("axis", {"kind": "sketch_line", "sketch": fid, "line": eids[0]}))
+            return True
+        if d.ftype == "sweep":
+            fld = d.fields.get("path")
+            if fld is None or not self._one_sketch_path(sr.sketch, eids):
+                return False
+            fld.toggle(("path", {"kind": "sketch_chain", "sketch": fid, "entity": eids[0], "only": list(eids)}))
+            return True
+        return False
+
+    @staticmethod
+    def _one_sketch_path(sk, eids):
+        """Do these sketch curves join end to end into one path (open or closed, no branches)? A closed curve on its
+        own (circle, ellipse, closed spline) is one too."""
+        from .. import sketch_ops
+        eids = list(dict.fromkeys(eids))
+        ends = {e: sketch_ops._ends(sk.entities[e]) for e in eids}
+        if len(eids) == 1:
+            return True
+        if any(v is None for v in ends.values()):
+            return False
+        # the sweep follows the chain the first curve is in (through points where just two curves meet): it must take
+        # in every curve picked, in one unbroken run
+        chain, closed = sketch_ops._chain(sk, eids[0], splines=True)
+        order = [k for k, _ in chain]
+        if not set(eids) <= set(order):
+            return False
+        picked = [k in set(eids) for k in order]
+        if all(picked):
+            return True
+        starts = sum(1 for i, p in enumerate(picked) if p and not (picked[i - 1] if (i or closed) else False))
+        return starts == 1
 
     def _sketch_areas_to_dialog(self, fid, points):
         """Put the areas of sketch fid that contain these points (world) into the dialog's box for sketch areas:

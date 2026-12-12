@@ -76,6 +76,11 @@
   can be picked in the sketch too, and U (or the Use button) projects them all at once: an edge as a fixed line or
   arc, a corner as a fixed point, a face as its edges. With nothing picked, Use still lets you click edges one by
   one. A click on empty space or Esc clears the picks. Thanks to otaolafranc for the suggestion.
+- **Revolve axis and Sweep path picked in the sketch** (#121) — as in Onshape, pick first, then press the tool: with
+  one straight sketch line picked, Revolve from the sketch (its toolbar, Shift+W) takes that line as the axis, and
+  the areas, including any the line is a side of, are still the profile; with sketch curves picked that join end
+  to end, Sweep from the sketch takes them as the path. Anything else picked (two lines, a circle, curves that don't
+  join) leaves the axis or path for you to pick, as before. Thanks to otaolafranc for the suggestion.
 
 ## 3.1.0
 
