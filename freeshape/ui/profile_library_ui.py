@@ -3,9 +3,10 @@ to look through and to change.
 
 A family is a parametric sketch with a table of sizes — a column for each of the sketch's variables — or a set of
 outlines saved from sketches. A new family starts as a copy of one here (Duplicate), or comes from a sketch of
-your own (the Frame dialog's Save to library). Every family can be edited. A built-in one that you change, and any family you add, goes to your own library file
-(profile_library.user_path()) when you Save; a built-in family left as it is stays out of the file, so it follows
-FreeShape. Families and size tables come in from, and go out to, library files (JSON) and spreadsheets (CSV)."""
+your own (the Frame dialog's Save to library). Every family can be edited. A built-in one that you change, and
+any family you add, goes to your own library file (profile_library.user_path()) when you Save; a built-in family
+left as it is stays out of the file, so it follows FreeShape. Families and size tables come in from, and go out
+to, library files (JSON) and spreadsheets (CSV)."""
 from __future__ import annotations
 
 import json
