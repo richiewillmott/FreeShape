@@ -225,6 +225,7 @@ SHAPES = {
     "square": (square_bar, dict(a="c_w"), "{a}", dict(a="side")),
     "round": (round_bar, dict(d="c_w"), "{d}", dict(d="diameter")),
 }
+SHAPES["upe"] = SHAPES["upn"]
 for _fid in ("ipe", "hea", "heb", "hem"):
     SHAPES[_fid] = (i_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r"), "{h}x{b}x{tw}x{tf}",
                     dict(h="height", b="flange width", tw="web thickness", tf="flange thickness", r="root radius"))
