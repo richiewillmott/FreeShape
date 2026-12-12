@@ -5,20 +5,25 @@
 
 - **Profile library of your own** — the Frame tool's standard sections are a library file now, and you can have
   one of your own: `profiles.json` in FreeShape's data folder, in the form of the built-in one
-  (`freeshape/assets/profiles.json`). A family is a shape (square, rectangular or round tube, angle, channel, I / H
-  beam, flat, square or round bar) with a table of named sizes; a family of yours with the id of a built-in one
-  takes its place, any other is added to Frame's *Type* list. The file is read again whenever it changes, and the
+  (`freeshape/assets/profiles.json`). A family is a parametric sketch with a table of named sizes; a family of
+  yours with the id of a built-in one takes its place, any other is added to Frame's *Type* list. The file is read again whenever it changes, and the
   Frame dialog says so if it can't be used. A frame made in the dialog keeps its own copy of the size it was made
   with, so a document stays as it is when the library changes or is opened where the library isn't: the dialog
   says when the library's size is different now, and *Use the library's sizes* takes it.
 - **Profile library window** — *Frame ▾ → Profile library* lists the families the Frame tool offers, with the size
   table and a picture of the section of the one chosen. Change a built-in family's sizes or add families of your
-  own (*New*, *Duplicate*): *Save* writes them to your library file and the Frame dialog offers them straight away;
+  own (*Duplicate*: the same sketch with a size table of its own): *Save* writes them to your library file and the Frame dialog offers them straight away;
   *Restore* puts a built-in family back. Rows copied from a spreadsheet paste into the table, a size table goes out
   to and comes in from CSV (commas, semicolons or tabs; a decimal comma is read), and families and whole libraries
   go between computers as JSON library files (*Import*, *Export*).
+- **Sections are parametric sketches** — every family of the profile library is a sketch whose dimensions follow
+  variables (`#a`, `#t`, `#r` …), and a size is a row of values for them: the columns of the family's size table.
+  The built-in families (tubes, angle, UPN, IPE / HEA / HEB, bars) are such sketches too, in the library file
+  rather than in the code — they give the sections they always did (the tubes' corner radius is a column now) —
+  so a family of another shape is a sketch in a library file and needs no code. A frame's own copy of its size
+  has the sketch in it, so it is built wherever the document is opened.
 - **Sketch profiles into the library** — with a sketch profile chosen, the Frame dialog's *Save to library…* puts it
-  in your profile library as a size of a family of sketched sections (one of yours, or a new one you name). From
+  in your profile library as a size of a family of outlines (one of yours, or a new one you name). From
   then on it is under *Library* in any document, and a frame made with it keeps its own copy like any other size.
   The outline is kept as drawn — lines and arcs, holes, and where it sits on the sketch's origin — so the frame is
   the same as from the sketch. The Profile library window shows such families with their pictures; their sizes can

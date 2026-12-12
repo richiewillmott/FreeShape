@@ -49,17 +49,55 @@ def test_frame_is_a_core_feature():
     ("flat", "40x5", 200), ("square", "20", 400), ("round", "20", 314.16),
 ])
 def test_library_profiles_match_the_standard_section_areas(family, size, area):
-    entry = PL.entry(family, size)
-    faces = FR.section_faces(entry["shape"], entry["dims"])
+    faces = FR.entry_faces(PL.entry(family, size))
     assert sum(K.face_info(f)["area"] for f in faces) == pytest.approx(area, rel=0.02)
 
 
 def test_every_library_size_builds():
     for fam in PL.families().values():
         assert fam["default"] in fam["sizes"]
-        for dims in fam["sizes"].values():
-            faces = FR.section_faces(fam["shape"], dims)
+        for size in fam["sizes"]:
+            faces = FR.entry_faces(PL.entry(fam["id"], size))
             assert len(faces) == 1 and K.face_info(faces[0])["area"] > 0
+
+
+# The sections as they were when code built them: what the library's sketches must still give (mm²)
+@pytest.mark.parametrize("family, size, area", [
+    ("shs", "40x40x3", 420.823002), ("shs", "100x100x8", 2724.247719), ("rhs", "60x40x3", 540.823002),
+    ("chs", "48.3x3.2", 453.394652), ("angle", "40x40x4", 310.015712), ("angle", "100x100x10", 1920.21545),
+    ("upn", "100", 1348.172148), ("upn", "200", 3223.782386), ("ipe", "200", 2848.410658), ("heb", "200", 7808.12398),
+])
+def test_the_library_sketches_give_the_sections_they_always_did(family, size, area):
+    faces = FR.entry_faces(PL.entry(family, size))
+    assert sum(FR._area(f) for f in faces) == pytest.approx(area, abs=1e-5)
+
+
+def test_a_parametric_section_is_its_sketch_solved_for_the_size():
+    flat = PL.entry("flat", "40x5")
+    sketch, regions = flat["sketch"], flat["regions"]
+    assert FR._area(FR.sketch_faces(sketch, regions, dict(w=7, h=3))[0]) == pytest.approx(21)
+    big = FR.sketch_faces(sketch, regions, dict(w=4000, h=0.5))               # far from the size it was drawn at
+    assert FR._area(big[0]) == pytest.approx(2000) and np.allclose(bbox(big)[0], (-2000, -0.25, 0), atol=1e-9)
+    assert FR.sketch_faces(sketch, regions, dict(w=7, h=3)) is FR.sketch_faces(sketch, regions, dict(w=7, h=3))
+    # what it can't be made from says so
+    with pytest.raises(Exception, match="uses #h, which the size doesn't give"):
+        FR.sketch_faces(sketch, regions, dict(w=7))
+    with pytest.raises(Exception, match="No thinner than this"):
+        FR.sketch_faces(sketch, regions, dict(w=7, h=3), [["#h - 5", "No thinner than this"]])
+    with pytest.raises(Exception, match="doesn't close into its section"):
+        FR.sketch_faces(sketch, [["no such curve"]], dict(w=7, h=3))
+    with pytest.raises(Exception, match="The profile's sizes must be more than 0"):
+        FR.entry_faces(dict(flat, dims=dict(w=40, h=0)))
+    with pytest.raises(Exception, match="Unknown profile shape: flat_bar"):
+        FR.entry_faces(dict(flat, shape="flat_bar"))
+    # radii of nothing, and more than fits: the corners are sharp, or as round as the tube allows
+    shs = PL.entry("shs", "40x40x3")
+    sharp = FR.entry_faces(dict(shs, dims=dict(a=40, t=4, r=0)))
+    assert FR._area(sharp[0]) == pytest.approx(SHARP_AREA, rel=1e-9)
+    assert [len(loop) for loop in FR.face_contours(sharp)[0]] == [5, 5]            # (a start and four lines each)
+    assert FR._area(FR.entry_faces(dict(shs, dims=dict(a=40, t=4, r=-2)))[0]) == pytest.approx(SHARP_AREA, rel=1e-9)
+    full = FR.entry_faces(dict(shs, dims=dict(a=40, t=4, r=500)))
+    assert FR._area(full[0]) < 0.8 * SHARP_AREA
 
 
 # ------------------------------------------------------------------------------------------- single member
@@ -774,7 +812,7 @@ def own_library(tmp_path, monkeypatch):
 
 
 def _tee(*sizes):
-    return dict(id="tee", label="Tee bar", short="T", shape="flat_bar", standard="EN 10055", dims=["w", "h"],
+    return dict(PL.family_data(PL.builtin()["flat"]), id="tee", label="Tee bar", short="T", standard="EN 10055",
                 sizes=[list(s) for s in sizes])
 
 

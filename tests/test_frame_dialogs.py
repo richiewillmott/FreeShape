@@ -813,8 +813,8 @@ def test_frame_dialog_offers_the_families_and_sizes_of_your_own_profile_library(
     app, win, doc, ids = window
     path = tmp_path / "profiles.json"
     monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
-    tee = dict(id="tee", label="Tee bar", short="T", shape="flat_bar", standard="EN 10055", default="40x5",
-               dims=["w", "h"], sizes=[["30x4", 30, 4], ["40x5", 40, 5]])
+    tee = dict(PL.family_data(PL.builtin()["flat"]), id="tee", label="Tee bar", short="T", standard="EN 10055",
+               default="40x5", sizes=[["30x4", 30, 4], ["40x5", 40, 5]])
     path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
     win.start_feature("frame")
     d = win.dialog
@@ -854,7 +854,7 @@ def test_a_frame_made_in_the_dialog_keeps_its_own_copy_of_the_library_profile(wi
     monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
 
     def library(*sizes):
-        tee = dict(id="tee", label="Tee bar", short="T", shape="flat_bar", dims=["w", "h"],
+        tee = dict(PL.family_data(PL.builtin()["flat"]), id="tee", label="Tee bar", short="T", standard="",
                    sizes=[list(s) for s in sizes])
         path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
 

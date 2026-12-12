@@ -1,7 +1,9 @@
 """The Profile library window (Frame ▾ → Profile library): the families the Frame tool offers and their size tables,
 to look through and to change.
 
-Every family can be edited. A built-in one that you change, and any family you add, goes to your own library file
+A family is a parametric sketch with a table of sizes — a column for each of the sketch's variables — or a set of
+outlines saved from sketches. A new family starts as a copy of one here (Duplicate), or comes from a sketch of
+your own (the Frame dialog's Save to library). Every family can be edited. A built-in one that you change, and any family you add, goes to your own library file
 (profile_library.user_path()) when you Save; a built-in family left as it is stays out of the file, so it follows
 FreeShape. Families and size tables come in from, and go out to, library files (JSON) and spreadsheets (CSV)."""
 from __future__ import annotations
@@ -21,36 +23,29 @@ from .. import profile_library as PL
 from . import theme
 
 
-def columns(shape):
-    """The dimension columns of a shape's size table: the ones every size has, then the ones it may leave out.
-    (A sketched family has one, not shown: the size's outline, as JSON.)"""
-    sh = PL.SHAPES[shape]
-    return list(sh["dims"] + sh["optional"])
-
-
 def _text(v):
     return str(int(v)) if float(v).is_integer() else repr(float(v))
 
 
 def working(fam):
-    """A family as the window edits it: its texts as typed, and its size table as rows of cells
-    ([name, a cell for each of columns(shape)], "" where the family hasn't the dimension)."""
-    cols = columns(fam["shape"])
+    """A family as the window edits it: its texts as typed, its size table as rows of cells ([name, a cell for
+    each of its `dims`]; a family of outlines has one, not shown: the size's outline as JSON), and `more`: what a
+    sketch family has besides (its sketch and what goes with it), which the window leaves as it is."""
     cell = json.dumps if fam["shape"] == PL.CONTOUR else _text
     return dict(id=fam["id"], label=fam["label"], short=fam["short"], shape=fam["shape"], standard=fam["standard"],
-                default=fam["default"], builtin=fam["id"] in PL.builtin(),
-                rows=[[name] + [cell(v[c]) if c in v else "" for c in cols] for name, v in fam["sizes"].items()])
+                default=fam["default"], builtin=fam["id"] in PL.builtin(), dims=list(fam["dims"]),
+                more={k: fam[k] for k in PL.EXTRAS if k in fam},
+                rows=[[name] + [cell(v[c]) for c in fam["dims"]] for name, v in fam["sizes"].items()])
 
 
-def row_dims(shape, row):
-    """{dimension: value} of one row of a working copy's table. LibraryError if the row isn't a size yet."""
-    if shape == PL.CONTOUR:
+def row_dims(w, row):
+    """{name: value} of one row of a working copy's table. LibraryError if the row isn't a size yet."""
+    if w["shape"] == PL.CONTOUR:
         try:
             return {"faces": PL.read_contour(json.loads(row[1]))}
         except ValueError:
             raise PL.LibraryError("its outline can't be read") from None
-    names, sizes = PL.read_size_table(shape, columns(shape), [row], comma=True)
-    return dict(zip(names, sizes[0][1:]))
+    return dict(zip(w["dims"], PL.read_size_table(w["dims"], [row], comma=True)[0][1:]))
 
 
 def family(w):
@@ -60,13 +55,14 @@ def family(w):
         if w["shape"] == PL.CONTOUR:
             if not all(row[0] for row in w["rows"]):
                 raise PL.LibraryError("A size needs a name")
-            dims, sizes = ["faces"], [[row[0], row_dims(w["shape"], row)["faces"]] for row in w["rows"]]
+            sizes = [[row[0], row_dims(w, row)["faces"]] for row in w["rows"]]
         else:
-            dims, sizes = PL.read_size_table(w["shape"], columns(w["shape"]), w["rows"], comma=True)
+            sizes = PL.read_size_table(w["dims"], w["rows"], comma=True)
     except PL.LibraryError as e:
         raise PL.LibraryError(f"{w['label'].strip() or fid}: {e}") from None
     return PL.read_family(dict(id=fid, label=w["label"].strip(), short=w["short"].strip(), shape=w["shape"],
-                               standard=w["standard"].strip(), default=w["default"], dims=dims, sizes=sizes))
+                               standard=w["standard"].strip(), default=w["default"], dims=w["dims"], sizes=sizes,
+                               **w["more"]))
 
 
 class SizeTable(QTableWidget):
@@ -149,12 +145,12 @@ class SectionPicture(QWidget):
         self.loops, self.message = [], ""
         self.setFixedSize(150, 150)
 
-    def show_section(self, shape, dims):
-        """dims: {dimension: mm}, or None when the row isn't a size yet."""
+    def show_section(self, entry):
+        """entry: the size as a library entry ({shape, dims, …}), or None when the row isn't a size yet."""
         self.loops, self.message = [], ""
-        if dims is not None:
+        if entry is not None:
             try:
-                self.loops = FR.section_loops(shape, dims)
+                self.loops = FR.section_loops(entry)
             except Exception as e:                         # (the engine's own words: "The wall thickness must …")
                 self.message = str(e)
         self.setToolTip(self.message)
@@ -211,16 +207,10 @@ class ProfileLibrary(QDialog):
         self.list.currentRowChanged.connect(lambda _r: self._show())
         left.addWidget(self.list, 1)
         row = QHBoxLayout()
-        self.b_new = QPushButton("New")
-        self.b_new.setToolTip("A new family of your own, of the shape you choose")
-        menu = QMenu(self.b_new)
-        for key, sh in PL.SHAPES.items():
-            if key != PL.CONTOUR:                          # (sketched ones come from the Frame dialog)
-                menu.addAction(sh["label"], lambda key=key: self.new_family(key))
-        self.b_new.setMenu(menu)
-        row.addWidget(self.b_new)
         self.b_copy = QPushButton("Duplicate")
-        self.b_copy.setToolTip("A family of your own that starts as a copy of this one")
+        self.b_copy.setToolTip("A family of your own that starts as a copy of this one: the same sketch, with a "
+                               "size table of its own.\nA family of another shape comes from a sketch: draw it, "
+                               "use it as a Frame's profile and Save to library there.")
         self.b_copy.clicked.connect(lambda: self.duplicate())
         row.addWidget(self.b_copy)
         self.b_delete = QPushButton("Delete")
@@ -245,7 +235,7 @@ class ProfileLibrary(QDialog):
         form.addRow("In part names", self.e_short)
         form.addRow("Standard", self.e_standard)
         form.addRow("Id", self.e_id)
-        form.addRow("Shape", self.l_shape)
+        form.addRow("Kind", self.l_shape)
         form.addRow("Default size", self.c_default)
         for e in (self.e_label, self.e_short, self.e_standard, self.e_id):
             e.textEdited.connect(lambda _t: self._edited())
@@ -255,7 +245,8 @@ class ProfileLibrary(QDialog):
         top.addWidget(self.picture)
         right.addLayout(top)
         self.table = SizeTable()
-        self.table.setToolTip("Sizes in mm. Paste rows copied from a spreadsheet with Ctrl+V.")
+        self.table.setToolTip("A size to a row: its name and the sketch's variables (lengths in mm). Paste rows "
+                              "copied from a spreadsheet with Ctrl+V.")
         self.table.edited.connect(self._edited)
         self.table.currentCellChanged.connect(lambda *_a: self._picture())
         right.addWidget(self.table, 1)
@@ -373,19 +364,19 @@ class ProfileLibrary(QDialog):
             return
         self._filling = True
         try:
-            cols = columns(w["shape"])
+            cols = w["dims"]
             self.e_label.setText(w["label"])
             self.e_short.setText(w["short"])
             self.e_standard.setText(w["standard"])
             self.e_id.setText(w["id"])
             self.e_id.setReadOnly(w["builtin"])
             self.e_id.setEnabled(not w["builtin"])
-            self.l_shape.setText(PL.SHAPES[w["shape"]]["label"])
+            self.l_shape.setText(PL.SHAPE_LABELS[w["shape"]])
             self.table.setColumnCount(len(cols) + 1)
             self.table.setHorizontalHeaderLabels(["Name"] + cols)
-            labels = PL.DIM_LABELS[w["shape"]]
+            labels = w["more"].get("labels") or {}
             for i, c in enumerate(cols):
-                self.table.horizontalHeaderItem(i + 1).setToolTip(labels[c])
+                self.table.horizontalHeaderItem(i + 1).setToolTip(labels.get(c) or f"The sketch's variable #{c}")
             sketched = w["shape"] == PL.CONTOUR
             self.table.setColumnHidden(1, sketched)
             self.table.fixed = sketched
@@ -393,7 +384,9 @@ class ProfileLibrary(QDialog):
             self.table.setCurrentCell(-1, -1)
             self.legend.setText("Sections saved from sketches (the Frame dialog's Save to library). They can be "
                                 "renamed and removed here; a new one comes from a sketch." if sketched else
-                                " · ".join(f"{c}: {labels[c]}" for c in cols))
+                                " · ".join(f"{c}: {labels[c]}" for c in cols if labels.get(c))
+                                or "The columns are the variables of the family's sketch: "
+                                + ", ".join("#" + c for c in cols))
             self.b_add.setEnabled(not sketched)
         finally:
             self._filling = False
@@ -441,13 +434,13 @@ class ProfileLibrary(QDialog):
         r = self.table.currentRow()
         if not 0 <= r < len(w["rows"]):
             r = next((i for i, row in enumerate(w["rows"]) if row[0] == w["default"]), 0)
-        dims = None
+        entry = None
         if r < len(w["rows"]):
             try:
-                dims = row_dims(w["shape"], w["rows"][r])
+                entry = dict(w["more"], shape=w["shape"], dims=row_dims(w, w["rows"][r]))
             except PL.LibraryError:
                 pass
-        self.picture.show_section(w["shape"], dims)
+        self.picture.show_section(entry)
 
     # ---- editing
     def _edited(self, default=False):
@@ -475,13 +468,8 @@ class ProfileLibrary(QDialog):
         self._fill_list(len(self.fams) - 1)
         return w
 
-    def new_family(self, shape):
-        """A family of your own of the given shape, with no sizes yet."""
-        label = "New " + PL.SHAPES[shape]["label"].lower()
-        return self._add(dict(id=self._free_id(shape), label=label, short="", shape=shape, standard="", default="",
-                              builtin=False, rows=[]))
-
     def duplicate(self):
+        """A family of your own that starts as a copy of the one shown."""
         w = self.current()
         if w is None:
             return None
@@ -633,8 +621,7 @@ class ProfileLibrary(QDialog):
         """Make a CSV file's size table the size table of the family shown."""
         w = self.current()
         if w is not None and w["shape"] == PL.CONTOUR:
-            self._say("Sketched profiles are outlines, not a table of sizes: they go in and out as library files.",
-                      error=True)
+            self._say(PL.NO_TABLE + ": they go in and out as library files.", error=True)
             return False
         path = self._open(path, "Import a size table", "Size table (*.csv *.txt)") if w is not None else None
         if not path:
@@ -646,15 +633,14 @@ class ProfileLibrary(QDialog):
                 text = raw.decode("utf-8-sig")
             except UnicodeDecodeError:
                 text = raw.decode("latin-1")
-            dims, sizes = PL.read_sizes_csv(text, w["shape"])
+            sizes = PL.read_sizes_csv(text, w["dims"])
         except OSError as e:
             self._say(f"{os.path.basename(path)} can't be read: {e}", error=True)
             return False
         except PL.LibraryError as e:
             self._say(f"{os.path.basename(path)}: {e}", error=True)
             return False
-        cols = columns(w["shape"])
-        w["rows"] = [[s[0]] + [_text(s[1 + dims.index(c)]) if c in dims else "" for c in cols] for s in sizes]
+        w["rows"] = [[s[0]] + [_text(v) for v in s[1:]] for s in sizes]
         self._said = f"{len(sizes)} sizes from {os.path.basename(path)}. Not saved yet."
         self._show()
         return True

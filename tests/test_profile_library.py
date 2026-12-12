@@ -1,4 +1,5 @@
-"""The profile library: the Frame tool's standard sections as data (assets/profiles.json)."""
+"""The profile library: the Frame tool's sections as data (assets/profiles.json) — parametric sketches with a
+table of sizes, and outlines saved from sketches."""
 import json
 import os
 import sys
@@ -10,22 +11,49 @@ import pytest  # noqa: E402
 from freeshape import profile_library as PL  # noqa: E402
 
 
+def like(fid, **over):
+    """A family in its file form: the built-in family `fid` (its sketch and all), with what `over` changes."""
+    return dict(PL.family_data(PL.builtin()[fid]), **over)
+
+
 def test_the_built_in_library_lists_the_standard_families_in_order():
     fams = PL.families()
     assert list(fams) == ["shs", "rhs", "chs", "angle", "upn", "ipe", "hea", "heb", "flat", "square", "round"]
     shs = fams["shs"]
     assert shs["label"] == "Square tube (SHS)" and shs["short"] == "SHS" and shs["standard"] == "EN 10219"
-    assert shs["shape"] == "square_tube" and shs["default"] == "40x40x3"
-    assert shs["sizes"]["40x40x3"] == {"a": 40.0, "t": 3.0}
+    assert shs["shape"] == "sketch" and shs["default"] == "40x40x3"
+    assert shs["dims"] == ("a", "t", "r") and shs["sizes"]["40x40x3"] == {"a": 40.0, "t": 3.0, "r": 6.0}
+    assert shs["sizes"]["100x100x8"]["r"] == 20.0                                    # (EN 10219: 2.5 t over 6)
     for fam in fams.values():
-        shape = PL.SHAPES[fam["shape"]]
-        assert fam["default"] in fam["sizes"] and set(shape["dims"]) <= set(fam["dims"])
+        # every one is a sketch whose dimensions follow the family's variables, with a word for each column
+        assert fam["shape"] == "sketch" and fam["default"] in fam["sizes"]
+        used = {n for c in fam["sketch"]["constraints"] for n in PL_vars(c.get("expr") or "")}
+        assert used == set(fam["dims"]) == set(fam["labels"]) == set(fam["custom"]), fam["id"]
+        assert fam["regions"] and fam["limits"] and fam["custom_name"]
+
+
+def PL_vars(expr):
+    from freeshape.expr import var_names
+    return var_names(expr)
+
+
+def test_the_built_in_sketches_are_the_ones_the_script_draws():
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+    import make_profile_sketches as M
+    for fam in PL.builtin().values():
+        got = M.drawn(fam["id"], list(fam["dims"]), fam["sizes"][fam["default"]])
+        assert got["regions"] == fam["regions"] and got["limits"] == fam["limits"] and got["custom"] == fam["custom"]
+        assert [c.get("expr") for c in got["sketch"]["constraints"]] \
+            == [c.get("expr") for c in fam["sketch"]["constraints"]]
 
 
 def test_an_entry_has_what_it_takes_to_build_and_name_a_size():
     e = PL.entry("ipe", "200")
-    assert e == dict(family="ipe", label="I-beam (IPE)", name="200", short="IPE", shape="i_beam",
-                     standard="EN 10365", dims=dict(h=200.0, b=100.0, tw=5.6, tf=8.5, r=12.0))
+    fam = PL.builtin()["ipe"]
+    assert e == dict(family="ipe", label="I-beam (IPE)", name="200", short="IPE", shape="sketch",
+                     standard="EN 10365", dims=dict(h=200.0, b=100.0, tw=5.6, tf=8.5, r=12.0),
+                     sketch=fam["sketch"], regions=fam["regions"], limits=fam["limits"])
+    assert json.dumps(e)                                        # (a document keeps it)
     e["dims"]["h"] = 1.0                                        # (a copy: the library isn't changed through it)
     assert PL.entry("ipe", "200")["dims"]["h"] == 200.0
     assert PL.entry("ipe", "999") is None and PL.entry("nothing", "200") is None
@@ -38,37 +66,52 @@ def test_a_custom_size_takes_its_dimensions_from_the_frame_settings():
     assert e["name"] == "50x50x4" and e["dims"] == dict(a=50.0, t=4.0, r=2.0) and e["standard"] == ""
     e = PL.custom_entry("ipe", values)                         # (width is the flange, height the depth)
     assert e["name"] == "30x50x4x6" and e["dims"] == dict(h=30.0, b=50.0, tw=4.0, tf=6.0, r=2.0)
+    e = PL.custom_entry("upn", values)                         # (what has no box has a number of its own)
+    assert e["dims"] == dict(h=30.0, b=50.0, tw=4.0, tf=6.0, r=2.0, r2=0.0, slope=0.0) and e["sketch"]
+    assert PL.custom_keys("upn") == ("c_h", "c_w", "c_t", "c_tf", "c_r")
 
 
 def _family(**over):
-    fam = dict(id="t", label="Tee", shape="flat_bar", dims=["w", "h"], sizes=[["10x2", 10, 2]])
+    fam = dict(like("flat"), id="t", label="Tee", short="", standard="", sizes=[["10x2", 10, 2]])
     fam.update(over)
-    return fam
+    return {k: v for k, v in fam.items() if v is not None}
 
 
 def test_a_family_reads_from_its_file_form():
     fam = PL.read_family(_family(default="nope"))
     assert fam["short"] == "t" and fam["standard"] == "" and fam["default"] == "10x2"
-    assert fam["sizes"] == {"10x2": {"w": 10.0, "h": 2.0}}
-    tube = PL.read_family(dict(id="q", shape="square_tube", dims=["a", "t", "r"], sizes=[["20", 20, 2, 0]]))
-    assert tube["sizes"]["20"] == {"a": 20.0, "t": 2.0, "r": 0.0}       # an optional dimension, given
-    assert PL.read_family(dict(id="q", shape="round_bar", sizes=[["8", 8]]))["dims"] == ("d",)
+    assert fam["dims"] == ("w", "h") and fam["sizes"] == {"10x2": {"w": 10.0, "h": 2.0}}
+    assert fam["sketch"] == PL.builtin()["flat"]["sketch"] and fam["custom"] == dict(w="c_w", h="c_h")
+    # a sketch and its regions are all a family must have besides its table; sizes may be any numbers
+    bare = PL.read_family(_family(limits=None, custom=None, custom_name=None, labels=None,
+                                  sizes=[["odd", -3, 0]]))
+    assert (bare["limits"], bare["custom"], bare["custom_name"], bare["labels"]) == ([], {}, "", {})
+    assert bare["sizes"]["odd"] == {"w": -3.0, "h": 0.0}
+    assert PL.read_family(PL.family_data(bare)) == bare
 
 
-@pytest.mark.parametrize("bad, says", [
-    (_family(shape="star"), "unknown shape"),
-    (_family(dims=["w"]), "dims must name w, h"),
-    (_family(dims=["w", "h", "x"]), "dims must name"),
-    (_family(sizes=[["10x2", 10]]), "its name and 2 numbers"),
-    (_family(sizes=[["10x2", 10, "two"]]), "must be numbers"),
-    (_family(sizes=[["a", 1, 1], ["a", 2, 2]]), "twice"),
-    (_family(sizes=[["custom", 1, 1]]), "can't be used"),
-    (_family(sizes=[]), "at least one size"),
-    (_family(id=""), "needs an id"),
+@pytest.mark.parametrize("change, says", [
+    (dict(shape="star"), "unknown shape"),
+    (dict(shape="flat_bar"), "unknown shape 'flat_bar'"),
+    (dict(dims=["w", "w"]), "dims must be the names of the sketch's variables"),
+    (dict(dims=["w", "2h"]), "dims must be the names"),
+    (dict(sketch=None), "a parametric family needs its sketch"),
+    (dict(regions=[]), "regions must say which"),
+    (dict(regions=[[1, 2]]), "regions must say which"),
+    (dict(limits=[["#w"]]), "a limit is an expression and what to say"),
+    (dict(custom=dict(w="c_w")), "custom must give every variable"),
+    (dict(custom=dict(w="c_w", h="height")), "custom must give every variable one of c_w, c_h, c_t, c_tf, c_r"),
+    (dict(sizes=[["10x2", 10]]), "its name and 2 numbers (w, h)"),
+    (dict(sizes=[["10x2", 10, "two"]]), "must be numbers"),
+    (dict(sizes=[["10x2", 10, float("inf")]]), "must be numbers"),
+    (dict(sizes=[["a", 1, 1], ["a", 2, 2]]), "twice"),
+    (dict(sizes=[["custom", 1, 1]]), "can't be used"),
+    (dict(sizes=[]), "at least one size"),
+    (dict(id=""), "needs an id"),
 ])
-def test_a_family_that_cant_be_used_says_why(bad, says):
+def test_a_family_that_cant_be_used_says_why(change, says):
     with pytest.raises(PL.LibraryError) as e:
-        PL.read_family(bad)
+        PL.read_family(_family(**change))
     assert says in str(e.value)
 
 
@@ -102,10 +145,10 @@ def own(tmp_path, monkeypatch):
     return write
 
 
-TEE = dict(id="tee", label="Tee bar", short="T", shape="flat_bar", standard="EN 10055", dims=["w", "h"],
+TEE = like("flat", id="tee", label="Tee bar", short="T", standard="EN 10055", default="30x4",
            sizes=[["30x4", 30, 4], ["40x5", 40, 5]])
-SHS = dict(id="shs", label="Box section", short="BOX", shape="square_tube", standard="ASTM A500", default="2x2",
-           dims=["a", "t", "r"], sizes=[["2x2", 50.8, 3.2, 6.4]])
+SHS = like("shs", label="Box section", short="BOX", standard="ASTM A500", default="2x2",
+           sizes=[["2x2", 50.8, 3.2, 6.4]])
 
 
 def test_with_no_file_of_your_own_the_library_is_the_built_in_one(own):
@@ -117,8 +160,8 @@ def test_your_families_are_added_after_the_built_in_ones(own):
     own([TEE])
     fams = PL.families()
     assert list(fams)[-2:] == ["round", "tee"] and len(fams) == len(PL.builtin()) + 1
-    assert PL.entry("tee", "40x5") == dict(family="tee", label="Tee bar", name="40x5", short="T",
-                                           shape="flat_bar", standard="EN 10055", dims=dict(w=40.0, h=5.0))
+    assert PL.entry("tee", "40x5") == dict(PL.entry("flat", "40x5"), family="tee", label="Tee bar", short="T",
+                                           standard="EN 10055")
     assert PL.entry("shs", "40x40x3")["standard"] == "EN 10219"        # the built-in ones are as they were
 
 
@@ -157,7 +200,9 @@ def test_a_library_is_written_as_it_is_read(tmp_path):
     assert PL.load_file(path) == PL.builtin()
     assert json.load(open(path, encoding="utf-8")) == json.load(open(PL.BUILTIN, encoding="utf-8"))
     text = open(path, encoding="utf-8").read()
-    assert '\n   ["40x40x3", 40, 3],\n' in text and not os.path.exists(path + ".part")     # a size to a line
+    assert open(PL.BUILTIN, encoding="utf-8").read() == text                    # (the file itself is written so)
+    assert '\n   ["40x40x3", 40, 3, 6],\n' in text and not os.path.exists(path + ".part")  # a size to a line
+    assert '\n  ],\n   "sketch": {"points": ' in text                                  # … and the sketch to one
     PL.save_file(path, [PL.builtin()["ipe"]])                                   # (a list of families will do)
     assert list(PL.load_file(path)) == ["ipe"]
 
@@ -183,18 +228,10 @@ def test_saving_your_library_and_taking_it_away(own):
     PL.save_user({})                                                            # (nothing to take away: no harm)
 
 
-def test_sizes_must_be_more_than_nothing():
-    with pytest.raises(PL.LibraryError, match="tee 30x4: h must be more than 0"):
-        PL.read_family(dict(TEE, sizes=[["30x4", 30, 0]]))
-    with pytest.raises(PL.LibraryError, match="shs 2x2: r must be 0 or more"):
-        PL.read_family(dict(SHS, sizes=[["2x2", 50.8, 3.2, -1]]))
-    assert PL.read_family(dict(SHS, sizes=[["2x2", 50.8, 3.2, 0]]))["sizes"]["2x2"]["r"] == 0.0
-
-
 def test_a_size_table_goes_to_csv_and_back():
     for fam in PL.builtin().values():
-        dims, sizes = PL.read_sizes_csv(PL.sizes_csv(fam), fam["shape"])
-        assert PL.read_family(dict(PL.family_data(fam), dims=dims, sizes=sizes)) == fam
+        sizes = PL.read_sizes_csv(PL.sizes_csv(fam), fam["dims"])
+        assert PL.read_family(dict(PL.family_data(fam), sizes=sizes)) == fam
     assert PL.sizes_csv(PL.read_family(TEE)) == "name,w,h\n30x4,30,4\n40x5,40,5\n"
     assert PL.sizes_csv(PL.builtin()["chs"]).splitlines()[1] == "21.3x2.6,21.3,2.6"
 
@@ -202,29 +239,26 @@ def test_a_size_table_goes_to_csv_and_back():
 def test_csv_as_spreadsheets_write_it():
     # semicolons and decimal commas, a byte order mark, columns in another order, an empty line, capitals
     text = "\ufeffName;T;A\r\n50,8x3,2;3,2;50,8\r\n\r\n60x4;4;60\r\n;;\r\n"
-    assert PL.read_sizes_csv(text, "square_tube") == (["t", "a"], [["50,8x3,2", 3.2, 50.8], ["60x4", 4, 60]])
-    assert PL.read_sizes_csv("size\ta\tt\n40x2\t40\t2,5\n", "square_tube") == (["a", "t"], [["40x2", 40, 2.5]])
-    # a dimension sizes may leave out: left out when its column is empty, kept when every size gives it
-    assert PL.read_sizes_csv("name,a,t,r\n40x2,40,2,\n", "square_tube") == (["a", "t"], [["40x2", 40, 2]])
-    assert PL.read_sizes_csv("name,a,t,r\n40x2,40,2,0\n", "square_tube") == (["a", "t", "r"], [["40x2", 40, 2, 0]])
-    assert PL.read_sizes_csv("name,d\n", "round_bar") == (["d"], [])               # (no sizes yet)
+    assert PL.read_sizes_csv(text, ("a", "t")) == [["50,8x3,2", 50.8, 3.2], ["60x4", 60, 4]]
+    assert PL.read_sizes_csv("size\ta\tt\n40x2\t40\t2,5\n", ("a", "t")) == [["40x2", 40, 2.5]]
+    assert PL.read_sizes_csv("name,tW,H\n1,2,-3\n", ("H", "tW")) == [["1", -3, 2]]    # (the variables' own capitals)
+    assert PL.read_sizes_csv("name,d\n", ("d",)) == []                              # (no sizes yet)
 
 
-@pytest.mark.parametrize("text, shape, message", [
-    ("", "flat_bar", "The file has no size table"),
-    ("name,w\n30x4,30\n", "flat_bar", r"must name the columns: name, w, h \(it has no h\)"),
-    ("name,w,h,x\n", "flat_bar", r"\(it has 'x'\)"),
-    ("name,w,h,w\n", "flat_bar", r"\(it has 'w'\)"),
-    ("name,a\n", "square_tube", "name, a, t and, if wanted, r"),
-    ("name,w,h\n30x4,30,four\n", "flat_bar", "30x4: h must be a number, not 'four'"),
-    ("name,w,h\n30x4,30,\n", "flat_bar", "30x4: h is missing$"),
-    ("name,w,h\n,30,4\n", "flat_bar", "A size needs a name: ,30,4"),
-    ("name,w,h\n30x4,30,4,5\n", "flat_bar", "A row is the size's name and 2 numbers"),
-    ("name,a,t,r\n40x2,40,2,3\n50x2,50,2,\n", "square_tube", r"50x2: r is missing \(give it for every size"),
+@pytest.mark.parametrize("text, dims, message", [
+    ("", "wh", "The file has no size table"),
+    ("name,w\n30x4,30\n", "wh", r"must name the columns: name, w, h \(it has no h\)"),
+    ("name,w,h,x\n", "wh", r"\(it has 'x'\)"),
+    ("name,w,h,w\n", "wh", r"\(it has 'w'\)"),
+    ("name,w,h\n30x4,30,four\n", "wh", "30x4: h must be a number, not 'four'"),
+    ("name,w,h\n30x4,30,nan\n", "wh", "30x4: h must be a number, not 'nan'"),
+    ("name,w,h\n30x4,30,\n", "wh", "30x4: h is missing$"),
+    ("name,w,h\n,30,4\n", "wh", "A size needs a name: ,30,4"),
+    ("name,w,h\n30x4,30,4,5\n", "wh", "A row is the size's name and 2 numbers"),
 ])
-def test_csv_that_cant_be_used_says_why(text, shape, message):
+def test_csv_that_cant_be_used_says_why(text, dims, message):
     with pytest.raises(PL.LibraryError, match=message):
-        PL.read_sizes_csv(text, shape)
+        PL.read_sizes_csv(text, tuple(dims))
 
 
 # ---------------------------------------------------------------------------------------- sketched profiles
@@ -246,9 +280,8 @@ def test_a_sketched_family_keeps_outlines_rather_than_dimensions(own, tmp_path):
     PL.save_file(path, PL.user())
     assert PL.load_file(path) == PL.user()
     assert '["30x10", [[[[0, 0], [30, 0], [30, 10], [0, 10]], [[18, 5], [15, 8, 12, 5], ' in open(path).read()
-    for call in (lambda: PL.sizes_csv(fam), lambda: PL.read_sizes_csv("name\n", "contour")):
-        with pytest.raises(PL.LibraryError, match="Sketched profiles are outlines, not a table of sizes"):
-            call()
+    with pytest.raises(PL.LibraryError, match="Sketched outlines aren't a table of sizes"):
+        PL.sizes_csv(fam)
 
 
 @pytest.mark.parametrize("faces, message", [

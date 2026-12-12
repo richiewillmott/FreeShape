@@ -279,69 +279,7 @@ def _rect(w, h):
     return [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]
 
 
-def _tube_radius(t):
-    """Outer corner radius of EN 10219 cold-formed hollow sections (nominal value)."""
-    return 2.0 * t if t <= 6 else (2.5 * t if t <= 10 else 3.0 * t)
-
-
-def rect_tube(w, h, t, ro=None):
-    if min(w, h) <= 2 * t or t <= 0:
-        _fail("The wall thickness must be less than half the tube's size")
-    ro = _tube_radius(t) if ro is None else max(0.0, ro)
-    ro = min(ro, 0.499 * min(w, h))
-    ri = max(0.0, ro - t)
-    return [_face(_outline_wire(_rect(w, h), [ro] * 4), _outline_wire(_rect(w - 2 * t, h - 2 * t), [ri] * 4))]
-
-
-def round_tube(d, t):
-    if d <= 2 * t or t <= 0:
-        _fail("The wall thickness must be less than half the diameter")
-    return [_face(_circle_wire(d / 2), _circle_wire(d / 2 - t))]
-
-
-def angle(a, b, t, r1=0.0, r2=None):
-    """L profile: legs along +X (a) and +Y (b), root radius r1, toe radius r2."""
-    if t <= 0 or t >= min(a, b):
-        _fail("The angle's thickness must be less than its legs")
-    r2 = r1 / 2 if r2 is None else r2
-    pts = [(0, 0), (a, 0), (a, t), (t, t), (t, b), (0, b)]
-    pts = [(x - a / 2, y - b / 2) for x, y in pts]
-    return [_face(_outline_wire(pts, [0, 0, r2, r1, r2, 0]))]
-
-
-def channel(h, b, tw, tf, r1=0.0, r2=0.0, slope=0.0):
-    """U profile, opening towards +X. With slope > 0 the inner faces of the flanges are tapered (UPN: 8 %) and tf is
-    the thickness at b / 2."""
-    toe, root = tf - slope * b / 2, tf + slope * (b / 2 - tw)
-    if min(tw, toe) <= 0 or tw >= b or 2 * root >= h:
-        _fail("The channel's thicknesses don't fit its size")
-    pts = [(0, 0), (b, 0), (b, toe), (tw, root), (tw, h - root), (b, h - toe), (b, h), (0, h)]
-    pts = [(x - b / 2, y - h / 2) for x, y in pts]
-    return [_face(_outline_wire(pts, [0, 0, r2, r1, r1, r2, 0, 0]))]
-
-
-def i_beam(h, b, tw, tf, r=0.0):
-    if min(tw, tf) <= 0 or tw >= b or 2 * tf >= h:
-        _fail("The beam's thicknesses don't fit its size")
-    x, y, w = b / 2, h / 2, tw / 2
-    pts = [(-x, -y), (x, -y), (x, -y + tf), (w, -y + tf), (w, y - tf), (x, y - tf), (x, y), (-x, y),
-           (-x, y - tf), (-w, y - tf), (-w, -y + tf), (-x, -y + tf)]
-    return [_face(_outline_wire(pts, [0, 0, 0, r, r, 0, 0, 0, 0, r, r, 0]))]
-
-
-def flat_bar(w, h):
-    if min(w, h) <= 0:
-        _fail("The bar's sizes must be more than 0")
-    return [_face(_outline_wire(_rect(w, h)))]
-
-
-def round_bar(d):
-    if d <= 0:
-        _fail("The diameter must be more than 0")
-    return [_face(_circle_wire(d / 2))]
-
-
-# ---- sketched sections: an outline kept in the profile library (profile_library: the "contour" shape)
+# ---- sketched sections: outlines kept in the profile library (profile_library: "contour")
 def _contour_wire(loop):
     def p3(q):
         return gp_Pnt(float(q[0]), float(q[1]), 0.0)
@@ -417,36 +355,101 @@ def face_contours(faces):
     return out
 
 
+# ---- parametric sections: a sketch whose dimensions follow the size's values (profile_library: "sketch")
+_SECTIONS: dict = {}                                       # (what was asked for → its faces: solving takes a while)
+
+
+def sketch_faces(sketch, regions, values, limits=()):
+    """The faces of a parametric section: `sketch` (a sketch as a document keeps it) with its variables — the #names
+    in its dimensions — given the numbers in `values`, solved, and the regions named by `regions` taken from it
+    (each the ids of the sketch curves its outside runs along).
+    `limits` are (expression, message) pairs: the expression must come out more than 0, or the message is the
+    error. The faces are in the XY plane, the sketch's origin at the origin."""
+    key = json.dumps([sketch, regions, values, limits], sort_keys=True)
+    if key in _SECTIONS:
+        return _SECTIONS[key]
+    from . import features as F
+    from . import kernel as K
+    from .expr import parse_number, var_names
+    from .sketch import Sketch
+
+    def number(expr, is_angle=False):
+        val = parse_number(expr, angle=is_angle, variables=values)
+        if val is None:
+            bad = [n for n in var_names(expr) if n not in values]
+            _fail(f"The profile's sketch uses #{bad[0]}, which the size doesn't give" if bad else
+                  f"The profile's sketch has a dimension that can't be read: '{expr}'")
+        return val
+
+    for expr, message in limits:
+        if not number(expr) > 0:
+            _fail(message)
+
+    def solved(steps):
+        """The sketch with its dimensions taken to their values in `steps` equal steps; None if it won't solve."""
+        sk = Sketch.from_dict(sketch)
+        driven = [c for c in sk.constraints if isinstance(c.get("expr"), str)]
+        goal = [number(c["expr"], c["type"] == "angle") for c in driven]
+        start = [c.get("value") if isinstance(c.get("value"), (int, float)) else g for c, g in zip(driven, goal)]
+        for i in range(1, steps + 1):
+            for c, a, b in zip(driven, start, goal):
+                c["value"] = a + (b - a) * i / steps
+            if driven and not sk.solve():
+                return None
+        return sk
+
+    # (a size far from the one the sketch was drawn at may need to be walked to, not jumped to)
+    sk = solved(1) or solved(8)
+    if sk is None:
+        _fail("The profile's sketch can't be solved with these sizes")
+    for pid, (x, y) in sk.points.items():                  # (what solving leaves in the last decimals: 20, not
+        sk.points[pid] = [round(x, 9) + 0.0, round(y, 9) + 0.0]                               # 19.9999999999995)
+    gone = set()                                           # curves a size brings down to nothing (a radius of 0)
+    for eid, e in sk.entities.items():
+        if e.get("construction"):
+            continue
+        if (e["type"] == "line" and np.linalg.norm(sk.P(e["p1"]) - sk.P(e["p2"])) < 1e-9) \
+                or (e["type"] in ("arc", "circle") and sk.radius(eid) < 1e-9):
+            e["construction"] = True
+            gone.add(eid)
+    plane = K.std_plane("Top")
+    faces = K.sketch_regions(plane, sk.curves())
+    outers = F.region_outers(sk, plane, faces)
+    picked = []
+    for ref in regions:
+        want = set(ref) - gone
+        same = [f for f, o in zip(faces, outers) if want and o is not None and set(o) == want]
+        if not same:                                       # (curves that run on into each other count as one)
+            same = [f for f, o in zip(faces, outers) if o and set(o) <= want]
+        if len(same) != 1:
+            _fail("The profile's sketch doesn't close into its section with these sizes")
+        picked.append(same[0])
+    trsf = gp_Trsf()
+    trsf.SetDisplacement(gp_Ax3(_pnt(plane.origin), _dir(plane.normal), _dir(plane.xdir)), gp_Ax3())
+    out = [_cast("Face", f) for f in _faces(_transformed(_compound(picked), trsf))]
+    if len(_SECTIONS) > 400:
+        _SECTIONS.clear()
+    _SECTIONS[key] = out
+    return out
+
+
 def _g(x):
     return ("%g" % x)
 
 
-# Shape (profile_library.SHAPES) → what builds its faces from the shape's dimensions (mm)
-MAKERS = {
-    "square_tube": lambda a, t, r=None: rect_tube(a, a, t, r),
-    "rect_tube": lambda w, h, t, r=None: rect_tube(w, h, t, r),
-    "round_tube": round_tube,
-    "angle": lambda a, b, t, r=0.0, r2=None: angle(a, b, t, r, r2),
-    "channel": lambda h, b, tw, tf, r=0.0, r2=0.0, slope=0.0: channel(h, b, tw, tf, r, r2, slope),
-    "i_beam": lambda h, b, tw, tf, r=0.0: i_beam(h, b, tw, tf, r),
-    "flat_bar": flat_bar,
-    "square_bar": lambda a: flat_bar(a, a),
-    "round_bar": round_bar,
-    PL.CONTOUR: contour_faces,
-}
+def entry_faces(entry):
+    """The faces of a library section, from its entry (profile_library.entry()): a parametric sketch solved for
+    the entry's values, or the outlines it keeps."""
+    if entry.get("shape") == PL.SKETCH:
+        return sketch_faces(entry["sketch"], entry["regions"], entry["dims"], entry.get("limits") or ())
+    if entry.get("shape") == PL.CONTOUR:
+        return contour_faces(entry["dims"]["faces"])
+    _fail(f"Unknown profile shape: {entry.get('shape')}")
 
 
-def section_faces(shape, dims):
-    """The faces of a library section: `shape` with the dimensions `dims` ({name: mm})."""
-    make = MAKERS.get(shape)
-    if make is None:
-        _fail(f"Unknown profile shape: {shape}")
-    return make(**dims)
-
-
-def section_loops(shape, dims):
+def section_loops(entry):
     """The outlines of a library section (N x 2 arrays, mm), for a picture of it."""
-    return [_loop(w) for f in section_faces(shape, dims) for w in _wires(f)]
+    return [_loop(w) for f in entry_faces(entry) for w in _wires(f)]
 
 
 ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
@@ -511,7 +514,11 @@ def kept_entry(params):
         return None
     if e.get("family") != params.get("family", "shs") or e.get("name") != library_size(params):
         return None
-    return e if e.get("shape") in MAKERS and isinstance(e.get("dims"), dict) else None
+    if not isinstance(e.get("dims"), dict):
+        return None
+    if e.get("shape") == PL.SKETCH:
+        return e if isinstance(e.get("sketch"), dict) and isinstance(e.get("regions"), list) else None
+    return e if e.get("shape") == PL.CONTOUR else None
 
 
 def keep_entry(params, renew=False):
@@ -570,7 +577,7 @@ def _library_profile(ctx):
         entry = PL.entry(family, size)
         if entry is None:
             _fail(f"Unknown {fam['short']} size: {size}")
-    return Profile(section_faces(entry["shape"], entry["dims"]),
+    return Profile(entry_faces(entry),
                    f"{entry.get('short') or entry['family']} {entry['name']}", entry.get("standard") or "")
 
 

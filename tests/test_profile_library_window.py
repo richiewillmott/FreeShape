@@ -57,16 +57,19 @@ def test_the_window_lists_the_families_and_shows_the_one_chosen(lib):
     assert titles(w)[:3] == ["Square tube (SHS)", "Rectangular tube (RHS)", "Round tube (CHS)"]
     assert len(titles(w)) == len(PL.builtin()) and w.list.currentRow() == 0
     assert w.e_label.text() == "Square tube (SHS)" and w.e_short.text() == "SHS" and w.e_id.text() == "shs"
-    assert w.e_standard.text() == "EN 10219" and w.l_shape.text() == "Square tube" and not w.e_id.isEnabled()
+    assert w.e_standard.text() == "EN 10219" and w.l_shape.text() == "Parametric sketch" and not w.e_id.isEnabled()
     head = [w.table.horizontalHeaderItem(i).text() for i in range(w.table.columnCount())]
     assert head == ["Name", "a", "t", "r"] and w.table.horizontalHeaderItem(2).toolTip() == "wall thickness"
-    assert w.table.rows()[0] == ["20x20x2", "20", "2", ""] and w.table.rowCount() == len(PL.builtin()["shs"]["sizes"])
+    assert w.table.rows()[0] == ["20x20x2", "20", "2", "4"]
+    assert w.table.rowCount() == len(PL.builtin()["shs"]["sizes"])
+    assert not hasattr(w, "b_new") and "starts as a copy of this one" in w.b_copy.toolTip()
     assert w.c_default.currentText() == "40x40x3" and "a: side · t: wall thickness" in w.legend.text()
     assert len(w.picture.loops) == 2 and w.picture.message == ""                   # (the default size, drawn)
     assert not w.b_save.isEnabled() and not w.b_delete.isEnabled() and w.b_delete.text() == "Restore"
     assert w.note.text() == f"Your library: {PL.user_path()}" and not w.unsaved()
     choose(w, "upn")
-    assert w.table.rows()[0] == ["80", "80", "45", "6", "8", "8", "4", "0.08"] and w.l_shape.text() == "Channel"
+    assert w.table.rows()[0] == ["80", "80", "45", "6", "8", "8", "4", "0.08"]
+    assert "slope: taper of the flanges' inner faces (UPN: 0.08)" in w.legend.text()
     choose(w, "chs")
     assert w.table.rows()[0] == ["21.3x2.6", "21.3", "2.6"] and len(w.picture.loops) == 2
 
@@ -88,9 +91,13 @@ def test_a_built_in_family_you_change_goes_to_your_library_and_back(lib):
 
 def test_a_family_of_your_own(lib):
     w, win, doc = lib
-    w.new_family("flat_bar")
-    assert titles(w)[-1] == "New flat bar  —  yours" and w.e_id.text() == "flat_bar" and w.e_id.isEnabled()
-    assert w.b_delete.text() == "Delete" and w.table.rowCount() == 0 and w.picture.loops == []
+    choose(w, "flat")                                                              # it starts as a copy of one here
+    w.duplicate()
+    assert titles(w)[-1] == "Flat bar copy  —  yours" and w.e_id.text() == "flat_2" and w.e_id.isEnabled()
+    assert w.b_delete.text() == "Delete" and w.table.rowCount() == len(PL.builtin()["flat"]["sizes"])
+    w.table.selectAll()
+    w.remove_sizes()
+    assert w.table.rowCount() == 0 and w.picture.loops == []
     assert "a family needs at least one size" in w.note.text() and not w.b_save.isEnabled()
     w.e_label.setText("Tee bar")
     w.e_short.setText("T")
@@ -108,8 +115,8 @@ def test_a_family_of_your_own(lib):
     w.table.setCurrentCell(2, 1)                                                   # the picture: the row you are on
     assert len(w.picture.loops) == 1 and w.picture.loops[0][:, 0].max() == pytest.approx(25)
     assert w.save() and titles(w)[-1] == "Tee bar  —  yours"
-    assert PL.entry("tee", "50x6") == dict(family="tee", label="Tee bar", name="50x6", short="T", shape="flat_bar",
-                                           standard="", dims=dict(w=50.0, h=6.0))
+    assert PL.entry("tee", "50x6") == dict(PL.entry("flat", "50x5"), family="tee", label="Tee bar", name="50x6",
+                                           short="T", dims=dict(w=50.0, h=6.0))
     assert PL.families()["tee"]["default"] == "40x5"
     # the Frame dialog offers it straight away
     win.start_feature("frame")
@@ -147,10 +154,10 @@ def test_what_cant_be_saved_is_said_and_isnt_saved(lib):
     w.e_id.setText("ipe")                                                          # an id that is taken
     w.e_id.textEdited.emit("ipe")
     assert w.note.text() == "The family id 'ipe' is used twice" and not w.b_save.isEnabled()
-    # the radius: for every size or for none
+    # every size has a number for every one of the sketch's variables
     choose(w, "shs")
-    cell(w, 0, 3, "3")
-    assert "25x25x2: r is missing (give it for every size, or for none)" in w.note.text()
+    cell(w, 0, 3, "")
+    assert w.note.text() == "Square tube (SHS): 20x20x2: r is missing"
 
 
 def test_frames_that_look_their_size_up_follow_a_saved_library(lib):
@@ -232,10 +239,12 @@ def test_a_library_file_that_cant_be_read_is_kept_when_a_new_one_is_saved(lib):
     w.reload()
     assert "Your library file can't be used" in w.note.text() and "profiles.json.bak" in w.note.text()
     assert w.b_save.isEnabled() and not w.unsaved()
-    w.new_family("round_bar")
+    choose(w, "round")
+    w.duplicate()
     w.add_size()
-    w.table.paste("12\t12")
-    assert w.save() and list(PL.user()) == ["round_bar"] and PL.user_error() == ""
+    w.table.paste("13\t13")
+    assert w.save() and list(PL.user()) == ["round_2"] and PL.user_error() == ""
+    assert list(PL.user()["round_2"]["sizes"])[-2:] == ["50", "13"]
     assert open(path + ".bak", encoding="utf-8").read() == "{ not json"
 
 
@@ -244,12 +253,11 @@ PLATE = [[[[0, 0], [30, 0], [30, 10], [0, 10]], [[18, 5], [15, 8, 12, 5], [15, 2
 
 def test_a_family_of_sketched_sections_is_shown_renamed_and_thinned_out(lib, tmp_path):
     w, _win, _doc = lib
-    assert "Sketched profile" not in [a.text() for a in w.b_new.menu().actions()]
     PL.add_sketched("Rails", "30x10", PLATE)
     PL.add_sketched("Rails", "40x10", [[[[0, 0], [40, 0], [40, 10], [0, 10]]]])
     w.library_changed("rails")
     choose(w, "rails")
-    assert titles(w)[-1] == "Rails  —  yours" and w.l_shape.text() == "Sketched profile" and not w.unsaved()
+    assert titles(w)[-1] == "Rails  —  yours" and w.l_shape.text() == "Sketched outlines" and not w.unsaved()
     assert w.table.isColumnHidden(1) and [r[0] for r in w.table.rows()] == ["30x10", "40x10"]
     assert not w.b_add.isEnabled() and "Sections saved from sketches" in w.legend.text()
     assert len(w.picture.loops) == 2 and w.picture.message == ""                   # the plate and its hole
@@ -260,7 +268,7 @@ def test_a_family_of_sketched_sections_is_shown_renamed_and_thinned_out(lib, tmp
     w.add_size()
     assert w.table.rowCount() == 2
     assert w.export_sizes(str(tmp_path / "rails.csv")) is None and not os.path.exists(tmp_path / "rails.csv")
-    assert w.note.text() == "Sketched profiles are outlines, not a table of sizes"
+    assert w.note.text() == "Sketched outlines aren't a table of sizes"
     assert not w.import_sizes(str(tmp_path / "rails.csv")) and "library files" in w.note.text()
     assert w.save() and list(PL.user()["rails"]["sizes"]) == ["30x10", "40 wide"]
     assert PL.entry("rails", "30x10")["dims"]["faces"] == PL.read_contour(PLATE)
