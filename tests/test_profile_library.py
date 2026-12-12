@@ -82,7 +82,7 @@ def test_a_family_reads_from_its_file_form():
     assert fam["short"] == "t" and fam["standard"] == "" and fam["default"] == "10x2"
     assert fam["dims"] == ("w", "h") and fam["sizes"] == {"10x2": {"w": 10.0, "h": 2.0}}
     assert fam["sketch"] == PL.builtin()["flat"]["sketch"] and fam["custom"] == dict(w="c_w", h="c_h")
-    # a sketch and its regions are all a family must have besides its table; sizes may be any numbers
+    # a sketch and its regions are all a family must have besides its table; without limits, sizes are any numbers
     bare = PL.read_family(_family(limits=None, custom=None, custom_name=None, labels=None,
                                   sizes=[["odd", -3, 0]]))
     assert (bare["limits"], bare["custom"], bare["custom_name"], bare["labels"]) == ([], {}, "", {})
@@ -99,6 +99,11 @@ def test_a_family_reads_from_its_file_form():
     (dict(regions=[]), "regions must say which"),
     (dict(regions=[[1, 2]]), "regions must say which"),
     (dict(limits=[["#w"]]), "a limit is an expression and what to say"),
+    (dict(limits=[["#w - #d", "too narrow"]]), "a limit uses #d, which isn't one of the family's variables"),
+    (dict(sizes=[["10x2", 10, 0]]), "t 10x2: The profile's sizes must be more than 0"),
+    (dict(limits=[["#w - 3*#h", "Too thick for its width"]], sizes=[["a", 10, 2], ["b", 10, 4]]),
+     "t b: Too thick for its width"),
+    (dict(limits=[["sqrt(0 - #w)", "never"]]), "t 10x2: the limit 'sqrt(0 - #w)' can't be worked out"),
     (dict(custom=dict(w="c_w")), "custom must give every variable"),
     (dict(custom=dict(w="c_w", h="height")), "custom must give every variable one of c_w, c_h, c_t, c_tf, c_r"),
     (dict(sizes=[["10x2", 10]]), "its name and 2 numbers (w, h)"),
@@ -341,5 +346,30 @@ def test_adding_a_parametric_sketch_to_your_library(own):
     for label, size, message in (("", "x", "needs a family and a name"), ("Bars", "custom", "'custom' can't be")):
         with pytest.raises(PL.LibraryError, match=message):
             PL.add_parametric(label, size, sketch, regions, dict(w=1, h=1))
+    # limits given to the family stay when its sketch is saved again, while the sketch has their variables
+    fam = PL.user()["bars"]
+    PL.save_user({"bars": dict(fam, limits=[["#w - 20", "too narrow"], ["#r", "no radius"]])})
+    with pytest.raises(PL.LibraryError, match="bars thin: too narrow"):
+        PL.add_parametric("Bars", "thin", sketch, regions, dict(w=10, r=2))
+    PL.add_parametric("Bars", "70", sketch, regions, dict(w=70, h=9))
+    assert PL.user()["bars"]["limits"] == [["#w - 20", "too narrow"]]
     with pytest.raises(PL.LibraryError, match="regions must say which"):
         PL.add_parametric("Bars", "x", sketch, [], dict(w=1, h=1))
+
+
+def test_limits_as_they_are_typed():
+    dims = ("w", "t")
+    assert PL.read_limit("#t < #w/2 : The wall is too thick", dims) == ["(#w/2) - (#t)", "The wall is too thick"]
+    assert PL.read_limit(" #w > 2*#t ", dims) == ["(#w) - (2*#t)", "The sizes must keep #w > 2*#t"]
+    assert PL.read_limit("#t > 0", dims) == ["#t", "The sizes must keep #t > 0"]
+    assert PL.read_limit("0 < #w - abs(#t) : No: wider than that", dims) == ["#w - abs(#t)", "No: wider than that"]
+    for fam in PL.builtin().values():                               # what is shown reads back as it was
+        assert [PL.read_limit(PL.limit_text(lim), fam["dims"]) for lim in fam["limits"]] == fam["limits"]
+    for text, message in (("#t", "two expressions with < or > between them: #t"), ("#t <= #w", "< or > between"),
+                          ("1 < #t < #w", "< or > between"), ("#t < #h", "uses #h, which isn't a variable"),
+                          ("#t < ", "can't be read: #t <"), ("#t < 2 *", "can't be read")):
+        with pytest.raises(PL.LibraryError, match=message):
+            PL.read_limit(text, dims)
+    assert PL.limit_problem([["#w - 2*#t", "thick"], ["#t", "thin"]], dict(w=10, t=2)) == ""
+    assert PL.limit_problem([["#w - 2*#t", "thick"], ["#t", "thin"]], dict(w=10, t=5)) == "thick"
+    assert PL.limit_problem([["#w - 2*#t", "thick"], ["#t", "thin"]], dict(w=10, t=0)) == "thin"

@@ -12,10 +12,10 @@ variables (#a, #t, …). `dims` names the variables and each row of `sizes` give
 
 `regions` says which of the sketch's regions are the section: each by the curves its outside runs along. A sketch
 family may also have `limits` (pairs of an expression that must come out more than 0 and what to say if it
-doesn't), `custom` (variable → the Frame dialog's custom box that gives it, "c_w" …, or the number it has in a
-custom size) with `custom_name` (how a custom size is written: "{a}x{a}x{t}"), and `labels` (variable → what it
-is). Every built-in family is a sketch family (tools/make_profile_sketches.py draws them); one saved from a sketch
-that uses variables is another.
+doesn't: every size is checked against them when the library is read, and so is a custom size), `custom` (variable
+→ the Frame dialog's custom box that gives it, "c_w" …, or the number it has in a custom size) with `custom_name`
+(how a custom size is written: "{a}x{a}x{t}"), and `labels` (variable → what it is). Every built-in family is a
+sketch family (tools/make_profile_sketches.py draws them); one saved from a sketch that uses variables is another.
 
 "contour": sections that were drawn without variables, kept as outlines. Each size is its name and its outline,
 [name, faces]: a face is its loops, the outer one first and then the holes; a loop is its start point [x, y]
@@ -82,6 +82,42 @@ def _is_number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def limit_problem(limits, values) -> str:
+    """What the values of a size ({variable: number}) break of a family's limits: the limit's message; "" if they
+    keep them all."""
+    from .expr import parse_number
+    for expr, message in limits:
+        got = parse_number(expr, variables=values)
+        if got is None:
+            return f"the limit '{expr}' can't be worked out"
+        if not got > 0:
+            return message
+    return ""
+
+
+def limit_text(limit) -> str:
+    """A limit as it is typed: "#t < #w/2 : what to say" (an expression alone must be more than 0)."""
+    return f"{limit[0]} > 0 : {limit[1]}"
+
+
+def read_limit(text, dims):
+    """A limit ([expression that must be more than 0, message]) from its typed form: two expressions of the
+    variables `dims` with < or > between them, then, if wanted, a colon and what to say when it doesn't hold."""
+    from .expr import parse_number, var_names
+    rule, _colon, message = (part.strip() for part in text.partition(":"))
+    marks = [c for c in rule if c in "<>"]
+    if len(marks) != 1 or "=" in rule:
+        raise LibraryError(f"A limit is two expressions with < or > between them: {rule}")
+    left, right = (side.strip() for side in rule.split(marks[0]))
+    small, big = (left, right) if marks[0] == "<" else (right, left)
+    expr = big if small == "0" else f"({big}) - ({small})"
+    unknown = [n for n in var_names(expr) if n not in dims]
+    if unknown or not left or not right or parse_number(expr, variables={d: 1.0 for d in dims}) is None:
+        raise LibraryError(f"The limit uses #{unknown[0]}, which isn't a variable of the sketch: {rule}" if unknown
+                           else f"The limit can't be read: {rule}")
+    return [expr, message or f"The sizes must keep {rule}"]
+
+
 def _read_sketch(fid, raw):
     """What a sketch family has besides its table, checked: {sketch, regions, limits, custom, custom_name, labels}."""
     dims = raw.get("dims") or []
@@ -95,6 +131,10 @@ def _read_sketch(fid, raw):
     if not isinstance(limits, list) or not all(isinstance(x, list) and len(x) == 2
                                                 and all(isinstance(t, str) for t in x) for x in limits):
         raise LibraryError(f"{fid}: a limit is an expression and what to say when it isn't more than 0")
+    from .expr import var_names
+    stray = [n for expr, _message in limits for n in var_names(expr) if n not in dims]
+    if stray:
+        raise LibraryError(f"{fid}: a limit uses #{stray[0]}, which isn't one of the family's variables")
     custom = raw.get("custom") or {}
     if not isinstance(custom, dict) or (custom and set(custom) != set(dims)) \
             or not all(v in BOXES or _is_number(v) for v in custom.values()):
@@ -143,6 +183,9 @@ def read_family(raw):
         if row[0] in sizes or row[0] == "custom":
             raise LibraryError(f"{fid}: the size name {row[0]!r} can't be used"
                                + (" twice" if row[0] in sizes else ""))
+        broken = limit_problem(extra["limits"], values) if shape == SKETCH else ""
+        if broken:
+            raise LibraryError(f"{fid} {row[0]}: {broken}")
         sizes[row[0]] = values
     if not sizes:
         raise LibraryError(f"{fid}: a family needs at least one size")
@@ -390,6 +433,11 @@ def entry(family, size):
     fam = families().get(family)
     if fam is None or size not in fam["sizes"]:
         return None
+    return family_entry(fam, size)
+
+
+def family_entry(fam, size):
+    """The entry of one size of the family `fam` (as entry() gives the library's)."""
     return _entry(fam, size, fam["sizes"][size], fam["standard"])
 
 
@@ -455,7 +503,9 @@ def add_parametric(label, name, sketch, regions, values, standard=""):
     """Put a parametric sketch in your library as the family called `label`, with the size `name`: `values` are the
     sketch's variables as they are now ({name: value}) — the family's columns. If you have a parametric family of
     that name its sketch is replaced by this one and its sizes are kept: each keeps its values for the variables
-    the new sketch still has and takes these values for the rest. Returns (family id, whether there was one)."""
+    the new sketch still has and takes these values for the rest; so are its limits, those the new sketch's
+    variables still serve. Returns (family id, whether there was one)."""
+    from .expr import var_names
     label, name = str(label).strip(), str(name).strip()
     own, fam, fid = _own_family(SKETCH, label, name)
     dims = tuple(values)
@@ -464,8 +514,8 @@ def add_parametric(label, name, sketch, regions, values, standard=""):
     new = dict(id=fam["id"] if fam else fid, label=fam["label"] if fam else label,
                short=fam["short"] if fam else label, shape=SKETCH,
                standard=fam["standard"] if fam else str(standard or ""), default=fam["default"] if fam else name,
-               dims=dims, sizes=sizes, sketch=sketch, regions=regions, limits=[], custom={}, custom_name="",
-               labels={})
+               dims=dims, sizes=sizes, sketch=sketch, regions=regions, custom={}, custom_name="", labels={},
+               limits=[lim for lim in (fam["limits"] if fam else []) if set(var_names(lim[0])) <= set(dims)])
     own[new["id"]] = read_family(family_data(new))
     save_user(own)
     return new["id"], fam is not None

@@ -381,9 +381,9 @@ def sketch_faces(sketch, regions, values, limits=()):
                   f"The profile's sketch has a dimension that can't be read: '{expr}'")
         return val
 
-    for expr, message in limits:
-        if not number(expr) > 0:
-            _fail(message)
+    broken = PL.limit_problem(limits, values)
+    if broken:
+        _fail(broken[0].upper() + broken[1:])
 
     def solved(steps):
         """The sketch with its dimensions taken to their values in `steps` equal steps; None if it won't solve."""
