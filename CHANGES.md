@@ -3,7 +3,7 @@
 
 ## Unreleased
 
-- **Frames** — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
+- **Frames** (PR #127 by CebirSoftware) — a *Frame* group in the Part Studio toolbar, after Onshape's frame tools. **Frame** sweeps a profile
   along sketch curves, edges, vertices and the edges of picked faces, parts and whole sketches: a library of standard
   sections (square, rectangular and round tube, angle, UPN channel, IPE / HEA / HEB beams, flat, square and round bar,
   or a custom size) or your own sketch profile; alignment at the profile origin, the centroid, nine points of the
@@ -23,14 +23,28 @@
   angles, description, standard, your columns and overrides) that follows the model: reorder and hide columns, copy it
   or export CSV, and click a row to select its parts. Frame segments keep their cut list data through Transform,
   Mirror, patterns and booleans.
-- **Selection boxes show what a row is** — with the mouse over a pick's row in a feature dialog's selection box, that
+- **Selection boxes show what a row is** (PR #129 by CebirSoftware) — with the mouse over a pick's row in a feature dialog's selection box, that
   pick (edge, corner, face, part, sketch curve …) stands out in red in the view, over everything else, so it is plain
   what the row's × will take out.
-- **Tab groups** — the **+** beside the tabs also offers *Create Group…*. A group is a button on the tab strip that
+- **Tab groups** (PR #128 by CebirSoftware) — the **+** beside the tabs also offers *Create Group…*. A group is a button on the tab strip that
   holds any of your open tabs (Part Studios, Assemblies, Drawings); its tabs stay off the strip, except the one you
   are in. Click the group to search its tabs, open one, take one out (×), add another tab (+) or create a new Part
   Studio, Assembly or Drawing inside it; right-click a tab for *Move to group*, or a group to rename or delete it
   (its tabs stay open). Groups last for the session, as open tabs do.
+- **A click in a number box selects its value** (PR #126 by Tanops) — as in Onshape, clicking into a value box (a
+  depth, an angle, a Variable's value, mate and move values, the section view offset, simulation inputs, sketch text
+  size, export and nesting settings) selects the whole value, so you just type the new one. Click again, or press
+  Left / Right, to put the cursor in it and change part of it; a drag across part of the value keeps just that part.
+- **An open feature's sketches show through the parts** (PR #113 by Tanops) — while a feature is open, the sketches
+  it uses are drawn faintly through the parts in front of them, with its picks in them, and can be clicked through
+  those parts: a cut's circle on a plane inside the block it cuts can be unpicked and picked again. Only the box
+  holding those picks clicks through; with another box active (Direction, say), the click takes the face in front.
+  A sketch whose picks have all been taken out stays shown until the feature closes.
+- **New dividers in Customize toolbar** (#122, PR #125 by Tanops) — while the window is open, dividers are drawn
+  wider in the accent colour and dragged along the toolbar like tools; drag one onto the window to take it off. Drag
+  *Drag a new divider onto the toolbar* from the window to add one where the line shows, or press **Add divider**
+  (Alt+D) to put one after the row picked in the list. New dividers are saved with the toolbar and gone after Reset
+  to default. The window now follows the dark theme. Thanks to otaolafranc for asking.
 - **Clicks in an open feature land on the parts before it** (#109, PR #110 by Tanops) — while a feature's dialog is
   open, the view shows the parts as they were before it, and that's what you pick on; the feature's result is drawn
   over them, see-through, as in Onshape. A face clicked in a Fillet's or Chamfer's edges box is the face before the
@@ -43,10 +57,11 @@
   drag a tool onto the window to take it off. The window's list does the same with drag and drop, tick boxes and
   keyboard buttons. Reset to default puts a toolbar back as it came. The Part Studio, Sketch, Assembly and Drawing
   toolbars each keep their own layout between sessions, so the Sketch toolbar's Extrude can sit next to Select.
-- **Preview slider** (#94, PR #115 by Tanops) — every feature's dialog has a Preview slider at its foot, as in
+- **Preview slider** (#94, PRs #115 and #124 by Tanops) — every feature's dialog has a Preview slider at its foot, as in
   Onshape: slide it left to see the model before the feature, right to see it after (the parts it changes fade out
   and its result turns solid). It starts in the middle, the feature's result see-through over the parts before it;
-  double-click it to put it back there. Clicks still land on the parts before the feature wherever it is.
+  double-click it to put it back there. Clicks still land on the parts before the feature wherever it is. Its words
+  are readable in the dark theme, and a part fading out shows only its own front surface, not its back edges.
 - **Dragged sketch points snap and join** (#117) — a point dragged with Select now snaps to points, curves,
   midpoints and the face's edges as a point being drawn does, with the same marker and horizontal / vertical guides,
   and is held there when you let go: coincident with a point, on a curve, at a midpoint. Drag an arc's end onto a
