@@ -1729,11 +1729,11 @@ class PreviewSlider(QWidget):
         h.setContentsMargins(0, 2, 0, 0)
         h.setSpacing(6)
         name = QLabel("Preview")
-        name.setStyleSheet("color:#5b6470;")
+        name.setStyleSheet("color:#4b5563;")          # (colours from theme.INLINE_MAP: readable in the dark theme)
         h.addWidget(name)
         self.before, self.after = QLabel("Before"), QLabel("After")
         for lab in (self.before, self.after):
-            lab.setStyleSheet("color:#8a929c; font-size:11px;")
+            lab.setStyleSheet("color:#6a737d; font-size:11px;")
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, self.STEPS)
         self.slider.setSingleStep(5)

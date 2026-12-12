@@ -1062,7 +1062,14 @@ class Viewport(QOpenGLWidget):
         GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
         GL.glPolygonOffset(1.0, 1.0)
         if fade and before_a > 0:
-            # the parts it replaces, as they were before it, fading out
+            # the parts it replaces, as they were before it, fading out: their nearest surfaces only (their depth
+            # first), so neither their own back faces nor their back edges show through them
+            if tris:
+                GL.glColorMask(GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE, GL.GL_FALSE)
+                self._bind_batch(colors=False)
+                self._draw_tris(lambda pid: pid in fade)
+                self._unbind_batch()
+                GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
             GL.glDepthMask(GL.GL_FALSE)
             if mode != "unshaded" and tris:
                 GL.glEnable(GL.GL_LIGHTING)
