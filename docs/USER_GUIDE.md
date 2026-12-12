@@ -47,7 +47,8 @@ lists every key in a table you can search.
 **Planes** come last when you click, as in Onshape: you get a plane only where nothing else is under the mouse, so a
 face, sketch or edge in front of (or with a plane running through it) is what gets picked. Click a plane where it
 sticks out past the parts, or in the feature list. What's hidden behind a face (sketch lines, edges) can't be picked
-through it either.
+through it either, except the sketches an open feature uses: they're drawn faintly through the parts in front of
+them and can be clicked there, so a cut's circle on a plane inside the block it cuts can be unpicked and picked again.
 
 **Resize a plane** — select it (or several: each selected plane gets its dots, as in Onshape) and drag one of the
 four dots at its corners; the opposite corner stays put (hold Shift for unsnapped sizes). The size is kept in the
