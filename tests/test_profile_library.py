@@ -19,7 +19,7 @@ def like(fid, **over):
 def test_the_built_in_library_lists_the_standard_families_in_order():
     fams = PL.families()
     assert list(fams) == ["shs", "rhs", "chs", "angle", "angle_unequal", "t_section", "upn", "upe", "ipn", "ipe",
-                          "ipea", "hea", "heb", "hem", "flat", "square", "round"]
+                          "ipea", "ipeo", "hea", "heb", "hem", "flat", "square", "round"]
     shs = fams["shs"]
     assert shs["label"] == "Square tube (SHS)" and shs["short"] == "SHS" and shs["standard"] == "EN 10219"
     assert shs["shape"] == "sketch" and shs["default"] == "40x40x3"
