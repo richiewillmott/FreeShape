@@ -40,6 +40,10 @@
   (tapered flanges) and T-sections, the IPE A (light), IPE O (heavy), HE AA and UAP series, and the larger sizes of
   IPE (to 600), HEA / HEB (to 400), HEM, UPN and UPE (to 300): 20 families and 254 sizes, their areas checked
   against the published tables.
+- **Cold-formed sections** — the library has the drawings of a channel (U), a lipped channel (C), a lipped zed
+  (Z) and a hat (omega): one thickness, bent with an inside radius. They come with one size each, as a start —
+  the sizes are a maker's, so add your own rows in the Profile library window or from a spreadsheet, or use
+  *Custom…*, which has a *Lip length* box for the lips and the hat's brims.
 
 
 ## 3.2.0

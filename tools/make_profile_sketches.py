@@ -280,6 +280,54 @@ def tee(d):
     return d.curves[first:], [(end, fit), (edge, fit), (f"#b/2 - ({px})", fit), (f"#h - ({py})", fit)]
 
 
+def bent(d, corners, turns, dx, dy, limits):
+    """A cold-formed section: an outline of one thickness, bent with the inside radius r. `turns`: per corner "in"
+    (the inside of a bend), "out" (its outside) or None (an edge of the strip)."""
+    r = mx("0", "#r")
+    radii = [{"in": r, "out": f"({r}) + #t", None: None}[t] for t in turns]
+    fit = "The section's bends and thickness don't fit its size"
+    return d.outline(shifted(corners, dx, dy), radii), [("#t", fit)] + [(e, fit) for e in limits(r)]
+
+
+def cold_channel(d):
+    """U, opening towards +X."""
+    pts = [("0", "0"), ("#b", "0"), ("#b", "#t"), ("#t", "#t"), ("#t", "#h - #t"), ("#b", "#h - #t"), ("#b", "#h"),
+           ("0", "#h")]
+    turns = ["out", None, None, "in", "in", None, None, "out"]
+    return bent(d, pts, turns, "#b/2", "#h/2", lambda r: [f"#b - #t - ({r})", f"#h - 2*#t - 2*({r})"])
+
+
+def lipped_channel(d):
+    """C, opening towards +X: a U whose flanges end in lips (c, measured over the outside) turned in."""
+    pts = [("0", "0"), ("#b", "0"), ("#b", "#c"), ("#b - #t", "#c"), ("#b - #t", "#t"), ("#t", "#t"),
+           ("#t", "#h - #t"), ("#b - #t", "#h - #t"), ("#b - #t", "#h - #c"), ("#b", "#h - #c"), ("#b", "#h"),
+           ("0", "#h")]
+    turns = ["out", "out", None, None, "in", "in", "in", "in", None, None, "out", "out"]
+    return bent(d, pts, turns, "#b/2", "#h/2",
+                lambda r: [f"#b - 2*#t - 2*({r})", f"#h - 2*#t - 2*({r})", f"#c - #t - ({r})", "#h - 2*#c"])
+
+
+def lipped_zed(d):
+    """Z: the bottom flange towards +X, the top one towards -X, both ending in lips (c) turned in."""
+    pts = [("0", "0"), ("#b", "0"), ("#b", "#c"), ("#b - #t", "#c"), ("#b - #t", "#t"), ("#t", "#t"), ("#t", "#h"),
+           ("#t - #b", "#h"), ("#t - #b", "#h - #c"), ("2*#t - #b", "#h - #c"), ("2*#t - #b", "#h - #t"),
+           ("0", "#h - #t")]
+    turns = ["out", "out", None, None, "in", "in", "out", "out", None, None, "in", "in"]
+    return bent(d, pts, turns, "#t/2", "#h/2",
+                lambda r: [f"#b - 2*#t - 2*({r})", f"#h - 2*#t - 2*({r})", f"#c - #t - ({r})"])
+
+
+def omega(d):
+    """Hat section, open at the bottom: a crown (b over the outside), two webs and a brim (f) out from each."""
+    x, y = "#b/2", "#b/2 + #f"
+    pts = [(f"0 - ({y})", "0"), (f"#t - {x}", "0"), (f"#t - {x}", "#h - #t"), (f"{x} - #t", "#h - #t"),
+           (f"{x} - #t", "0"), (y, "0"), (y, "#t"), (x, "#t"), (x, "#h"), (f"0 - {x}", "#h"), (f"0 - {x}", "#t"),
+           (f"0 - ({y})", "#t")]
+    turns = [None, "out", "in", "in", "out", None, None, "in", "out", "out", "in", None]
+    return bent(d, pts, turns, "0", "#h/2",
+                lambda r: [f"#b - 2*#t - 2*({r})", f"#h - 2*#t - 2*({r})", f"#f - ({r})"])
+
+
 def flat_bar(d):
     return d.outline(rect("#w", "#h")), [("#w", POSITIVE), ("#h", POSITIVE)]
 
@@ -309,6 +357,16 @@ SHAPES = {
     "square": (square_bar, dict(a="c_w"), "{a}", dict(a="side")),
     "round": (round_bar, dict(d="c_w"), "{d}", dict(d="diameter")),
 }
+COLD = dict(h="height", b="width (over the outside)", t="thickness", r="inside bend radius")
+SHAPES.update(
+    cold_u=(cold_channel, dict(h="c_h", b="c_w", t="c_t", r="c_r"), "{h}x{b}x{t}", COLD),
+    cold_c=(lipped_channel, dict(h="c_h", b="c_w", c="c_lip", t="c_t", r="c_r"), "{h}x{b}x{c}x{t}",
+            dict(COLD, c="lip length (over the outside)")),
+    cold_z=(lipped_zed, dict(h="c_h", b="c_w", c="c_lip", t="c_t", r="c_r"), "{h}x{b}x{c}x{t}",
+            dict(COLD, b="flange width (over the outside)", c="lip length (over the outside)")),
+    cold_omega=(omega, dict(h="c_h", b="c_w", f="c_lip", t="c_t", r="c_r"), "{b}x{h}x{f}x{t}",
+                dict(COLD, b="crown width (over the outside)", f="brim width (from the web's outside)")),
+)
 SHAPES["angle_unequal"] = SHAPES["angle"]
 SHAPES["ipn"] = (taper_beam, dict(h="c_h", b="c_w", tw="c_t", tf="c_tf", r="c_r", r2=0, slope=0), "{h}x{b}x{tw}x{tf}",
                  dict(h="height", b="flange width", tw="web thickness",

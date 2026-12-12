@@ -63,6 +63,23 @@ def test_library_profiles_match_the_standard_section_areas(family, size, area):
     assert sum(K.face_info(f)["area"] for f in faces) == pytest.approx(area, rel=0.02)
 
 
+# Cold-formed sections are a strip of one thickness: its straight runs, and quarter bends at their middle radius
+@pytest.mark.parametrize("family, size, straight, bends", [
+    ("cold_u", "100x50x3", (100 - 12) + 2 * (50 - 6), 2),
+    ("cold_c", "100x50x15x2", (100 - 8) + 2 * (50 - 8) + 2 * (15 - 4), 4),
+    ("cold_z", "100x50x15x2", (100 - 8) + 2 * (50 - 8) + 2 * (15 - 4), 4),
+    ("cold_omega", "50x40x20x2", (50 - 8) + 2 * (40 - 8) + 2 * (20 - 2), 4),
+])
+def test_cold_formed_sections_are_a_bent_strip(family, size, straight, bends):
+    entry = PL.entry(family, size)
+    t, r = entry["dims"]["t"], entry["dims"]["r"]
+    faces = FR.entry_faces(entry)
+    area = t * (straight + bends * math.pi / 2 * (r + t / 2))
+    assert len(faces) == 1 and K.face_info(faces[0])["area"] == pytest.approx(area, rel=1e-6)
+    with pytest.raises(Exception, match="bends and thickness don't fit"):       # (lips that would meet)
+        FR.entry_faces(PL.custom_entry("cold_c", dict(c_w=60, c_h=30, c_t=2.5, c_lip=18, c_r=3)))
+
+
 def test_every_library_size_builds():
     for fam in PL.families().values():
         assert fam["default"] in fam["sizes"]

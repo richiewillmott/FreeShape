@@ -19,7 +19,8 @@ def like(fid, **over):
 def test_the_built_in_library_lists_the_standard_families_in_order():
     fams = PL.families()
     assert list(fams) == ["shs", "rhs", "chs", "angle", "angle_unequal", "t_section", "upn", "upe", "uap", "ipn",
-                          "ipe", "ipea", "ipeo", "heaa", "hea", "heb", "hem", "flat", "square", "round"]
+                          "ipe", "ipea", "ipeo", "heaa", "hea", "heb", "hem", "cold_u", "cold_c", "cold_z",
+                          "cold_omega", "flat", "square", "round"]
     shs = fams["shs"]
     assert shs["label"] == "Square tube (SHS)" and shs["short"] == "SHS" and shs["standard"] == "EN 10219"
     assert shs["shape"] == "sketch" and shs["default"] == "40x40x3"
@@ -70,6 +71,9 @@ def test_a_custom_size_takes_its_dimensions_from_the_frame_settings():
     e = PL.custom_entry("upn", values)                         # (what has no box has a number of its own)
     assert e["dims"] == dict(h=30.0, b=50.0, tw=4.0, tf=6.0, r=2.0, r2=0.0, slope=0.0) and e["sketch"]
     assert PL.custom_keys("upn") == ("c_h", "c_w", "c_t", "c_tf", "c_r")
+    e = PL.custom_entry("cold_c", dict(values, c_lip=12.0))    # (a lip has a box of its own; a frame from before
+    assert e["name"] == "30x50x12x4" and e["dims"] == dict(h=30.0, b=50.0, c=12.0, t=4.0, r=2.0)   # it has 15 mm)
+    assert PL.custom_entry("cold_c", dict(values, c_h=40.0))["dims"]["c"] == 15.0
 
 
 def _family(**over):
