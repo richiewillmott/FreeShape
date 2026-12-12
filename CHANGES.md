@@ -20,10 +20,14 @@
   variables (`#a`, `#t`, `#r` …), and a size is a row of values for them: the columns of the family's size table.
   The built-in families (tubes, angle, UPN, IPE / HEA / HEB, bars) are such sketches too, in the library file
   rather than in the code — they give the sections they always did (the tubes' corner radius is a column now) —
-  so a family of another shape is a sketch in a library file and needs no code. A frame's own copy of its size
-  has the sketch in it, so it is built wherever the document is opened.
+  so a section of another shape needs no code: draw it with dimensions that follow variables, choose it as a
+  Frame's sketch profile and *Save to library…* as *Parametric*. The family gets the sketch and a first size with
+  the variables as they are; more sizes are rows in the Profile library window, or come in from a spreadsheet.
+  Saving the sketch again to the same family replaces the sketch and keeps the sizes. A frame's own copy of its
+  size has the sketch in it, so it is built wherever the document is opened.
 - **Sketch profiles into the library** — with a sketch profile chosen, the Frame dialog's *Save to library…* puts it
-  in your profile library as a size of a family of outlines (one of yours, or a new one you name). From
+  in your profile library as a size of a family of outlines (one of yours, or a new one you name) — the way to
+  keep a section drawn without variables, or one size of a sketch as it is now. From
   then on it is under *Library* in any document, and a frame made with it keeps its own copy like any other size.
   The outline is kept as drawn — lines and arcs, holes, and where it sits on the sketch's origin — so the frame is
   the same as from the sketch. The Profile library window shows such families with their pictures; their sizes can

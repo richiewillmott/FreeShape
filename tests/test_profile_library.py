@@ -317,3 +317,29 @@ def test_adding_a_sketched_section_to_your_library(own):
     own(None, raw="{ not json")
     with pytest.raises(PL.LibraryError, match="Your profile library can't be used"):
         PL.add_sketched("Rails", "30x10", PLATE)
+
+
+# -------------------------------------------------------------------------------------- parametric sketches
+
+def test_adding_a_parametric_sketch_to_your_library(own):
+    flat = PL.builtin()["flat"]
+    sketch, regions = flat["sketch"], flat["regions"]
+    assert PL.add_parametric("Bars", "30x4", sketch, regions, dict(w=30, h=4), "Works 7") == ("bars", False)
+    fam = PL.user()["bars"]
+    assert (fam["shape"], fam["dims"], fam["standard"], fam["default"]) == ("sketch", ("w", "h"), "Works 7", "30x4")
+    assert fam["sizes"] == {"30x4": dict(w=30.0, h=4.0)} and fam["custom"] == {} and fam["limits"] == []
+    assert PL.entry("bars", "30x4")["sketch"] == sketch and PL.custom_entry("bars", {}) is None
+    # more sizes for it (as the Profile library window gives it), then the sketch saved again: with a variable more
+    # and one fewer. The sizes stay, with what the sketch has now for the variable they hadn't
+    PL.save_user({"bars": dict(fam, sizes={**fam["sizes"], "50x6": dict(w=50.0, h=6.0)})})
+    assert PL.add_parametric(" bars ", "60x8", sketch, regions, dict(w=60, r=2)) == ("bars", True)
+    fam = PL.user()["bars"]
+    assert fam["dims"] == ("w", "r") and fam["default"] == "30x4" and fam["standard"] == "Works 7"
+    assert fam["sizes"] == {"30x4": dict(w=30.0, r=2.0), "50x6": dict(w=50.0, r=2.0), "60x8": dict(w=60.0, r=2.0)}
+    assert PL.add_parametric("Flat bar", "x", sketch, regions, dict(w=1, h=1))[0] == "flat_bar"   # (not the built-in)
+    assert PL.add_sketched("Bars", "x", PLATE)[0] == "bars_2"       # (outlines of that name: a family of their own)
+    for label, size, message in (("", "x", "needs a family and a name"), ("Bars", "custom", "'custom' can't be")):
+        with pytest.raises(PL.LibraryError, match=message):
+            PL.add_parametric(label, size, sketch, regions, dict(w=1, h=1))
+    with pytest.raises(PL.LibraryError, match="regions must say which"):
+        PL.add_parametric("Bars", "x", sketch, [], dict(w=1, h=1))

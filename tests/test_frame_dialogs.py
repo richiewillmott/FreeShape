@@ -924,6 +924,7 @@ def test_a_sketch_profile_is_saved_to_the_library_from_the_frame_dialog(window, 
     assert shown(d, "_save_profile") and d.widgets["_save_profile"].text() == "Save to library…"
     ask = SaveProfile(d)
     assert ask.family.currentText() == "My profiles" and ask.name.text() == "Rail 30"
+    assert [ask.kind.itemText(i) for i in range(ask.kind.count())] == ["Outline: the section as it is now"]
     ask.name.setText(" ")
     ask.accept()
     assert ask.saved is None and ask.note.text() == "The profile needs a family and a name"
@@ -994,6 +995,62 @@ def test_frame_angle_box_comes_with_the_reference(window):
     d.activate(d.fields["ref"])
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][1]))
     assert d.fields["ref"].items == [] and not shown(d, "angle")
+
+
+def test_a_sketch_that_follows_variables_is_saved_as_a_parametric_family(window, tmp_path, monkeypatch):
+    from freeshape import profile_library as PL
+    from freeshape.ui.frames_ui import SaveProfile
+    app, win, doc, ids = window
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(tmp_path / "profiles.json"))
+    for var, expr in (("w", "30"), ("t", "4")):
+        v = doc.make_feature("variable")
+        v["params"].update(name=var, expr=expr)
+        doc.add_feature(v)
+
+    def build(s):                                          # a #w x #t rectangle, a corner at the sketch's origin
+        _lines, pts = polyline([(0, 0), (30, 0), (30, 4), (0, 4)], closed=True)(s)
+        s.add_constraint("fix", pts[0], value=[0, 0])
+        for p, x, y in ((pts[1], "#w", "0"), (pts[2], "#w", "#t"), (pts[3], "0", "#t")):
+            for kind, expr in (("hdistance", x), ("vdistance", y)):
+                s.add_constraint(kind, pts[0], p, value=float(expr.replace("#w", "30").replace("#t", "4")))[
+                    "expr"] = expr
+    pid, _ = add_sketch(doc, build, plane="Front")
+    doc.rename_feature(pid, "Strip")
+    sr = doc.state.sketches[pid]
+    win.start_feature("frame")
+    d = win.dialog
+    d.feature["params"].update(source="sketch", profile=[["region", F.region_ref(sr, pid, sr.regions[0])]])
+    d._sync_visibility()
+    ask = SaveProfile(d)
+    assert [ask.kind.itemText(i) for i in range(ask.kind.count())] == [
+        "Parametric: sizes from #w, #t", "Outline: the section as it is now"]
+    assert ask.kind.currentData() == PL.SKETCH and ask.name.text() == "Strip"
+    ask.family.setEditText("Strips")
+    ask.name.setText("30x4")
+    ask.accept()
+    assert ask.saved == ("strips", "30x4") and "Strips 30x4 is in your profile library" in win.status.currentMessage()
+    fam = PL.user()["strips"]
+    assert fam["shape"] == PL.SKETCH and fam["dims"] == ("w", "t") and fam["sizes"] == {"30x4": dict(w=30.0, t=4.0)}
+    again = SaveProfile(d)                                 # the families offered are those of the kind chosen
+    assert again.family.currentText() == "Strips"
+    again.kind.setCurrentIndex(1)
+    assert again.family.currentText() == "My profiles"
+    again.kind.setCurrentIndex(0)
+    again.name.setText("as drawn")
+    again.accept()
+    assert "the sizes it had are kept" in win.status.currentMessage()
+    assert list(PL.user()["strips"]["sizes"]) == ["30x4", "as drawn"]
+    # under Library it has its sizes and no custom one, and makes the member the sketch does
+    d.feature["params"]["source"] = "library"
+    d._sync_visibility()
+    choose(d, "family", "strips")
+    assert options(d, "size") == ["30x4", "as drawn"]
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    part = frame_parts(doc, made)[-1]
+    assert not doc.errors and part.name == name("Strips 30x4", 400)
+    assert K.volume(part.shape) == pytest.approx(30 * 4 * 400, rel=1e-9)
 
 
 def test_frame_profile_picture_shows_the_alignment_points_and_takes_clicks(windows):

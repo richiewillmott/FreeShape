@@ -614,10 +614,31 @@ def _sketch_profile(ctx):
 
 def sketch_entry(state, params):
     """What the profile library keeps of a Frame's sketch profile: {"faces": its outline in the sketch's axes (so
-    the profile origin stays where it was drawn), "standard" and "description": its Tag profile's}."""
+    the profile origin stays where it was drawn), "standard" and "description": its Tag profile's, "parametric":
+    None, or — when dimensions of the sketch follow variables — {"sketch", "regions", "values": the variables and
+    what they are now}, for a family whose sizes are values for them}."""
     prof, tag = _sketch_profile(_ctx(state, {"id": "", "params": params}))
     return dict(faces=face_contours(prof.faces), standard=tag.get("standard", ""),
-                description=tag.get("description", ""))
+                description=tag.get("description", ""), parametric=_parametric(state, params))
+
+
+def _parametric(state, params):
+    from .expr import var_names
+    refs = [ref for kind, ref in (tuple(it) for it in params.get("profile") or []) if kind == "region"]
+    result = getattr(state, "sketches", {}).get(profile_sketch(params))
+    if result is None or not refs or not all(isinstance(r, dict) and r.get("outer")
+                                             and r.get("sketch") == refs[0].get("sketch") for r in refs):
+        return None
+    sketch = result.sketch.to_dict()
+    names = []
+    for c in sketch["constraints"]:
+        if isinstance(c.get("expr"), str):
+            names += [n for n in var_names(c["expr"]) if n not in names]
+    values = {n: state.vars.get(n) for n in names}
+    if not names or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values.values()):
+        return None
+    return dict(sketch=sketch, regions=[list(r["outer"]) for r in refs],
+                values={n: float(v) for n, v in values.items()})
 
 
 def _source_profile(ctx):

@@ -14,7 +14,8 @@ variables (#a, #t, …). `dims` names the variables and each row of `sizes` give
 family may also have `limits` (pairs of an expression that must come out more than 0 and what to say if it
 doesn't), `custom` (variable → the Frame dialog's custom box that gives it, "c_w" …, or the number it has in a
 custom size) with `custom_name` (how a custom size is written: "{a}x{a}x{t}"), and `labels` (variable → what it
-is). Every built-in family is a sketch family (tools/make_profile_sketches.py draws them).
+is). Every built-in family is a sketch family (tools/make_profile_sketches.py draws them); one saved from a sketch
+that uses variables is another.
 
 "contour": sections that were drawn without variables, kept as outlines. Each size is its name and its outline,
 [name, faces]: a face is its loops, the outer one first and then the holes; a loop is its start point [x, y]
@@ -448,3 +449,23 @@ def add_sketched(label, name, faces, standard=""):
     own[fam["id"]] = dict(fam, sizes={**fam["sizes"], name: {"faces": read_contour(faces)}})
     save_user(own)
     return fam["id"], replaced
+
+
+def add_parametric(label, name, sketch, regions, values, standard=""):
+    """Put a parametric sketch in your library as the family called `label`, with the size `name`: `values` are the
+    sketch's variables as they are now ({name: value}) — the family's columns. If you have a parametric family of
+    that name its sketch is replaced by this one and its sizes are kept: each keeps its values for the variables
+    the new sketch still has and takes these values for the rest. Returns (family id, whether there was one)."""
+    label, name = str(label).strip(), str(name).strip()
+    own, fam, fid = _own_family(SKETCH, label, name)
+    dims = tuple(values)
+    sizes = {n: {d: old.get(d, values[d]) for d in dims} for n, old in (fam["sizes"] if fam else {}).items()}
+    sizes[name] = {d: float(values[d]) for d in dims}
+    new = dict(id=fam["id"] if fam else fid, label=fam["label"] if fam else label,
+               short=fam["short"] if fam else label, shape=SKETCH,
+               standard=fam["standard"] if fam else str(standard or ""), default=fam["default"] if fam else name,
+               dims=dims, sizes=sizes, sketch=sketch, regions=regions, limits=[], custom={}, custom_name="",
+               labels={})
+    own[new["id"]] = read_family(family_data(new))
+    save_user(own)
+    return new["id"], fam is not None

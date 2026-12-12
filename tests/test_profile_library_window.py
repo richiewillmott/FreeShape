@@ -288,3 +288,26 @@ def test_a_section_saved_elsewhere_doesnt_undo_what_is_being_changed_here(lib):
     w.library_changed("rails")
     assert titles(w)[0].endswith("changed") and titles(w)[-1] == "Rails  —  yours" and w.list.currentRow() == 0
     assert w.save() and sorted(PL.user()) == ["rails", "shs"]
+
+
+def test_a_parametric_family_of_your_own_has_its_sketchs_variables_as_columns(lib, tmp_path):
+    w, _win, _doc = lib
+    flat = PL.builtin()["flat"]                           # (any sketch will do: this one's variables are w and h)
+    PL.add_parametric("Strips", "30x4", flat["sketch"], flat["regions"], dict(w=30, h=4))
+    w.library_changed("strips")
+    choose(w, "strips")
+    assert titles(w)[-1] == "Strips  —  yours" and w.l_shape.text() == "Parametric sketch" and not w.unsaved()
+    head = [w.table.horizontalHeaderItem(i).text() for i in range(w.table.columnCount())]
+    assert head == ["Name", "w", "h"] and w.table.horizontalHeaderItem(1).toolTip() == "The sketch's variable #w"
+    assert w.legend.text() == "The columns are the variables of the family's sketch: #w, #h"
+    assert w.table.rows() == [["30x4", "30", "4"]] and w.b_add.isEnabled() and len(w.picture.loops) == 1
+    w.add_size()
+    w.table.paste("50x6\t50\t6")
+    w.table.setCurrentCell(1, 1)
+    assert w.picture.loops[0][:, 0].max() == pytest.approx(25) and w.save()
+    assert PL.entry("strips", "50x6")["dims"] == dict(w=50.0, h=6.0)
+    assert PL.entry("strips", "50x6")["sketch"] == flat["sketch"]                  # (the sketch is left as it is)
+    path = w.export_sizes(str(tmp_path / "strips.csv"))
+    assert open(path, encoding="utf-8").read() == "name,w,h\n30x4,30,4\n50x6,50,6\n"
+    one = w.export_family(str(tmp_path / "strips.json"))                           # sketch and all, as a library
+    assert PL.load_file(one)["strips"] == PL.user()["strips"]

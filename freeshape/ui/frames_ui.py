@@ -253,9 +253,10 @@ def schemas(num, choice, check, flip, sel, segments):
 
 
 class SaveProfile(QDialog):
-    """Frame's "Save to library…": the sketch profile chosen goes to your profile library as a size of a family of
-    sketched sections, to be had from the Library list in any document. It asks for the family (one of yours, or the
-    name of a new one) and the size's name."""
+    """Frame's "Save to library…": the sketch profile chosen goes to your profile library, to be had from the
+    Library list in any document. It asks for the family (one of yours, or the name of a new one) and the size's
+    name. A sketch whose dimensions follow variables can go as a parametric family — the sketch itself, with a size
+    table whose columns are its variables — or, like any other, as its outline as it is now."""
 
     def __init__(self, dialog):
         super().__init__(dialog)
@@ -267,13 +268,23 @@ class SaveProfile(QDialog):
         form = QFormLayout()
         self.family = QComboBox()
         self.family.setEditable(True)
-        self.family.setToolTip("One of your families of sketched sections, or the name of a new one")
-        mine = [f["label"] for f in PL.user().values() if f["shape"] == PL.CONTOUR]
-        self.family.addItems(mine or ["My profiles"])
+        self.family.setToolTip("One of your families of this kind, or the name of a new one")
+        self.kind = QComboBox()
+        self.kind.setToolTip("Parametric: the family keeps the sketch, and each size is a row of values for its "
+                             "variables — more sizes are added in the Profile library window.\n"
+                             "Outline: the section as it is now.")
+        par = self.entry["parametric"]
+        if par:
+            self.kind.addItem("Parametric: sizes from " + ", ".join("#" + n for n in par["values"]), PL.SKETCH)
+        self.kind.addItem("Outline: the section as it is now", PL.CONTOUR)
+        self.kind.currentIndexChanged.connect(lambda _i: self._families())
+        self._families()
         self.name = QLineEdit()
         self.name.setToolTip("What the section is called in the family: the Size in the Frame dialog")
         sketch = dialog.main.doc.feature(FR.profile_sketch(p)) or {}
         self.name.setText(self.entry["description"] or sketch.get("name") or "")
+        if par:
+            form.addRow("Keep as", self.kind)
         form.addRow("Family", self.family)
         form.addRow("Name", self.name)
         lay.addLayout(form)
@@ -291,18 +302,34 @@ class SaveProfile(QDialog):
         row.addWidget(cancel)
         lay.addLayout(row)
 
+    def _families(self):
+        """The families of the kind chosen, to choose from. A name that was typed stays."""
+        offered = [self.family.itemText(i) for i in range(self.family.count())]
+        typed = self.family.currentText()
+        mine = [f["label"] for f in PL.user().values() if f["shape"] == self.kind.currentData()]
+        self.family.clear()
+        self.family.addItems(mine or ["My profiles"])
+        if typed and typed not in offered:
+            self.family.setEditText(typed)
+
     def accept(self):
         """Save: put it in the library; if that can't be done the window stays and says why."""
         label, name = self.family.currentText().strip(), self.name.text().strip()
         try:
-            fid, replaced = PL.add_sketched(label, name, self.entry["faces"], self.entry["standard"])
+            if self.kind.currentData() == PL.SKETCH:
+                par = self.entry["parametric"]
+                fid, replaced = PL.add_parametric(label, name, par["sketch"], par["regions"], par["values"],
+                                                  self.entry["standard"])
+                was = " (its sketch in place of the family's; the sizes it had are kept)" if replaced else ""
+            else:
+                fid, replaced = PL.add_sketched(label, name, self.entry["faces"], self.entry["standard"])
+                was = " (in place of the one that was there)" if replaced else ""
         except PL.LibraryError as e:
             self.note.setText(str(e))
             return
         self.saved = (fid, name)
         main = self.dialog.main
-        main.status.showMessage(f"{label} {name} is in your profile library"
-                                + (" (in place of the one that was there)" if replaced else "")
+        main.status.showMessage(f"{label} {name} is in your profile library" + was
                                 + f" — choose it under Library, Type: {PL.families()[fid]['label']}", 8000)
         window = getattr(main, "_profile_library", None)
         if window is not None and window.isVisible():

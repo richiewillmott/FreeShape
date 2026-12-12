@@ -898,6 +898,7 @@ def test_a_sketch_profile_goes_to_the_library_and_makes_the_same_frame(own_libra
     assert K.volume(drawn[0].shape) == pytest.approx(area * 100, rel=1e-9)
     got = FR.sketch_entry(doc.state, f1["params"])
     assert got["standard"] == "" and len(got["faces"]) == 1 and len(got["faces"][0]) == 2
+    assert got["parametric"] is None                                               # (no variables in the sketch)
     outer, hole = got["faces"][0]
     assert sorted(map(tuple, outer))[0] == (5.0, 0.0) and all(len(item) == 2 for item in outer)   # lines, as drawn
     assert [len(item) for item in hole] == [2, 4, 4]                               # the circle: two arcs
@@ -915,6 +916,59 @@ def test_a_sketch_profile_goes_to_the_library_and_makes_the_same_frame(own_libra
     assert not doc.errors and K.volume(frame_parts(doc, f2)[0].shape) == pytest.approx(area * 100, rel=1e-9)
     _f, error = add_frame(doc, [curve(fid, lines[0])], expect_error=True, family="plates", size="30x10")
     assert "Unknown profile type: plates" in error
+
+
+def _strip(doc, w=30, t=4):
+    """Variables #w and #t, and a w x t rectangle drawn on Front whose dimensions follow them (its lower left
+    corner at the sketch's origin): (sketch id, the rectangle's region)."""
+    for name, expr in (("w", str(w)), ("t", str(t))):
+        v = doc.make_feature("variable")
+        v["params"].update(name=name, expr=expr)
+        doc.add_feature(v)
+
+    def build(s):
+        _lines, pts = polyline([(0, 0), (w, 0), (w, t), (0, t)], closed=True)(s)
+        s.add_constraint("fix", pts[0], value=[0, 0])
+        for p, x, y in ((pts[1], "#w", "0"), (pts[2], "#w", "#t"), (pts[3], "0", "#t")):
+            for kind, expr in (("hdistance", x), ("vdistance", y)):
+                at = float(expr.replace("#w", str(w)).replace("#t", str(t)))
+                s.add_constraint(kind, pts[0], p, value=at)["expr"] = expr
+    pid, _ = add_sketch(doc, build, plane="Front")
+    sr = doc.state.sketches[pid]
+    return pid, ["region", F.region_ref(sr, pid, sr.regions[0])]
+
+
+def test_a_sketch_that_follows_variables_goes_to_the_library_as_a_parametric_family(own_library):
+    own_library([])
+    doc = new_doc()
+    pid, region = _strip(doc)
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (100, 0)]))
+    f1, drawn = add_frame(doc, [curve(fid, lines[0])], source="sketch", profile=[region])
+    assert K.volume(drawn[0].shape) == pytest.approx(30 * 4 * 100)
+    par = FR.sketch_entry(doc.state, f1["params"])["parametric"]
+    assert par["values"] == dict(w=30.0, t=4.0) and len(par["regions"]) == 1 and len(par["regions"][0]) == 4
+    assert PL.add_parametric("Strips", "30x4", par["sketch"], par["regions"], par["values"]) == ("strips", False)
+    kw = dict(family="strips", size="30x4")
+    FR.keep_entry(kw)
+    _f2, made = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert made[0].name.startswith("Strips 30x4 - ") and np.allclose(bbox(made[0]), bbox(drawn[0]), atol=1e-6)
+    # another size is a row of values for the sketch's variables (the Profile library window's table)
+    fam = PL.user()["strips"]
+    PL.save_user({"strips": dict(fam, sizes={**fam["sizes"], "50x6": dict(w=50.0, t=6.0)})})
+    kw = dict(family="strips", size="50x6")
+    FR.keep_entry(kw)
+    f3, wide = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert K.volume(wide[0].shape) == pytest.approx(50 * 6 * 100, rel=1e-9)
+    assert np.allclose(bbox(wide[0])[1] - bbox(made[0])[1], (0, 20, 2), atol=1e-6)     # (it grows from the origin)
+    own_library(None)                                       # the frame's copy has the sketch: built anywhere
+    doc.rebuild()
+    assert not doc.errors and K.volume(frame_parts(doc, f3)[0].shape) == pytest.approx(50 * 6 * 100, rel=1e-9)
+    # the variables of the document it came from have no say in it
+    doc.replace_feature(dict(doc.features[0], params={"name": "w", "expr": "80"}))
+    assert not doc.errors and K.volume(frame_parts(doc, f3)[0].shape) == pytest.approx(50 * 6 * 100, rel=1e-9)
+    assert K.volume(frame_parts(doc, f1)[0].shape) == pytest.approx(80 * 4 * 100, rel=1e-9)
+    _f, error = add_frame(doc, [curve(fid, lines[0])], expect_error=True, family="strips", size="custom")
+    assert "Unknown profile type: strips" in error
 
 
 def test_outlines_keep_arcs_and_take_other_curves_as_short_lines(own_library):
