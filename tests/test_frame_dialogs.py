@@ -142,7 +142,7 @@ def test_frame_dialog_shows_the_rows_for_the_current_choices(window):
                                   "330", "360", "400", "450", "500", "550", "600", "custom"]
     assert d.feature["params"]["size"] == "100" and d.widgets["size"].currentData() == "100"
     choose(d, "size", "custom")
-    assert all(shown(d, k) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r"))
+    assert all(shown(d, k) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r")) and not shown(d, "c_lip")
     choose(d, "family", "round")               # (Custom… is every type's: it stays)
     assert d.feature["params"]["size"] == "custom"
     assert shown(d, "c_w") and not any(shown(d, k) for k in ("c_h", "c_t", "c_tf", "c_r"))

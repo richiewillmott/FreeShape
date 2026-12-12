@@ -37,7 +37,7 @@ def test_frame_is_a_core_feature():
     for key in ("source", "family", "path", "align", "lock", "merge", "angle", "ref", "mirror", "corner", "flip",
                 "overrides", "limit", "limit_start", "limit_end"):
         assert key in defaults
-    assert {"c_w", "c_h", "c_t", "c_tf", "c_r"} <= F.EXTRA_NUMERIC["frame"] and "angle" in F.NUMERIC_KEYS
+    assert {"c_w", "c_h", "c_t", "c_tf", "c_lip", "c_r"} <= F.EXTRA_NUMERIC["frame"] and "angle" in F.NUMERIC_KEYS
     for ftype in ("frame_trim", "gusset", "end_cap", "tag_profile", "cut_list"):
         assert ftype in F.RUNNERS and ftype in F.FEATURE_LABELS and F.default_params(ftype)
 

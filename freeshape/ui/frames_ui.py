@@ -101,6 +101,7 @@ def schemas(num, choice, check, flip, sel, segments):
         num("c_h", "Height", visible=custom("c_h"), minimum=0.01),
         num("c_t", "Wall / web thickness", visible=custom("c_t"), minimum=0.01),
         num("c_tf", "Flange thickness", visible=custom("c_tf"), minimum=0.01),
+        num("c_lip", "Lip length", visible=custom("c_lip"), minimum=0.01),
         num("c_r", "Corner radius", visible=custom("c_r"), minimum=0),
         sel("profile", "Sketch profile (closed sketch region)", {"region"}, visible=lambda p: not library(p)),
         {"t": "button", "key": "_save_profile", "label": "Save to library…", "on": save_profile,

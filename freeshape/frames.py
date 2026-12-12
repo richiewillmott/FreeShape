@@ -2615,7 +2615,8 @@ def table_text(table, sep="\t", unit=None) -> str:
 DEFAULTS = {
     "frame": {
         "source": "library", "family": "shs",
-        "c_w": 40.0, "c_h": 40.0, "c_t": 3.0, "c_tf": 5.0, "c_r": 0.0, "profile": [], "path": [],
+        "c_w": 40.0, "c_h": 40.0, "c_t": 3.0, "c_tf": 5.0, "c_lip": 15.0, "c_r": 0.0, "profile": [],
+        "path": [],
         "align": "origin", "align_at": [], "align_offset": False, "align_dx": 0.0, "align_dy": 0.0, "lock": False,
         "lock_faces": [], "merge": True, "angle": 0.0, "ref": [],
         "mirror": False, "corner": "miter", "flip": False, "overrides": False, "ov_miter": [], "ov_butt": [],
@@ -2642,4 +2643,5 @@ LABELS = {"frame": "Frame", "frame_trim": "Frame trim", "gusset": "Gusset", "end
           "tag_profile": "Tag profile", "cut_list": "Cut list"}
 # number boxes (those that take expressions and #variables); the shared keys (thickness, offset, length, angle) are
 # already defined
-NUMERIC = {"frame": {"c_w", "c_h", "c_t", "c_tf", "c_r", "align_dx", "align_dy"}, "end_cap": {"corner_size", "inset"}}
+NUMERIC = {"frame": {"c_w", "c_h", "c_t", "c_tf", "c_lip", "c_r", "align_dx", "align_dy"},
+           "end_cap": {"corner_size", "inset"}}

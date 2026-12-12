@@ -47,7 +47,7 @@ def _g(x):
 SKETCH = "sketch"
 CONTOUR = "contour"
 SHAPE_LABELS = {SKETCH: "Parametric sketch", CONTOUR: "Sketched outlines"}
-BOXES = ("c_w", "c_h", "c_t", "c_tf", "c_r")             # the Frame dialog's custom boxes
+BOXES = ("c_w", "c_h", "c_t", "c_tf", "c_lip", "c_r")    # the Frame dialog's custom boxes
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -449,6 +449,9 @@ def _entry(fam, name, dims, standard):
     return out
 
 
+FALLBACK = {"c_lip": 15.0}                                # (boxes a frame made before they were there hasn't got)
+
+
 def custom_keys(family):
     """The Frame settings ("c_w", …) that give a family's custom size its values; none if it hasn't one."""
     fam = families().get(family)
@@ -461,7 +464,8 @@ def custom_entry(family, values):
     fam = families().get(family)
     if fam is None or not fam.get("custom"):
         return None
-    dims = {d: float(values[v] if isinstance(v, str) else v) for d, v in fam["custom"].items()}
+    dims = {d: float(values.get(v, FALLBACK.get(v, 0.0)) if isinstance(v, str) else v)
+            for d, v in fam["custom"].items()}
     try:
         name = fam["custom_name"].format(**{d: _g(v) for d, v in dims.items()}) or "custom"
     except (KeyError, IndexError, ValueError):
