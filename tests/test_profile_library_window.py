@@ -237,3 +237,46 @@ def test_a_library_file_that_cant_be_read_is_kept_when_a_new_one_is_saved(lib):
     w.table.paste("12\t12")
     assert w.save() and list(PL.user()) == ["round_bar"] and PL.user_error() == ""
     assert open(path + ".bak", encoding="utf-8").read() == "{ not json"
+
+
+PLATE = [[[[0, 0], [30, 0], [30, 10], [0, 10]], [[18, 5], [15, 8, 12, 5], [15, 2, 18, 5]]]]
+
+
+def test_a_family_of_sketched_sections_is_shown_renamed_and_thinned_out(lib, tmp_path):
+    w, _win, _doc = lib
+    assert "Sketched profile" not in [a.text() for a in w.b_new.menu().actions()]
+    PL.add_sketched("Rails", "30x10", PLATE)
+    PL.add_sketched("Rails", "40x10", [[[[0, 0], [40, 0], [40, 10], [0, 10]]]])
+    w.library_changed("rails")
+    choose(w, "rails")
+    assert titles(w)[-1] == "Rails  —  yours" and w.l_shape.text() == "Sketched profile" and not w.unsaved()
+    assert w.table.isColumnHidden(1) and [r[0] for r in w.table.rows()] == ["30x10", "40x10"]
+    assert not w.b_add.isEnabled() and "Sections saved from sketches" in w.legend.text()
+    assert len(w.picture.loops) == 2 and w.picture.message == ""                   # the plate and its hole
+    w.table.setCurrentCell(1, 0)
+    assert len(w.picture.loops) == 1
+    w.table.paste("40 wide\tnot an outline\nmore\tand more")                      # a paste can only rename
+    assert [r[0] for r in w.table.rows()] == ["30x10", "40 wide"] and w.error() == ""
+    w.add_size()
+    assert w.table.rowCount() == 2
+    assert w.export_sizes(str(tmp_path / "rails.csv")) is None and not os.path.exists(tmp_path / "rails.csv")
+    assert w.note.text() == "Sketched profiles are outlines, not a table of sizes"
+    assert not w.import_sizes(str(tmp_path / "rails.csv")) and "library files" in w.note.text()
+    assert w.save() and list(PL.user()["rails"]["sizes"]) == ["30x10", "40 wide"]
+    assert PL.entry("rails", "30x10")["dims"]["faces"] == PL.read_contour(PLATE)
+    one = w.export_family(str(tmp_path / "rails.json"))                            # out and in as a library file
+    w.table.setCurrentCell(0, 0)
+    w.remove_sizes()
+    assert w.save() and list(PL.user()["rails"]["sizes"]) == ["40 wide"]
+    assert w.import_library(one) and w.save() and list(PL.user()["rails"]["sizes"]) == ["30x10", "40 wide"]
+    cell(w, 0, 0, "")
+    assert w.note.text() == "Rails: A size needs a name" and not w.b_save.isEnabled()
+
+
+def test_a_section_saved_elsewhere_doesnt_undo_what_is_being_changed_here(lib):
+    w, _win, _doc = lib
+    cell(w, 0, 2, "2.2")                                                           # shs 20x20x2, not saved yet
+    PL.add_sketched("Rails", "30x10", PLATE)
+    w.library_changed("rails")
+    assert titles(w)[0].endswith("changed") and titles(w)[-1] == "Rails  —  yours" and w.list.currentRow() == 0
+    assert w.save() and sorted(PL.user()) == ["rails", "shs"]
