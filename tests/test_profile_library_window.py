@@ -204,7 +204,8 @@ def test_import_and_export(lib, tmp_path):
     assert not w.unsaved() and w.export_library(str(tmp_path / "none.json")) is None
     assert w.note.text() == "Your library has no families of its own yet."
     assert w.import_library(mine) and titles(w)[-1] == "Flat bar copy  —  yours"
-    assert titles(w)[8] == "Flat bar  —  changed" and w.list.currentRow() == 8
+    flat = list(PL.builtin()).index("flat")
+    assert titles(w)[flat] == "Flat bar  —  changed" and w.list.currentRow() == flat
     assert w.note.text() == "2 families from mine.json: 1 new, 1 in place of the ones here. Not saved yet."
     assert w.save() and list(PL.user()) == ["flat", "flat_2"]
     bad = tmp_path / "bad.json"
