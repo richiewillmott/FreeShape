@@ -20,4 +20,4 @@ freeshape = "freeshape.__main__:main"
 include = ["freeshape*"]
 
 [tool.setuptools.package-data]
-freeshape = ["assets/*", "plugin_examples/*.py"]
+freeshape = ["assets/*", "plugin_examples/*.py", "locale/*.qm"]

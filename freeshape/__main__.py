@@ -25,7 +25,9 @@ def _self_test(out_path):
         ok = abs(K.volume(box) - 6000) < 1e-6 and len(m.tris) > 0 and os.path.exists(assets)
         msg = "OK" if ok else "FAILED: wrong result"
         if ok:
-            msg = _simulation_self_test()
+            from freeshape import i18n
+            bad = i18n.check_files()
+            msg = f"FAILED: {bad}" if bad else _simulation_self_test()
     except Exception as e:
         import traceback
         msg = "FAILED: " + "".join(traceback.format_exception(e))
@@ -148,6 +150,9 @@ def main():
     QSurfaceFormat.setDefaultFormat(fmt)
     app = QApplication(sys.argv)
     app.setApplicationName("FreeShape")
+    from . import i18n
+    from .i18n import tr
+    i18n.install(app)                # (before anything is shown: the splash screen too)
     if sys.platform.startswith("linux"):
         # PyOpenGL must talk to the same OpenGL as Qt: GLX under X11, EGL under Wayland. Left to itself it picks EGL
         # whenever the desktop session is Wayland — even when Qt runs on X11 — and then every drawing call fails
@@ -171,9 +176,9 @@ def main():
     def step(text, frac):
         if splash is not None:
             splash.step(text, frac)
-    step("Loading the geometry kernel…", 0.15)
+    step(tr("Loading the geometry kernel…"), 0.15)
     from . import kernel  # noqa: F401  (the slow import: OpenCascade)
-    step("Loading the interface…", 0.6)
+    step(tr("Loading the interface…"), 0.6)
     from .ui.mainwindow import app_icon
     app.setWindowIcon(app_icon())
     from .ui.mainwindow import MainWindow
@@ -181,7 +186,7 @@ def main():
     app.processEvents()             # collect a Finder "open this file" event that arrived during start-up
     if path is None and opener.pending:
         path = opener.pending.pop(0)
-    step(f"Opening {os.path.basename(path)}…" if path else "Getting the workspace ready…", 0.8)
+    step(tr("Opening {file}…").format(file=os.path.basename(path)) if path else tr("Getting the workspace ready…"), 0.8)
     w = MainWindow(path)
     w.show()
     opener.attach(w)

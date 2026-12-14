@@ -29,17 +29,19 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
                                QMenu, QPushButton, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
+from ..i18n import N_, tr
 from . import theme
 from .icons import icon
 
 # (key, name shown) for each page of the main window's toolbar stack, in page order
-TOOLBARS = [("studio", "Part Studio"), ("sketch", "Sketch"), ("assembly", "Assembly"), ("drawing", "Drawing")]
+TOOLBARS = [("studio", N_("Part Studio")), ("sketch", N_("Sketch")), ("assembly", N_("Assembly")),
+            ("drawing", N_("Drawing"))]
 NAMES = dict(TOOLBARS)
 SETTINGS_KEY = "toolbar/"
 SPACE = "space"
-FIXED = {"finish_sketch": "always on the Sketch toolbar: it is how a sketch ends",
-         "configurations": "shown by itself when the Part Studio has configurations",
-         SPACE: "keeps the tools after it at the right end"}
+FIXED = {"finish_sketch": N_("always on the Sketch toolbar: it is how a sketch ends"),
+         "configurations": N_("shown by itself when the Part Studio has configurations"),
+         SPACE: N_("keeps the tools after it at the right end")}
 ROLE = Qt.UserRole
 # the icons the Customize toolbar window and menu draw (built-in, so they're saved and can be replaced like the rest)
 ICONS = ("tb_customize", "tb_reset", "tb_move_up", "tb_move_down", "tb_group", "tb_ungroup", "tb_divider", "tb_space")
@@ -103,7 +105,8 @@ class ToolbarLayout:
                 self.default.append(self._add_button(w, specs[w], sk_of.get(w), w in special))
                 continue
             elif isinstance(w, QToolButton):
-                key = "_".join(w.text().replace("✓", "").lower().split()) or f"item{i}"
+                # (by its id, not its words: those change with the language, and your layout is saved by this)
+                key = w.property("command_id") or w.property("icon_name") or f"item{i}"
             else:
                 key = w.objectName() or f"item{i}"
             while key in self.fixed_widgets or key in self.tools:
@@ -160,15 +163,15 @@ class ToolbarLayout:
     def label(self, key):
         """What a row of the window's list says for an entry (a ▾: its first tool and how many more)."""
         if key == SPACE:
-            return "Space (the tools after it go to the right end)"
+            return tr("Space (the tools after it go to the right end)")
         if key.startswith("divider"):
-            return "Divider"
+            return tr("Divider")
         if key == "configurations":
-            return "Configuration list"
+            return tr("Configuration list")
         e = self.entry(key)
         if isinstance(e, list):
             more = len(e) - 1
-            return self.tool_label(e[0]) + (f"  ▾ and {more} more" if more else "")
+            return self.tool_label(e[0]) + ("  " + tr("▾ and {n} more").format(n=more) if more else "")
         w = self.fixed_widgets.get(key)
         if isinstance(w, QToolButton):                  # (Sketch, Finish sketch: buttons with words)
             return _label(w.toolTip()) or w.text().replace("✓", "").strip() or key
@@ -496,8 +499,8 @@ def toolbar_menu(win, page):
     name = TOOLBARS[page][0]
     tl = win.toolbar_layouts[name]
     m = QMenu(win)
-    m.addAction(icon("tb_customize"), "Customize toolbar…", lambda: customize(win, name))
-    a = m.addAction(icon("tb_reset"), "Reset toolbar to default", lambda: (tl.reset(win.settings), refresh_dialog(win)))
+    m.addAction(icon("tb_customize"), tr("Customize toolbar…"), lambda: customize(win, name))
+    a = m.addAction(icon("tb_reset"), tr("Reset toolbar to default"), lambda: (tl.reset(win.settings), refresh_dialog(win)))
     a.setEnabled(not tl.is_default())
     return m
 
@@ -798,8 +801,8 @@ class _DividerChip(QLabel):
     def __init__(self):
         super().__init__()
         self.setObjectName("dividerChip")
-        self.setText("Drag a new divider onto the toolbar")
-        self.setToolTip("Drag onto the toolbar: a new divider goes where the line shows")
+        self.setText(tr("Drag a new divider onto the toolbar"))
+        self.setToolTip(tr("Drag onto the toolbar: a new divider goes where the line shows"))
         self.setCursor(Qt.OpenHandCursor)
         self.start = None
 
@@ -855,24 +858,24 @@ class CustomizeToolbarDialog(QDialog):
         self.win = win
         self.layout_ = None
         self._filling = False
-        self.setWindowTitle("Customize toolbar")
+        self.setWindowTitle(tr("Customize toolbar"))
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.resize(470, 660)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Toolbar:"))
+        top.addWidget(QLabel(tr("Toolbar:")))
         self.which = QComboBox()
         for k, n in TOOLBARS:
-            self.which.addItem(n, k)
+            self.which.addItem(tr(n), k)
         self.which.currentIndexChanged.connect(lambda _i: self.set_toolbar(self.which.currentData()))
         top.addWidget(self.which, 1)
         lay.addLayout(top)
-        hint = QLabel("Drag tools and dividers along the toolbar: a line shows where one will go when you let go. "
+        hint = QLabel(tr("Drag tools and dividers along the toolbar: a line shows where one will go when you let go. "
                       "Let go over the middle of another tool to share its ▾, or over this window to take it off. "
                       "Open a ▾ with its arrow to drag its tools up or down. In the list (its top is the toolbar's "
                       "left end), drag rows to move them, a tool onto another to share a ▾ or out of one to give it "
                       "its own button, and untick what you don't want on the toolbar. While this window is open, "
-                      "clicking a tool picks it here instead of starting it.")
+                      "clicking a tool picks it here instead of starting it."))
         hint.setWordWrap(True)
         lay.addWidget(hint)
         self.tree = _Tree()
@@ -881,7 +884,7 @@ class CustomizeToolbarDialog(QDialog):
         self.tree.setDragDropMode(QAbstractItemView.InternalMove)
         self.tree.setDefaultDropAction(Qt.MoveAction)
         self.tree.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.tree.setAccessibleName("Toolbar entries, left to right; a ▾'s tools under it")
+        self.tree.setAccessibleName(tr("Toolbar entries, left to right; a ▾'s tools under it"))
         self.tree.dropped.connect(self._from_tree)
         self.tree.itemChanged.connect(lambda _it, _c: self._from_tree())
         self.tree.currentItemChanged.connect(lambda *_a: self._buttons_state())
@@ -891,7 +894,7 @@ class CustomizeToolbarDialog(QDialog):
         styled(self.note, "QLabel { background: #fff4dc; color: #1f2328; border-radius: 4px; padding: 4px 6px; }")
         self.note.hide()
         lay.addWidget(self.note)
-        self.drop = QLabel("Drop a tool here to take it off the toolbar")
+        self.drop = QLabel(tr("Drop a tool here to take it off the toolbar"))
         self.drop.setAlignment(Qt.AlignCenter)
         self.drop.setObjectName("toolbarDropZone")
         self.drop_hint(False)
@@ -921,7 +924,7 @@ class CustomizeToolbarDialog(QDialog):
         self.b_reset = _button("Reset to default", "tb_reset", "Put this toolbar back as it came", self.reset)
         row.addWidget(self.b_reset)
         row.addStretch(1)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.setAutoDefault(False)
         close.clicked.connect(self.close)
         row.addWidget(close)
@@ -987,17 +990,17 @@ class CustomizeToolbarDialog(QDialog):
             flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled
             why = tl.fixed(k)
             if why:
-                it.setToolTip(0, f"Can't be taken off: {why}")
+                it.setToolTip(0, tr("Can't be taken off: {why}").format(why=tr(why)))
             else:
                 flags |= Qt.ItemIsUserCheckable
             if isinstance(e, list):
                 if all(tl.tools[n]["groupable"] for n in e):
                     flags |= Qt.ItemIsDropEnabled               # (drop a tool on it: they share a ▾)
                 else:
-                    it.setToolTip(0, "Stays on a button of its own")
+                    it.setToolTip(0, tr("Stays on a button of its own"))
                 if len(e) > 1:
                     it.setData(0, ROLE, ("group", k))
-                    it.setToolTip(0, "A ▾ button: " + ", ".join(tl.tool_label(n) for n in e))
+                    it.setToolTip(0, tr("A ▾ button: {tools}").format(tools=", ".join(tl.tool_label(n) for n in e)))
                     for n in e:
                         c = QTreeWidgetItem([tl.tool_label(n)])
                         c.setIcon(0, tl.tool_icon(n))

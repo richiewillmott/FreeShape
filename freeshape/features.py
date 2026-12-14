@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import kernel as K
+from .i18n import N_, filled
 from .sketch import Sketch
 from .expr import parse_number, var_names
 
@@ -102,7 +103,7 @@ def hole_dims(p):
         style = p.get("style", "simple")
         cb = (float(p.get("counterbore_dia", 9)), float(p.get("counterbore_depth", 3))) if style == "counterbore" else None
         cs = float(p.get("countersink_dia", 10)) if style == "countersink" else None
-        return 1.0, cb, cs, "Size of the sketch circles"
+        return 1.0, cb, cs, N_("Size of the sketch circles")
     size = p.get("size", "M4")
     style = p.get("style", "simple")
     if std == "custom" or size not in TAP_DRILL:
@@ -111,10 +112,10 @@ def hole_dims(p):
         return float(p.get("diameter", 5)), cb, cs, f"Ø{float(p.get('diameter', 5)):g}"
     if std == "tapped":
         d = TAP_DRILL[size]
-        label = f"{size} tapped"
+        label = filled(N_("{size} tapped"), size=size)
     else:
         d = CLEARANCE[size][{"close": 0, "normal": 1, "loose": 2}.get(p.get("fit", "normal"), 1)]
-        label = f"{size} clearance"
+        label = filled(N_("{size} clearance"), size=size)
     cb = COUNTERBORE[size] if style == "counterbore" else None
     cs = COUNTERSINK[size] if style == "countersink" else None
     return d, cb, cs, label

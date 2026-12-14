@@ -1,6 +1,17 @@
 # FreeShape revisions
 
 
+## Unreleased
+
+- **Seven more languages** (#148) — View ▸ Language chooses the language FreeShape starts in: German, Spanish, French,
+  Italian, Japanese, Russian or Simplified Chinese, as well as English. Translated so far: the menus, home screen,
+  side panels, tool search, every toolbar, all the feature dialogs, the S menu and Customize toolbar. Messages and the
+  Assembly, Drawing and Simulation panels are still in English. Every language says "(unchecked)" until a native
+  speaker has been through it: corrections are very welcome, see [docs/TRANSLATING.md](docs/TRANSLATING.md). Thanks to
+  asa4321 for asking and offering to check the Japanese, and to mirivlad, whose PR #58 showed the way.
+- **Long labels in dialogs are no longer cut off** — they wrap, and a dialog opens wider when a tick box needs it
+  ("Tangent propagation…" in Fillet and Chamfer, "Keep orientation…" in Curve pattern).
+
 ## 3.2.0
 
 **FreeShape 3.2: frames, and the community's first big round.** Structural frames after Onshape's (members along

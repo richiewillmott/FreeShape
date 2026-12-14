@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
                                QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from ..i18n import N_, filled, tr
 from .. import frames as FR
 from .. import units as U
 from . import theme
@@ -76,7 +77,8 @@ def schemas(num, choice, check, flip, sel, segments):
         {"t": "widget", "key": "_picture", "make": ProfilePicture,
          "visible": lambda p: library(p) or bool(p.get("profile"))},
         # (live: the points of a tagged sketch profile and the corners of the profile chosen are listed too)
-        {**choice("align", "Alignment", lambda dlg: FR.align_options(dlg.base_state, dlg.feature["params"]),
+        {**choice("align", "Alignment", lambda dlg: [(v, tr(lab)) for v, lab in FR.align_options(
+                dlg.base_state, dlg.feature["params"])],
                   visible=lambda p: library(p) or not p.get("align_at")), "live": True},
         sel("align_at", "Or align at a sketch point of the profile (optional)", {"sketch_vertex"}, multi=False,
             visible=lambda p: not library(p)),
@@ -94,9 +96,10 @@ def schemas(num, choice, check, flip, sel, segments):
         flip("flip", "Flip corner", inline="corner", visible=lambda p: p.get("corner") in ("butt", "coped")),
         check("overrides", "Corner overrides"),
     ]
-    for key, label in (("ov_miter", "Miter at"), ("ov_butt", "Butt at"), ("ov_coped", "Coped butt at"),
-                       ("ov_none", "None at"), ("ov_flip", "Flip corner at")):
-        frame.append(sel(key, label + " (corners)", {"corner"}, visible=overrides))    # (see corner_click)
+    for key, label in (("ov_miter", "Miter at (corners)"), ("ov_butt", "Butt at (corners)"),
+                       ("ov_coped", "Coped butt at (corners)"), ("ov_none", "None at (corners)"),
+                       ("ov_flip", "Flip corner at (corners)")):
+        frame.append(sel(key, label, {"corner"}, visible=overrides))    # (see corner_click)
     frame += [
         info("_corners", lambda p: "Click one of the corner boxes, then the corner points on the path."
              if overrides(p) else ""),
@@ -113,7 +116,7 @@ def schemas(num, choice, check, flip, sel, segments):
     n_groups = count("n_groups", 2)
     trim = [segments("mode", [("groups", "Ordered groups"), ("face", "Face")], "groups")]
     for i in range(1, FR.MAX_GROUPS + 1):
-        label = "Group 1 — trims the groups after it" if i == 1 else f"Group {i} — trimmed by the groups before it"
+        label = "Group 1 — trims the groups after it" if i == 1 else filled(N_("Group {i} — trimmed by the groups before it"), i=i)
         trim.append(sel(f"group_{i}", label, {"part"}, visible=lambda p, i=i: groups(p) and i <= n_groups(p)))
     trim += [
         button("_add_group", "+ Add group", "n_groups", 1, 2, FR.MAX_GROUPS, ["group_{}"],
@@ -177,8 +180,8 @@ def schemas(num, choice, check, flip, sel, segments):
     ]
     for i in range(1, FR.MAX_COLUMNS + 1):
         shown = lambda p, i=i: i <= n_columns(p)                       # noqa: E731
-        tag += [text(f"col_{i}_header", f"Column {i} header", "e.g. Material", shown),
-                text(f"col_{i}_value", f"Column {i} value", "e.g. S235", shown)]
+        tag += [text(f"col_{i}_header", filled(N_("Column {i} header"), i=i), "e.g. Material", shown),
+                text(f"col_{i}_value", filled(N_("Column {i} value"), i=i), "e.g. S235", shown)]
     tag += [
         button("_add_column", "+ Add column", "n_columns", 1, 0, FR.MAX_COLUMNS,
                ["col_{}_header", "col_{}_value"], lambda p: n_columns(p) < FR.MAX_COLUMNS),
@@ -197,10 +200,10 @@ def schemas(num, choice, check, flip, sel, segments):
     for i in range(1, FR.MAX_OVERRIDES + 1):
         shown = lambda p, i=i: i <= n_overrides(p)                     # noqa: E731
         cut_list += [
-            text(f"ov_{i}_column", f"Override {i}: column", "e.g. Material", shown),
-            text(f"ov_{i}_value", f"Override {i}: value", "e.g. S355", shown),
-            check(f"ov_{i}_all", f"Override {i}: all frames", shown),
-            sel(f"ov_{i}_frames", f"Override {i}: frames", {"part"},
+            text(f"ov_{i}_column", filled(N_("Override {i}: column"), i=i), "e.g. Material", shown),
+            text(f"ov_{i}_value", filled(N_("Override {i}: value"), i=i), "e.g. S355", shown),
+            check(f"ov_{i}_all", filled(N_("Override {i}: all frames"), i=i), shown),
+            sel(f"ov_{i}_frames", filled(N_("Override {i}: frames"), i=i), {"part"},
                 visible=lambda p, i=i: i <= n_overrides(p) and not p.get(f"ov_{i}_all", True)),
         ]
     rows = ["ov_{}_column", "ov_{}_value", "ov_{}_frames"]
@@ -376,9 +379,10 @@ def cut_list_summary(dialog):
     except Exception:                                   # incomplete selection: the error row says so already
         return ""
     parts = sum(len(row["parts"]) for row in table["rows"])
-    return (f"{len(table['rows'])} row{'s' if len(table['rows']) != 1 else ''}, {parts} "
-            f"part{'s' if parts != 1 else ''}. The table opens when you accept "
-            "(later: Frame ▾ → Cut list table).")
+    rows = len(table["rows"])
+    return ((tr("{n} row") if rows == 1 else tr("{n} rows")).format(n=rows) + ", "
+            + (tr("{n} part") if parts == 1 else tr("{n} parts")).format(n=parts) + ". "
+            + tr("The table opens when you accept (later: Frame ▾ → Cut list table)."))
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -578,12 +582,12 @@ class CutListTable(QDialog):
         self.main = main
         self.doc = main.doc
         self.fid = fid
-        self.setWindowTitle(f"Cut list — {self.doc.name}")
+        self.setWindowTitle(tr("Cut list — {name}").format(name=self.doc.name))
         self.resize(720, 360)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         self.which = QComboBox()
-        self.which.setToolTip("The Cut list feature shown")
+        self.which.setToolTip(tr("The Cut list feature shown"))
         self.which.activated.connect(lambda _i: self._choose(self.which.currentData()))
         top.addWidget(self.which)
         self.summary = QLabel("")
@@ -598,25 +602,25 @@ class CutListTable(QDialog):
         hh = self.table.horizontalHeader()
         hh.setContextMenuPolicy(Qt.CustomContextMenu)
         hh.customContextMenuRequested.connect(self._header_menu)
-        hh.setToolTip("Right-click a column for: move left, move right, hide, show hidden columns")
+        hh.setToolTip(tr("Right-click a column for: move left, move right, hide, show hidden columns"))
         lay.addWidget(self.table, 1)
         row = QHBoxLayout()
-        self.b_edit = QPushButton("Edit…")
-        self.b_edit.setToolTip("Open the Cut list feature (which frames it lists, column overrides)")
+        self.b_edit = QPushButton(tr("Edit…"))
+        self.b_edit.setToolTip(tr("Open the Cut list feature (which frames it lists, column overrides)"))
         self.b_edit.clicked.connect(self.edit_feature)
         row.addWidget(self.b_edit)
-        self.b_show = QPushButton("Show all columns")
+        self.b_show = QPushButton(tr("Show all columns"))
         self.b_show.clicked.connect(lambda: self.set_columns(hidden=[]))
         row.addWidget(self.b_show)
         row.addStretch(1)
-        self.b_copy = QPushButton("Copy table")
-        self.b_copy.setToolTip("Copy as a table you can paste into a spreadsheet")
+        self.b_copy = QPushButton(tr("Copy table"))
+        self.b_copy.setToolTip(tr("Copy as a table you can paste into a spreadsheet"))
         self.b_copy.clicked.connect(self.copy_table)
         row.addWidget(self.b_copy)
-        self.b_csv = QPushButton("Export CSV…")
+        self.b_csv = QPushButton(tr("Export CSV…"))
         self.b_csv.clicked.connect(self._export)
         row.addWidget(self.b_csv)
-        close = QPushButton("Close")
+        close = QPushButton(tr("Close"))
         close.clicked.connect(self.close)
         row.addWidget(close)
         lay.addLayout(row)
@@ -654,7 +658,7 @@ class CutListTable(QDialog):
                 self.table.setColumnCount(0)
                 broken = [f for f in self.doc.features if f["type"] == "cut_list" and f["id"] in self.doc.errors]
                 self.summary.setText(f"⚠ {broken[-1]['name']}: {self.doc.errors[broken[-1]['id']]}" if broken else
-                                     "No cut list yet — make one with Frame ▾ → Cut list.")
+                                     tr("No cut list yet — make one with Frame ▾ → Cut list."))
                 return
             columns = t["columns"]
             self.table.setColumnCount(len(columns))
@@ -675,8 +679,8 @@ class CutListTable(QDialog):
                 hh.setSectionResizeMode(c, QHeaderView.Stretch if header == FR.DESCRIPTION
                                         else QHeaderView.ResizeToContents)
             parts = sum(len(line["parts"]) for line in t["rows"])
-            hidden = f" · hidden: {', '.join(t['hidden'])}" if t["hidden"] else ""
-            self.summary.setText(f"{len(t['rows'])} row(s), {parts} part(s){hidden}")
+            hidden = " · " + tr("hidden: {names}").format(names=", ".join(t["hidden"])) if t["hidden"] else ""
+            self.summary.setText(tr("{n} row(s), {parts} part(s)").format(n=len(t["rows"]), parts=parts) + hidden)
         finally:
             self._filling = False
 
@@ -701,19 +705,19 @@ class CutListTable(QDialog):
         m = QMenu(self)
         if 0 <= c < len(t["columns"]):
             name = t["columns"][c]
-            a = m.addAction("Move left", lambda: self.move_column(name, -1))
+            a = m.addAction(tr("Move left"), lambda: self.move_column(name, -1))
             a.setEnabled(c > 0)
-            a = m.addAction("Move right", lambda: self.move_column(name, 1))
+            a = m.addAction(tr("Move right"), lambda: self.move_column(name, 1))
             a.setEnabled(c < len(t["columns"]) - 1)
-            a = m.addAction("Hide column", lambda: self.hide_column(name))
+            a = m.addAction(tr("Hide column"), lambda: self.hide_column(name))
             a.setEnabled(len(t["columns"]) > 1)
         if t["hidden"]:
             m.addSeparator()
             for name in t["hidden"]:
-                m.addAction(f"Show {name}", lambda name=name: self.show_column(name))
-            m.addAction("Show all columns", lambda: self.set_columns(hidden=[]))
+                m.addAction(tr("Show {name}").format(name=name), lambda name=name: self.show_column(name))
+            m.addAction(tr("Show all columns"), lambda: self.set_columns(hidden=[]))
         m.addSeparator()
-        m.addAction("Copy table", self.copy_table)
+        m.addAction(tr("Copy table"), self.copy_table)
         m.exec(hh.mapToGlobal(pos))
 
     def set_columns(self, order=None, hidden=None):

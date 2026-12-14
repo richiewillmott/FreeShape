@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QVBoxLayout, QLineEdit, QLis
                                QApplication, QGraphicsDropShadowEffect)
 from PySide6.QtGui import QColor
 
+from ..i18n import tr
 from .icons import icon
 
 
@@ -63,7 +64,7 @@ class CommandPalette(QFrame):
         lay.setContentsMargins(10, 10, 10, 8)
         lay.setSpacing(6)
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText("Search tools…")
+        self.edit.setPlaceholderText(tr("Search tools…"))
         self.edit.setClearButtonEnabled(True)
         self.edit.textChanged.connect(self._refill)
         self.edit.installEventFilter(self)
@@ -87,7 +88,7 @@ class CommandPalette(QFrame):
         right.addWidget(self.desc, 1)
         body.addLayout(right, 1)
         lay.addLayout(body)
-        foot = QLabel("Enter: start the tool  ·  ↑ ↓: choose  ·  Esc: close")
+        foot = QLabel(tr("Enter: start the tool  ·  ↑ ↓: choose  ·  Esc: close"))
         foot.setStyleSheet("color:#8a94a3; font-size: 11px;")
         lay.addWidget(foot)
         self.setFixedSize(520, 330)
@@ -126,8 +127,8 @@ class CommandPalette(QFrame):
         if self._shown:
             self.list.setCurrentRow(0)
         else:
-            self.title.setText("No tool found")
-            self.desc.setText("Try another word, for example “round” for Fillet or “hole”.")
+            self.title.setText(tr("No tool found"))
+            self.desc.setText(tr("Try another word, for example “round” for Fillet or “hole”."))
 
     def _describe(self, row):
         if 0 <= row < len(self._shown):

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QPushButton, QStyledItemDelegate, QStyleOptionViewItem, QSlider,
 )
 
+from ..i18n import N_, tr
 from .. import kernel as K
 from .. import features as F
 from .icons import icon, dialog_button
@@ -200,15 +201,15 @@ def pick_to_item(vp, pick: Pick, want: set):
 def item_label(doc, item):
     kind, ref = item
     if kind == "region":
-        return "Sketch region"
+        return tr("Sketch region")
     if kind == "face":
-        return "Face"
+        return tr("Face")
     if kind == "edge":
-        return "Sketch curve" if isinstance(ref, dict) and ref.get("kind") == "sketch_curve" else "Edge"
+        return tr("Sketch curve") if isinstance(ref, dict) and ref.get("kind") == "sketch_curve" else tr("Edge")
     if kind == "vertex":
-        return "Sketch point" if ref.get("kind") == "sketch_point" else "Vertex"
+        return tr("Sketch point") if ref.get("kind") == "sketch_point" else tr("Vertex")
     if kind == "sketch_line":
-        return "Sketch curve"
+        return tr("Sketch curve")
     if kind == "part":
         p = doc.state.parts.get(ref)
         return p.name if p else ref
@@ -217,31 +218,31 @@ def item_label(doc, item):
         return f["name"] if f else ref
     if kind == "plane":
         if ref["kind"] == "std":
-            return f"{ref['name']} plane"
+            return tr("{name} plane").format(name=ref["name"])        # (as the feature list names it)
         if ref["kind"] == "plane":
             f = doc.feature(ref["fid"])
-            return f["name"] if f else "Plane"
-        return "Planar face"
+            return f["name"] if f else tr("Plane")
+        return tr("Planar face")
     if kind == "path":
         if ref["kind"] == "outline":
-            return "Outline of sketch region" if ref.get("of") == "region" else "Outline of face"
+            return tr("Outline of sketch region") if ref.get("of") == "region" else tr("Outline of face")
         if ref["kind"] == "region_edge":
-            return "Edge of sketch region"
+            return tr("Edge of sketch region")
         if ref["kind"] == "sketch_chain" and ref.get("only"):
-            return "Sketch curve" if len(ref["only"]) == 1 else f"{len(ref['only'])} sketch curves"
-        return "Sketch curves" if ref["kind"] == "sketch_chain" else "Edge"
+            return tr("Sketch curve") if len(ref["only"]) == 1 else tr("{n} sketch curves").format(n=len(ref["only"]))
+        return tr("Sketch curves") if ref["kind"] == "sketch_chain" else tr("Edge")
     if kind == "axis":
         if ref["kind"] == "std":
-            return f"{ref['name']} axis"
+            return tr("{name} axis").format(name=ref["name"])
         if ref["kind"] == "sketch_line":
-            return "Sketch line"
+            return tr("Sketch line")
         if ref["kind"] == "face":
-            return "Axis of round face"
+            return tr("Axis of round face")
         if ref["kind"] == "face_normal":
-            return "Normal of flat face"
+            return tr("Normal of flat face")
         if ref["kind"] == "plane_normal":
-            return "Normal of " + item_label(doc, ("plane", ref.get("plane") or {}))
-        return "Edge"
+            return tr("Normal of {what}").format(what=item_label(doc, ("plane", ref.get("plane") or {})))
+        return tr("Edge")
     return kind
 
 
@@ -505,7 +506,7 @@ class SelectionField(QFrame):
         top.addWidget(self.title, 1)
         self.clear_btn = QToolButton()
         self.clear_btn.setText("✕")
-        self.clear_btn.setToolTip("Clear selections")
+        self.clear_btn.setToolTip(tr("Clear selections"))
         self.clear_btn.clicked.connect(self.clear)
         top.addWidget(self.clear_btn)
         lay.addLayout(top)
@@ -568,9 +569,9 @@ class SelectionField(QFrame):
             it.setData(Qt.UserRole, i)                          # which pick the row is (its × removes it)
             if i in missing:
                 it.setForeground(QColor("#d93025"))
-                it.setToolTip(f"{label} — its reference could not be found. Click × to remove it")
+                it.setToolTip(tr("{label} — its reference could not be found. Click × to remove it").format(label=label))
             else:
-                it.setToolTip(f"Click × to remove {label}")
+                it.setToolTip(tr("Click × to remove {label}").format(label=label))
             self.list.addItem(it)
         # as tall as its rows really are (#100: it assumed 20 px rows, so the last one was cut off and a scrollbar
         # crowded the ×s with only five picks); up to 8 rows before it scrolls
@@ -656,12 +657,12 @@ def _plane_info(p):
     items = F.plane_items(p)
     typ = F.plane_type(p)
     if typ is None:
-        return "⚠ That selection doesn't fit a plane type. Try a plane or face, an edge, or vertices."
+        return "⚠ " + tr("That selection doesn't fit a plane type. Try a plane or face, an edge, or vertices.")
     name = F.PLANE_TYPE_NAMES.get(typ, typ)
     if (p.get("type") or "auto") == "auto":
         if not items:
-            return "Select a plane or face, an edge, or vertices — the plane type is picked from what you select."
-        return f"Type: {name}"
+            return tr("Select a plane or face, an edge, or vertices — the plane type is picked from what you select.")
+        return tr("Type: {name}").format(name=tr(name))
     return ""
 
 
@@ -682,23 +683,25 @@ def _hole_info(p):
     if not p.get("sketch") and not p.get("points"):
         return ""                        # (the dialog's error line already says what to pick)
     if p.get("standard") == "sketch":
-        t = "Each hole is the size of the circle you drew"
+        t = tr("Each hole is the size of the circle you drew")
     else:
         try:
             d, cb, cs, label = F.hole_dims(p)
         except Exception:
             return ""
-        t = f"{label}: drill Ø{fmt(d)}"
+        t = tr("{size}: drill Ø{d}").format(size=tr(label), d=fmt(d))
         if cb:
-            t += f", counterbore Ø{fmt(cb[0])} × {fmt(cb[1])} deep"
+            t += tr(", counterbore Ø{d} × {depth} deep").format(d=fmt(cb[0]), depth=fmt(cb[1]))
         if cs:
-            t += f", countersink Ø{fmt(cs)} × {fmt(float(p.get('countersink_angle', 90) or 90))}°"
+            t += tr(", countersink Ø{d} × {angle}°").format(
+                d=fmt(cs), angle=fmt(float(p.get("countersink_angle", 90) or 90)))
     try:
         nut = F.nut_dims(p)
     except Exception:
         nut = None
     if nut:
-        t += f"; {'hex' if nut[0] == 'hex' else 'square'} nut pocket {fmt(nut[1])} across × {fmt(nut[2])}"
+        t += (tr("; hex nut pocket {w} across × {h}") if nut[0] == "hex" else
+              tr("; square nut pocket {w} across × {h}")).format(w=fmt(nut[1]), h=fmt(nut[2]))
     return t
 
 
@@ -718,8 +721,9 @@ def _flip_look(b):
     """An arrow button's icon and tip for its state."""
     on = b.isChecked()
     b.setIcon(icon("dir_flipped" if on else "dir_normal"))
-    b.setToolTip(f"{b.property('flip_label')}: {'flipped' if on else 'not flipped'} — click to flip "
-                 "(or click the arrow in the view)")
+    b.setToolTip((tr("{label}: flipped — click to flip (or click the arrow in the view)") if on else
+                  tr("{label}: not flipped — click to flip (or click the arrow in the view)"))
+                 .format(label=b.property("flip_label")))
 
 
 def _flip(key, label, inline=None, visible=None):
@@ -748,6 +752,18 @@ def _segments(key, options, default=None):
     return {"t": "ops", "key": key, "options": options, "default": default}
 
 
+def _translated(spec):
+    """A row's spec with what it says in the interface's language (the specs themselves, plugins' too, are kept as
+    written). Options made while the dialog is open come translated."""
+    out = dict(spec)
+    for k in ("label", "placeholder"):
+        if out.get(k):
+            out[k] = tr(out[k])
+    if isinstance(out.get("options"), (list, tuple)):
+        out["options"] = [(v, tr(lab)) for v, lab in out["options"]]
+    return out
+
+
 class _SegmentRow(QWidget):
     """Button row with set_value, so code can change the choice like a combo box."""
 
@@ -756,8 +772,8 @@ class _SegmentRow(QWidget):
             b.setChecked(b.property("value") == value)
 
 
-def _creation_fields(verb):
-    """Creation type (Solid / Surface / Thin) and the thin-wall settings — shared by Extrude, Revolve and Sweep
+def _creation_fields(profiles):
+    """profiles: what the faces and regions box says. Creation type (Solid / Surface / Thin) and the thin-wall settings — shared by Extrude, Revolve and Sweep
     (freeshape/body_options.py), so they look and behave the same in each."""
     from .. import body_options as BO
     thin = lambda p: p.get("creation") == "thin"
@@ -766,7 +782,7 @@ def _creation_fields(verb):
         _segments("creation", BO.CREATION_TYPES, "solid"),
         {**_ops(), "visible": lambda p: p.get("creation", "solid") != "surface"},
         {**_segments("surface_op", SURFACE_OPS, "new"), "visible": lambda p: p.get("creation", "solid") == "surface"},
-        _sel("profiles", f"Faces and sketch regions to {verb}", {"region", "face"},
+        _sel("profiles", profiles, {"region", "face"},
              visible=lambda p: p.get("creation", "solid") == "solid"),
         _check("separate", "Separate: one part per area",
                visible=lambda p: p.get("creation", "solid") == "solid"),
@@ -794,19 +810,19 @@ def _mt(p):
 
 def _connector_options(dlg):
     """The Part Studio's mate connectors (made before this feature) to choose from, then making a new one here."""
-    out = [("", "— choose —")]
+    out = [("", tr("— choose —"))]
     for fid in getattr(dlg.base_state, "connectors", {}):
         f = dlg.doc.feature(fid)
         out.append((fid, f["name"] if f else fid))
-    return out + [(NEW_MC, "New mate connector…")]
+    return out + [(NEW_MC, tr("New mate connector…"))]
 
 
 def _axis_options(dlg):
     """The world axes, then the Z axes of the Part Studio's mate connectors (made before this feature), then a new
     mate connector made here."""
-    return [("", "—"), ("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")] + \
-        [(fid, f"{name} (Z axis)") for fid, name in _connector_options(dlg)[1:-1]] + \
-        [(NEW_MC, "New mate connector… (its Z axis)")]
+    return [("", "—"), ("X", tr("X axis")), ("Y", tr("Y axis")), ("Z", tr("Z axis"))] + \
+        [(fid, tr("{name} (Z axis)").format(name=name)) for fid, name in _connector_options(dlg)[1:-1]] + \
+        [(NEW_MC, tr("New mate connector… (its Z axis)"))]
 
 
 def _axis_choice_ref(value, default=None):
@@ -848,13 +864,13 @@ def _new_mc(p, slot):
 def _new_mc_info(p, dlg, slot):
     mc = _new_mc(p, slot)
     if not mc.get("on"):
-        return "Click a face, edge or vertex: it goes at the place on it nearest the click."
+        return tr("Click a face, edge or vertex: it goes at the place on it nearest the click.")
     names = [c["name"] for c in dlg._mc_candidates(slot=slot)] if dlg is not None else []
     if not names:
         return ""
     k = int(mc.get("point", 0) or 0) % len(names)
-    more = " — Shift for the next point" if len(names) > 1 else ""
-    return f"At: {names[k]}  ({k + 1} of {len(names)}){more}"
+    more = " — " + tr("Shift for the next point") if len(names) > 1 else ""
+    return tr("At: {name}  ({k} of {n})").format(name=tr(names[k]), k=k + 1, n=len(names)) + more
 
 
 def _new_mc_params(ftype, fields, p):
@@ -883,19 +899,19 @@ def _new_mc_params(ftype, fields, p):
 
 def _mc_info(p, dlg):
     if not p.get("on"):
-        return "Pick where it goes. With nothing picked it sits at the origin."
+        return tr("Pick where it goes. With nothing picked it sits at the origin.")
     names = [c["name"] for c in dlg._mc_candidates()] if dlg is not None else []
     if not names:
         return ""
     k = int(p.get("point", 0) or 0) % len(names)
-    more = " — press Shift for the next point" if len(names) > 1 else ""
-    return f"At: {names[k]}  ({k + 1} of {len(names)}){more}"
+    more = " — " + tr("press Shift for the next point") if len(names) > 1 else ""
+    return tr("At: {name}  ({k} of {n})").format(name=tr(names[k]), k=k + 1, n=len(names)) + more
 
 
-def _pattern_of(what):
+def _pattern_of(label):
     """The 'Parts / Features' switch and feature picker shared by Mirror and the patterns."""
     return [
-        _choice("type", f"What to {what}", [("parts", "Parts"), ("features", "Features"), ("faces", "Faces")]),
+        _choice("type", label, [("parts", "Parts"), ("features", "Features"), ("faces", "Faces")]),
         _sel("features", "Features (click them in the feature list)", {"feature"},
              visible=lambda p: p.get("type") == "features"),
         _sel("faces", "Faces — all the faces of a boss, rib or pocket", {"face"},
@@ -929,7 +945,7 @@ def _second(p):
 
 def _thread_info(p):
     """The Thread dialog's note: what it makes, and how fine to print it when the pitch is known."""
-    text = "Real thread geometry. Holes get an internal thread, shafts an external one."
+    text = tr("Real thread geometry. Holes get an internal thread, shafts an external one.")
     size = p.get("size", "auto")
     try:                           # either can be a #variable expression while editing: then just skip the hint
         pitch = float(p.get("pitch")) if size == "custom" else K.ISO_PITCH.get(size)
@@ -938,9 +954,24 @@ def _thread_info(p):
         pitch, starts = None, 1
     if pitch:
         if starts > 1:
-            text += f" It advances {starts * pitch:.3g} mm per turn."
-        text += f" To 3D print it cleanly, use layers no thicker than about {pitch / 6:.2g} mm."
+            text += " " + tr("It advances {lead} mm per turn.").format(lead=f"{starts * pitch:.3g}")
+        text += " " + tr("To 3D print it cleanly, use layers no thicker than about {layer} mm.").format(
+            layer=f"{pitch / 6:.2g}")
     return text
+
+
+def _variable_info(p):
+    """The Variable dialog's note: where its #name can be used."""
+    use = {
+        "fixed_length": tr("Use #{name} in any box that takes a length. A bare number is in the unit chosen here."),
+        "fixed_angle": tr("Use #{name} in any box that takes an angle. A bare number is in the unit chosen here."),
+        "fixed_number": tr("Use #{name} in any box that takes a number. A bare number is in the unit chosen here.")}
+    if p.get("mtype") == "expression":
+        return tr("Any expression: a number, a quantity with units (2 * 3 mm), or text in quotes (\"Rev B\", "
+                  "\"PN-\" + #n) for sketch text.")
+    text = use.get(p.get("mtype")) or tr("Measured again on every rebuild, so whatever uses #{name} follows the "
+                                         "model.")
+    return text.format(name=p.get("name") or "name")
 
 
 _UP_TO_FIELDS = [
@@ -998,7 +1029,7 @@ SCHEMAS = {
         _num("radius", "Bend radius (inside)", visible=lambda p: p.get("own_radius"), minimum=0),
     ],
     "extrude": [
-        *_creation_fields("extrude"),
+        *_creation_fields("Faces and sketch regions to extrude"),
         _choice("end", "End type", [("blind", "Blind"), ("symmetric", "Symmetric"), ("through", "Through all")]
                 + F.UP_TO_LABELS),
         _num("depth", "Depth", visible=lambda p: p.get("end") not in ("through",) + F.UP_TO, minimum=1e-6),
@@ -1043,7 +1074,7 @@ SCHEMAS = {
              and p.get("creation", "solid") != "surface" and p.get("end2", "blind") not in F.UP_TO + ("symmetric",)),
     ],
     "revolve": [
-        *_creation_fields("revolve"),
+        *_creation_fields("Faces and sketch regions to revolve"),
         _sel("axis_sel", "Revolve axis (sketch line, edge or round face)", {"axis"}, multi=False),
         _choice("axis_std", "…or world axis / mate connector", _axis_options),
         *_new_mc_fields("axis_std"),
@@ -1109,14 +1140,14 @@ SCHEMAS = {
         _flip("flip", "Flip direction", inline="type", visible=lambda p: F.plane_type(p) is not None),
     ],
     "mirror": [
-        *_pattern_of("mirror"),
+        *_pattern_of("What to mirror"),
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to mirror", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
         _sel("plane_sel", "Mirror plane", {"plane"}, multi=False),
     ],
     "linear_pattern": [
-        *_pattern_of("pattern"),
+        *_pattern_of("What to pattern"),
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
@@ -1135,7 +1166,7 @@ SCHEMAS = {
         _flip("flip2", "Opposite second direction", inline="spacing2", visible=lambda p: p.get("second")),
     ],
     "circular_pattern": [
-        *_pattern_of("pattern"),
+        *_pattern_of("What to pattern"),
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
@@ -1146,7 +1177,7 @@ SCHEMAS = {
         _num("count", "Instance count", unit=""),
     ],
     "curve_pattern": [
-        *_pattern_of("pattern"),
+        *_pattern_of("What to pattern"),
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
@@ -1158,7 +1189,7 @@ SCHEMAS = {
         _check("keep_orientation", "Keep orientation (move only, don't turn with the path)"),
     ],
     "point_pattern": [
-        *_pattern_of("pattern"),
+        *_pattern_of("What to pattern"),
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
         _scope_field(lambda p: p.get("type", "parts") == "parts"),
         _sel("parts", "Parts to pattern", {"part"}, visible=lambda p: p.get("type", "parts") == "parts"),
@@ -1182,7 +1213,7 @@ SCHEMAS = {
               visible=lambda p: p.get("op") != "union" and p.get("offset")),
     ],
     "sweep": [
-        *_creation_fields("sweep"),
+        *_creation_fields("Faces and sketch regions to sweep"),
         _sel("path", "Sweep path (sketch curves or edges)", {"path"}),
         _choice("control", "Profile control", K.SWEEP_CONTROLS),
         _choice("lock_std", "Direction", [("X", "X axis"), ("Y", "Y axis"), ("Z", "Z axis")],
@@ -1414,15 +1445,7 @@ SCHEMAS = {
         {**_num("round_to", "Round to a multiple of (0 = don't)", minimum=0,
                 visible=lambda p: p.get("mtype") not in _mv().FIXED), "dims": "any"},
         _check("hide_preview", "Hide preview", visible=lambda p: p.get("mtype") not in _mv().FIXED),
-        {"t": "info", "key": "_info", "text": lambda p: (
-            "Use #" + str(p.get("name") or "name") + " in any box that takes a "
-            + {"fixed_length": "length", "fixed_angle": "angle", "fixed_number": "number"}.get(p.get("mtype"), "value")
-            + ". A bare number is in the unit chosen here.") if p.get("mtype") in ("fixed_length", "fixed_angle",
-                                                                                   "fixed_number") else
-            ("Any expression: a number, a quantity with units (2 * 3 mm), or text in quotes (\"Rev B\", "
-             "\"PN-\" + #n) for sketch text.") if p.get("mtype") == "expression" else
-            "Measured again on every rebuild, so whatever uses #" + str(p.get("name") or "name")
-            + " follows the model."},
+        {"t": "info", "key": "_info", "text": lambda p: _variable_info(p)},
     ],
     "variable": [
         {"t": "text", "key": "name", "label": "Name   #", "placeholder": "e.g. wall"},
@@ -1438,7 +1461,8 @@ SCHEMAS = {
                                          ("custom", "Custom size"), ("sketch", "Size of the sketch circles")]),
         _choice("size", "Size", [(x, x) for x in F.HOLE_SIZES],
                 visible=lambda p: p.get("standard") not in ("custom", "sketch")),
-        _choice("fit", "Fit", [("close", "Close"), ("normal", "Normal"), ("loose", "Loose")],
+        _choice("fit", "Fit", [("close", N_("Close", "hole fit")), ("normal", N_("Normal", "hole fit")),
+                               ("loose", "Loose")],
                 visible=lambda p: p.get("standard") == "clearance"),
         _num("diameter", "Hole diameter", minimum=1e-6, visible=lambda p: p.get("standard") == "custom"),
         _choice("style", "Hole style", [("simple", "Simple"), ("counterbore", "Counterbore"),
@@ -1772,10 +1796,10 @@ class PreviewSlider(QWidget):
         h = QHBoxLayout(self)
         h.setContentsMargins(0, 2, 0, 0)
         h.setSpacing(6)
-        name = QLabel("Preview")
+        name = QLabel(tr("Preview"))
         name.setStyleSheet("color:#4b5563;")          # (colours from theme.INLINE_MAP: readable in the dark theme)
         h.addWidget(name)
-        self.before, self.after = QLabel("Before"), QLabel("After")
+        self.before, self.after = QLabel(tr("Before")), QLabel(tr("After"))
         for lab in (self.before, self.after):
             lab.setStyleSheet("color:#6a737d; font-size:11px;")
         self.slider = QSlider(Qt.Horizontal)
@@ -1786,9 +1810,9 @@ class PreviewSlider(QWidget):
         self.slider.setTickInterval(self.STEPS // 2)
         main.viewport.set_preview_mix(main.viewport.DEFAULT_PREVIEW_MIX)
         self.slider.setValue(round(main.viewport.preview_mix * self.STEPS))
-        self.slider.setToolTip("Slide left to see the model before this feature, right to see it after "
-                               "(double-click: back to the middle)")
-        self.slider.setAccessibleName("Preview, from before this feature to after it")
+        self.slider.setToolTip(tr("Slide left to see the model before this feature, right to see it after "
+                               "(double-click: back to the middle)"))
+        self.slider.setAccessibleName(tr("Preview, from before this feature to after it"))
         self.slider.valueChanged.connect(self._moved)
         self.slider.installEventFilter(self)
         h.addWidget(self.before)
@@ -1822,6 +1846,14 @@ class _ResizableFrame(QFrame):
         self._rz = None
         self.setMouseTracking(True)
         self.setFixedWidth(self._w)
+
+    def _widen_for_ticks(self):
+        """Unless you've set a width by dragging: wide enough for the longest tick box (their text can't wrap)."""
+        if type(self).__name__ not in self._remembered_width:
+            m = self.layout().contentsMargins()
+            need = max((cb.sizeHint().width() for cb in self.findChildren(QCheckBox)), default=0)
+            self._w = max(self._w, min(500, need + m.left() + m.right() + 2))
+            self.setFixedWidth(self._w)
 
     def _fit(self):
         lay = self.layout()
@@ -1946,6 +1978,7 @@ class FeatureDialog(_ResizableFrame):
         sh.setColor(QColor(0, 0, 0, 60))
         self.setGraphicsEffect(sh)
         self._build()
+        self._widen_for_ticks()
         if is_new and self.ftype == "hole":
             # with parts hidden, a new hole drills the ones you can see (#80) — the box shows which, and a hidden
             # part can be added to it. (Otherwise none picked: all of them, as before.)
@@ -2005,10 +2038,10 @@ class FeatureDialog(_ResizableFrame):
                                  "QLineEdit:focus { border: 1px solid #1f6fd1; background: white; }")
         head.addWidget(self.title, 1)
         ok = dialog_button(QToolButton(), "ok")
-        ok.setToolTip("Accept (Enter)")
+        ok.setToolTip(tr("Accept (Enter)"))
         ok.clicked.connect(self.accept)
         cancel = dialog_button(QToolButton(), "cancel")
-        cancel.setToolTip("Cancel (Esc)")
+        cancel.setToolTip(tr("Cancel (Esc)"))
         cancel.clicked.connect(self.reject)
         head.addWidget(ok)
         head.addWidget(cancel)
@@ -2056,6 +2089,7 @@ class FeatureDialog(_ResizableFrame):
         lay.addWidget(self.preview_slider)
 
     def _make_row(self, spec, p):
+        spec = _translated(spec)
         t = spec["t"]
         if t == "ops":
             w = _SegmentRow()
@@ -2120,6 +2154,7 @@ class FeatureDialog(_ResizableFrame):
         h.setContentsMargins(0, 0, 0, 0)
         if t == "flip":                                   # an arrow button on a row of its own
             lab = QLabel(spec["label"])
+            lab.setWordWrap(True)
             lab.setStyleSheet("color:#4b5563;")
             h.addWidget(lab, 1)
             h.addWidget(self._flip_button(spec, p))
@@ -2132,6 +2167,7 @@ class FeatureDialog(_ResizableFrame):
             self.widgets[spec["key"]] = cb
             return row
         lab = QLabel(spec["label"])
+        lab.setWordWrap(True)                             # (a long one goes on two lines rather than being cut off)
         lab.setStyleSheet("color:#4b5563;")
         h.addWidget(lab, 1)
         if t == "num":
@@ -2145,8 +2181,8 @@ class FeatureDialog(_ResizableFrame):
             select_on_click(ed)                 # a click takes the whole value, to type over it (Onshape)
             if unit:
                 ed.setPlaceholderText(unit)
-                ed.setToolTip(f"Value in {unit}. Expressions, units and variables work: '25/2', '1 in', '25 mm', "
-                              "'#wall * 2'.")
+                ed.setToolTip(tr("Value in {unit}. Expressions, units and variables work: '25/2', '1 in', '25 mm', "
+                              "'#wall * 2'.").format(unit=unit))
 
             want = spec.get("dims") or ("length" if spec["key"] in self.__dict__.get("_len_keys", ()) else
                                         {"deg": "angle", "": "number"}.get(unit, "any"))
@@ -2230,7 +2266,7 @@ class FeatureDialog(_ResizableFrame):
             return row
         if t == "sketch_choice":
             cb = QComboBox()
-            cb.addItem("— none —", None)
+            cb.addItem(tr("— none —"), None)
             for fid, sr in self.base_state.sketches.items():
                 f = self.doc.feature(fid)
                 if f and any(e["type"] in ("point", "circle") for e in sr.sketch.entities.values()):
@@ -2247,7 +2283,7 @@ class FeatureDialog(_ResizableFrame):
                     self._default_hole_size(p)
             cb.setCurrentIndex(max(0, cb.findData(p.get(spec["key"]))))
             cb.currentIndexChanged.connect(lambda i, cb=cb, k=spec["key"]: self._choose_sketch(cb.itemData(i)))
-            cb.setToolTip("Holes go at this sketch's points and circle centres. You can also just click the sketch.")
+            cb.setToolTip(tr("Holes go at this sketch's points and circle centres. You can also just click the sketch."))
             self._sketch_cb = cb
             h.addWidget(cb)
             return row
@@ -2261,7 +2297,7 @@ class FeatureDialog(_ResizableFrame):
         b.setAutoRaise(True)
         b.setIconSize(QSize(20, 20))
         b.setChecked(bool(p.get(spec["key"])))
-        b.setProperty("flip_label", spec["label"])
+        b.setProperty("flip_label", tr(spec["label"]))
         _flip_look(b)
         b.toggled.connect(lambda v, b=b, k=spec["key"]: (_flip_look(b), self._set(k, v)))
         self.widgets[spec["key"]] = b
@@ -2290,13 +2326,13 @@ class FeatureDialog(_ResizableFrame):
             name = QLabel(f"{i + 1}. {item_label(self.doc, (t['kind'], t['ref']))}")
             name.setStyleSheet("color:#4b5563;")
             h.addWidget(name, 1)
-            cb = QCheckBox("Keep both sides")
+            cb = QCheckBox(tr("Keep both sides"))
             cb.setChecked(bool(t.get("both", True)))
             cb.toggled.connect(lambda on, i=i: self._split_set(i, "both", on))
             h.addWidget(cb)
             fl = QToolButton()
-            fl.setText("⇅ Flip")
-            fl.setToolTip("Keep the other side (or drag the arrow across)")
+            fl.setText(tr("⇅ Flip"))
+            fl.setToolTip(tr("Keep the other side (or drag the arrow across)"))
             fl.setVisible(not t.get("both", True))
             fl.clicked.connect(lambda _=False, i=i: self._split_set(i, "flip", None))
             h.addWidget(fl)
@@ -2320,7 +2356,7 @@ class FeatureDialog(_ResizableFrame):
         if self.ftype == "split":
             self._split_rows()
         for spec, lab in self._info_rows:
-            txt = spec["text"](p, self) if spec.get("dialog") else spec["text"](p)
+            txt = tr(spec["text"](p, self) if spec.get("dialog") else spec["text"](p))
             lab.setText(txt)
             w_ = max(min(lab.width() if lab.width() > 50 else 10 ** 6, self.width() - 24), 200)
             lab.setMinimumHeight(lab.heightForWidth(w_) if txt else 0)     # wrapped text gets all its lines
@@ -2403,9 +2439,9 @@ class FeatureDialog(_ResizableFrame):
         else:
             shown = str(value)
         self._create_offer = {"key": key, "name": name, "kind": kind, "value": value, "redo": redo, "ed": ed}
-        self.create_btn.setText(f"+  Create #{name} = {shown}   (Enter)")
-        self.create_btn.setToolTip(f"Add a Variable #{name} just before this feature, set to {shown} (what this "
-                                   "box had) — change its value later in the feature list")
+        self.create_btn.setText(tr("+  Create #{name} = {shown}   (Enter)").format(name=name, shown=shown))
+        self.create_btn.setToolTip(tr("Add a Variable #{name} just before this feature, set to {shown} (what this "
+                                   "box had) — change its value later in the feature list").format(name=name, shown=shown))
         self.create_btn.show()
         self.adjustSize()
 
@@ -3715,22 +3751,22 @@ class SketchDialog(_ResizableFrame):
                                  "QLineEdit:focus { border: 1px solid #1f6fd1; background: white; }")
         head.addWidget(self.title, 1)
         ok = dialog_button(QToolButton(), "ok")
-        ok.setToolTip("Finish sketch")
+        ok.setToolTip(tr("Finish sketch"))
         ok.clicked.connect(self.accepted.emit)
         cancel = dialog_button(QToolButton(), "cancel")
-        cancel.setToolTip("Cancel sketch")
+        cancel.setToolTip(tr("Cancel sketch"))
         cancel.clicked.connect(self.rejected.emit)
         head.addWidget(ok)
         head.addWidget(cancel)
         lay.addLayout(head)
-        self.plane_field = SelectionField("plane", "Sketch plane", {"plane"}, multi=False)
+        self.plane_field = SelectionField("plane", tr("Sketch plane"), {"plane"}, multi=False)
         self.plane_field.activated.connect(self._activate)
         # its plane taken out (the ×): the box waits for another one straight away (#88)
         self.plane_field.changed.connect(lambda: None if self.plane_field.items else self._activate(self.plane_field))
         lay.addWidget(self.plane_field)
-        self.show_cons = QCheckBox("Show constraints")
+        self.show_cons = QCheckBox(tr("Show constraints"))
         self.show_cons.setChecked(True)
-        self.show_regions = QCheckBox("Show sketch regions")
+        self.show_regions = QCheckBox(tr("Show sketch regions"))
         self.show_regions.setChecked(True)
         lay.addWidget(self.show_cons)
         lay.addWidget(self.show_regions)

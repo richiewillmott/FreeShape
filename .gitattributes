@@ -18,3 +18,4 @@
 *.stp binary
 *.brep binary
 *.pdf binary
+*.qm binary
