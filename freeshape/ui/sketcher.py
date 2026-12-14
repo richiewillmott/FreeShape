@@ -1486,6 +1486,13 @@ class Sketcher:
     def delete_selection(self):
         if not self.selection:
             return
+        # a tool part-way through starts again, as after Esc: what it had begun may be among what goes (a line's start
+        # always is, being a point no curve uses yet), and its next click would look for it (a KeyError)
+        self.drop_unused_line_start()       # (first, so the undo step below hasn't the line's lone start in it)
+        self._reset_tool_state()
+        self._drag = None                   # (nor is what the mouse was dragging held on to)
+        if not self.selection:
+            return                          # (all that was selected was what the line's first click had made)
         self.push_undo()
         self.sk.delete(self.selection)
         self.selection = []
