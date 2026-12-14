@@ -117,7 +117,7 @@ def pick_to_item(vp, pick: Pick, want: set):
         if "face" in want:
             return ("face", F.make_ref(pid, face, "face", shape))
         if "plane" in want:
-            pl = K.planar_face_plane(face)
+            pl = K.planar_face_plane(face, outward=True)
             if pl is not None:
                 origin = np.asarray(pl.origin, float)
                 if "sketch_plane" in want:

@@ -1374,10 +1374,11 @@ class MainWindow(QMainWindow):
                 shape = vp.part_shapes.get(pk.key[0])
                 where = part_name(pk.key[0])
                 if pk.kind == "face":
-                    info = K.face_info(K.faces(shape)[pk.key[1]])
+                    face = K.faces(shape)[pk.key[1]]
+                    info = K.face_info(face)
                     kind = {0: "flat", 1: f"cylinder Ø{U.num(2 * info.get('r', 0))}", 2: "cone", 3: "sphere",
                             4: "torus"}.get(info.get("type"), "curved")
-                    n = info.get("n")
+                    n = K.outward_normal(face)
                     if n is not None:                    # which way a flat face looks, to tell them apart
                         n = np.asarray(n, float)
                         i = int(np.argmax(np.abs(n)))
@@ -2159,7 +2160,7 @@ class MainWindow(QMainWindow):
             if shape is None:
                 return None
             face = K.faces(shape)[pk.key[1]]
-            pl = K.planar_face_plane(face)
+            pl = K.planar_face_plane(face, outward=True)
             if pl is None:
                 return None
             # the face's straight edges, longest first: the view lines up with them
@@ -2821,7 +2822,7 @@ class MainWindow(QMainWindow):
                 if pk.kind == "face":
                     shp = self.viewport.part_shapes.get(pk.key[0])
                     if shp is not None:
-                        chosen = K.planar_face_plane(K.faces(shp)[pk.key[1]])
+                        chosen = K.planar_face_plane(K.faces(shp)[pk.key[1]], outward=True)
                         if chosen is not None:
                             break
             for pk in self.viewport.selection if not self.is_asm else ():

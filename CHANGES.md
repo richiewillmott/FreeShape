@@ -21,8 +21,10 @@
   not at all. They are now matched up together. Files made before this are put right when opened.
 - **Overlapping sketch shapes extrude and revolve as one** (#150) — circles and rectangles drawn over one another, all
   picked, could give an extra part of nonsense size or "Feature produced no solid", also with Up to face.
-- **Move face works on mirrored parts** (#150) — it did nothing on the flat faces of the mirrored half. Thanks to Tanops
-  for the list of cases, with files, behind these three.
+- **Move face works on mirrored parts** (#150) — it did nothing on the flat faces of the mirrored half.
+- **Sketches and extrudes on a mirrored part's faces go outwards** (#150) — like those on any other face, and so do
+  planes and directions picked from one; they went into the part. What you have already made stays as it was: pick
+  the face again to turn it round. Thanks to Tanops for the list of cases, with files, behind these four.
 
 ## 3.2.0
 

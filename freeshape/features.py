@@ -247,9 +247,17 @@ class ModelState:
 
 # --------------------------------------------------------------------------- reference resolution
 
+def ref_outward(ref) -> bool:
+    """Does this face pick mean the way the face really looks? On a mirrored face, picks made before that was put
+    right (#150) went the other way, into the part: the sketches and extrudes made from them stay as they were."""
+    return bool(ref.get("out"))
+
+
 def make_ref(part_id, sub, kind, part_shape=None):
     info = K.face_info(sub) if kind == "face" else K.edge_info(sub)
     ref = {"part": part_id, **info}
+    if kind == "face" and "n" in info:
+        ref["out"] = True
     if part_shape is not None:
         lo, hi = K.bbox(part_shape)
         ref["bb"] = [lo.tolist(), hi.tolist()]
@@ -441,7 +449,7 @@ def resolve_plane(state: ModelState, ref) -> K.Plane:
         return state.planes[ref["fid"]]
     if kind == "face":
         _, f = resolve(state, ref["face"], "face")
-        pl = K.planar_face_plane(f)
+        pl = K.planar_face_plane(f, ref_outward(ref["face"]))
         if pl is None:
             raise K.KernelError("Face is not planar")
         # keep the stored sketch origin/x so sketches don't jump when the face changes size
@@ -937,7 +945,7 @@ def resolve_axis(state: ModelState, ref):
         return ax
     if kind == "face_normal":                  # a flat face, as a direction (#91): square to it
         _, f = resolve(state, ref["face"], "face")
-        pl = K.planar_face_plane(f)
+        pl = K.planar_face_plane(f, ref_outward(ref["face"]))
         if pl is None:
             raise K.KernelError("That face isn't flat — pick a flat face, a plane, an edge or an axis")
         return np.asarray(K.face_info(f)["c"], float), np.asarray(pl.normal, float)
@@ -1179,7 +1187,7 @@ def _profiles(state, p):
 def _profile_normal(state, p, profs):
     if p.get("regions"):
         return state.sketches[p["regions"][0]["sketch"]].plane.normal
-    pl = K.planar_face_plane(profs[0])
+    pl = K.planar_face_plane(profs[0], bool(p.get("faces")) and ref_outward(p["faces"][0]))
     if pl is None:
         raise K.KernelError("Profile face must be planar")
     return pl.normal

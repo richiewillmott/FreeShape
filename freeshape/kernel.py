@@ -505,7 +505,9 @@ def vertex_points(shape):
     return _vertices_np(shape)
 
 
-def planar_face_plane(face) -> Plane | None:
+def planar_face_plane(face, outward=False) -> Plane | None:
+    """The plane a flat face lies in; None if it isn't flat. outward: its normal is the way the face really looks,
+    on a mirrored face too (see outward_normal)."""
     ad = BRepAdaptor_Surface(face)
     if ad.GetType() != GeomAbs_Plane:
         return None
@@ -514,6 +516,8 @@ def planar_face_plane(face) -> Plane | None:
     n = _np(pos.Direction())
     x = _np(pos.XDirection())
     if face.Orientation() == TopAbs_REVERSED:
+        n = -n
+    if outward and not pos.Direct():
         n = -n
     g = GProp_GProps()
     BRepGProp.SurfaceProperties_s(face, g)
@@ -2080,8 +2084,8 @@ def delete_faces(shape, faces, mode="heal"):
 
 def outward_normal(face) -> np.ndarray | None:
     """The way a solid's flat face really looks, out of the solid; None if it isn't flat. face_info()["n"] and
-    planar_face_plane() take it from the plane's axis, which on a mirrored face points into the solid; saved picks
-    and sketches rely on that, so those are left as they are (#150)."""
+    planar_face_plane() take it from the plane's axis, which on a mirrored face points into the solid; picks, sketches
+    and extrudes saved before rely on that, so those are left as they are (#150; see features.ref_outward)."""
     ad = BRepAdaptor_Surface(face)
     if ad.GetType() != GeomAbs_Plane:
         return None
