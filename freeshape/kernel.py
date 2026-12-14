@@ -1948,6 +1948,58 @@ def _natural_faces_rebuilt(shape):
     return sol, mapping
 
 
+def _shell_at_fillet(shape, opening, t):
+    """Cut a cavity made by offsetting the solid and extending its opening."""
+    info = face_info(opening)
+    if "n" not in info or len(solids(shape)) != 1:
+        return None
+    n, c = np.array(info["n"]), np.array(info["c"])
+    rounds = []
+    for edge in edges(opening):
+        neighbours = [f for f in _faces_at_edge(shape, edge) if not f.IsSame(opening)]
+        if len(neighbours) != 1:
+            return None
+        face = neighbours[0]
+        side = face_info(face)
+        if "n" in side and abs(n @ side["n"]) < 1e-7:
+            continue
+        # A convex round tangent to the opening has its axis one radius below it.
+        if ("r" not in side or abs(n @ side["axis"]) > 1e-7
+                or abs(n @ (c - side["axis_p"]) - side["r"]) > 1e-6):
+            return None
+        rounds.append(face)
+    if not rounds:
+        return None
+
+    def extend(body, depth):
+        caps = []
+        for face in faces(body):
+            fi = face_info(face)
+            if "n" in fi and n @ fi["n"] > 1 - 1e-9 and abs(n @ (c - fi["c"]) - depth) < 1e-6:
+                caps.append(face)
+        if len(caps) != 1 or len(solids(body)) != 1:
+            raise KernelError("Could not identify the opening")
+        grown = move_face(body, caps[0], t)
+        if not math.isclose(volume(grown) - volume(body), t * face_info(caps[0])["area"], rel_tol=1e-7):
+            raise KernelError("Could not extend the opening")
+        return grown
+
+    # A round no larger than the wall disappears on the inside only. If all
+    # disappear, extend first so a deep wall doesn't collapse the closed offset.
+    small = [f for f in rounds if face_info(f)["r"] <= t]
+    body = delete_faces(shape, small) if small else shape
+    if len(small) == len(rounds):
+        cavity = offset_solid(extend(body, 0), -t)
+    else:
+        cavity = extend(offset_solid(body, -t), t)
+    if len(solids(cavity)) != 1 or not is_valid(cavity):
+        return None
+    tray = cut(shape, cavity, check=True)
+    if len(solids(tray)) == 1 and math.isclose(volume(shape) - volume(tray), volume(cavity), rel_tol=1e-7):
+        return tray
+    return None
+
+
 def shell(shape, remove_faces, thickness: float, outward=False):
     if thickness <= 0:
         raise KernelError("Thickness must be positive")
@@ -1963,6 +2015,12 @@ def shell(shape, remove_faces, thickness: float, outward=False):
             idx = [next((i for i, x in enumerate(fs) if x.IsSame(f)), None) for f in remove_faces]
             if None not in idx:
                 out = _thick_solid(sol, [mapping[i] for i in idx], off)
+    # OpenCascade can report success yet return the original solid at a tangent rim.
+    if out is not None and not outward and len(remove_faces) == 1 and math.isclose(volume(out), volume(shape)):
+        try:
+            out = _shell_at_fillet(shape, remove_faces[0], thickness)
+        except KernelError:
+            out = None
     if out is None:
         raise KernelError("Shell failed — try a smaller thickness")
     return out
@@ -2076,16 +2134,17 @@ def offset_solid(shape, distance, face_list=None):
                 out = mk.Shape()
     except Exception:
         out = None
+    if out is not None and out.IsNull():
+        out = None
     if out is not None:
         sols = solids(out)
         if not sols:
             from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
-            from OCP.TopoDS import TopoDS
             try:
                 shells = []
                 ex = TopExp_Explorer(out, TopAbs_SHELL)
                 while ex.More():
-                    shells.append(TopoDS.Shell_s(ex.Current()))
+                    shells.append(_as_shell(ex.Current()))
                     ex.Next()
                 sols = [BRepBuilderAPI_MakeSolid(sh).Solid() for sh in shells]
             except Exception:
