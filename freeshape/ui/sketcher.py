@@ -501,6 +501,8 @@ class Sketcher:
         if anchor_uv is not None:
             cands.append((None, np.asarray(anchor_uv, float)))
         for ref in self._infer_src:
+            if SS.ref_uses(ref, exclude):
+                continue                    # (a dragged point isn't lined up with itself, or what moves with it)
             s_uv = self._src_uv(ref)
             if s_uv is not None:
                 cands.append((ref, s_uv))
@@ -829,7 +831,7 @@ class Sketcher:
 
     def _drag_point_snap(self, vp, x, y, pid):
         """(uv, snap) for point pid dragged to screen (x, y): snapped to a point, curve, midpoint … if one is near,
-        else (the plain mouse position, None). The horizontal / vertical guides show but add nothing."""
+        else (the mouse position, on any horizontal / vertical guide it is near, None)."""
         uv, snap = self.snap(vp, x, y, exclude=self._drag_exclude(pid))
         if snap is not None and snap[0] == "tan":
             snap = ("on", snap[1])
@@ -859,6 +861,34 @@ class Sketcher:
             sk.__dict__.update(Sketch.from_dict(saved).__dict__)
             sk.solve(ignore=bad0)
             self._flash(vp, "Not joined there: the sketch's other constraints don't allow it")
+
+    def _keep_true_guides(self, vp, pid):
+        """After a drag's solve: the marker sits on the point where it really is (its constraints may keep it from
+        the mouse), and only the guides it is really level with or above / below stay (#151)."""
+        q = np.array(self.sk.points[pid], float)
+        self.cursor_uv = q
+        P = np.array(self.scr(vp, q), float)
+        off = lambda ref_uv, axis: SS.axis_distance(lambda a: self.scr(vp, a), ref_uv, P, axis)
+        self.infer_hits = [(s, a) for s, a in self.infer_hits if a not in ("H", "V") or off(s, a) <= 1.0]
+        kept = {a for _s, a in self.infer_hits}
+        self._infer_cons = [(t, ref) for t, ref in self._infer_cons if ("H" if t == "horizontal" else "V") in kept]
+
+    def _hold_to_guides(self, pid, cons, bad0=()):
+        """A dragged point let go on a horizontal / vertical guide: constrained to the point the guide comes from, as
+        a point drawn there would be (#151). A guide the sketch's other constraints already keep it on, or won't
+        allow, adds nothing."""
+        for ctype, ref in cons:
+            sk = self.sk
+            saved = sk.to_dict()
+            src = self._source_point(ref)
+            if src is None or src == pid:
+                continue
+            sk.solve(ignore=bad0)
+            free = sk.status.get("dof", 0)
+            c = sk.add_constraint(ctype, src, pid)
+            if not self._solve_without_new_failures(bad0, keep=[c["id"]]) or sk.status.get("dof", 0) >= free:
+                sk.__dict__.update(Sketch.from_dict(saved).__dict__)
+                sk.solve(ignore=bad0)
 
     # ---- picked with Select besides the sketch's own points and curves (#121): its areas (the blue regions), for
     # Extrude / Revolve / Sweep from the sketch to use, and parts' edges, corners and faces, for Use (U) to project.
@@ -1168,7 +1198,7 @@ class Sketcher:
             # curve, midpoint …; held there when let go. Shift: no snapping, as when drawing (#117)
             self._snap_disabled = bool(e is not None and e.modifiers() & Qt.ShiftModifier)
             s_uv, snap = self._drag_point_snap(vp, x, y, i)
-            d["snap"] = snap
+            d["snap"], d["cons"] = snap, ()
             target = np.asarray(s_uv, float) if s_uv is not None and (snap is not None or self.infer_hits) else \
                 np.array(base.points[i]) + delta
             self.cursor_uv, self.snap_info = target, snap
@@ -1195,6 +1225,9 @@ class Sketcher:
                 if eid in sk.entities and "r" in ent:
                     sk.entities[eid]["r"] = ent["r"]
             sk.solve(ignore=d.get("bad0", ()))
+        if kind == "point":
+            self._keep_true_guides(vp, i)
+            d["cons"] = tuple(self._infer_cons)
         self._notify_change(False)
 
     def _box_pick(self, vp, box, additive):
@@ -1247,6 +1280,8 @@ class Sketcher:
             if d.get("pushed"):
                 if d["kind"] == "point" and d.get("snap") is not None:
                     self._hold_dragged(vp, d["id"], d["snap"], d.get("bad0", ()))     # (#117)
+                if d["kind"] == "point" and d.get("cons"):
+                    self._hold_to_guides(d["id"], d["cons"], d.get("bad0", ()))       # (#151)
                 self.snap_info, self.infer_hits, self.model_hover = None, [], None
                 self.changed(True)
             elif d.get("toggle") and not moved:
