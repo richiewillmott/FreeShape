@@ -797,6 +797,56 @@ def _region_score(info, r, bb):
     return s
 
 
+def _note_twins(infos):
+    """Regions bounded by the very same curves (the two halves of a circle with a line across it) can only be told
+    apart by where they lie: each is given all their places, so that when the sketch is resized they can be matched
+    up together (#150)."""
+    groups = {}
+    for info in infos:
+        if info.get("outer"):
+            groups.setdefault(tuple(info["outer"]), []).append(info)
+    for same in groups.values():
+        if len(same) > 1:
+            places = [[*map(float, i["c"]), float(i["area"])] for i in same]
+            for i, info in enumerate(same):
+                info["twins"], info["twin"] = places, i
+    return infos
+
+
+def _match_twins(places, bb0, infos, bb1):
+    """Which region each of `places` ([x, y, z, area], as they were picked) is now, matched all together so that no
+    two get the same one, as indices into infos. Squared distances: the best match then keeps the regions in the same
+    order however far they all moved."""
+    from scipy.optimize import linear_sum_assignment
+    old, new = np.array([q[:3] for q in places], float), np.array([i["c"] for i in infos], float)
+    a0, a1 = np.array([q[3] for q in places], float), np.array([i["area"] for i in infos], float)
+    size = ((a0[:, None] - a1[None, :]) / np.maximum(np.maximum(a0[:, None], a1[None, :]), 1e-9)) ** 2
+    scale = max(float(np.mean(a0)), 1e-9)
+    costs = [((old[:, None] - new[None, :]) ** 2).sum(2) / scale + size]
+    if bb0 is not None and bb1 is not None:                  # (or by where they lie within the whole sketch)
+        u, v = np.array([_norm_pos(q, bb0) for q in old]), np.array([_norm_pos(q, bb1) for q in new])
+        costs.append(((u[:, None] - v[None, :]) ** 2).sum(2) + size)
+    picks = [(float(c[rows, cols].sum()), cols) for c in costs for rows, cols in [linear_sum_assignment(c)]]
+    return [int(i) for i in min(picks, key=lambda t: t[0])[1]]
+
+
+def _twin_of(r, refs, same, bb):
+    """The face for ref r among `same` regions [(face, info)], all bounded by the same curves as it was: matched
+    together with the others like it. None when there's nothing to match it with."""
+    infos = [info for _f, info in same]
+    if len(r.get("twins") or ()) == len(same):
+        return same[_match_twins(r["twins"], r.get("bb"), infos, bb)[r["twin"]]][0]
+    places = []                                              # (files from before the twins were noted down)
+    for q in refs:
+        at = [*map(float, q["c"]), float(q["area"])]
+        if q["sketch"] == r["sketch"] and q.get("outer") == r["outer"] and at not in places:
+            places.append(at)
+    if not 1 < len(places) <= len(same):
+        return None
+    mine = places.index([*map(float, r["c"]), float(r["area"])])
+    return same[_match_twins(places, r.get("bb"), infos, bb)[mine]][0]
+
+
 def resolve_regions(state: ModelState, refs):
     out = []
     for r in refs:
@@ -817,6 +867,10 @@ def resolve_regions(state: ModelState, refs):
                 out.append(same[0][0])
                 continue
             if same:
+                twin = _twin_of(r, refs, same, sk.bb)
+                if twin is not None:
+                    out.append(twin)
+                    continue
                 pairs = same
             else:
                 # a line drawn across it: keep all of it — its pieces, joined back into one face
@@ -1111,7 +1165,7 @@ def run_sketch(state, f):
     bb = K.bbox(K.compound(regions)) if regions else None
     outers = region_outers(sk, plane, regions)
     state.sketches[f["id"]] = SketchResult(plane, sk, regions,
-                                           [region_signature(r, o) for r, o in zip(regions, outers)], bb)
+                                           _note_twins([region_signature(r, o) for r, o in zip(regions, outers)]), bb)
 
 
 def _profiles(state, p):
@@ -1205,7 +1259,7 @@ def run_extrude(state, f):
         same code for the first and the second end."""
         if end_type in UP_TO:
             q = dict(p, end=end_type, up_to=up_to, offset=offset)
-            body = K.combine([_sweep_up_to(state, q, prof, "extrude", direction) for prof in profs])
+            body = K.swept_together(profs, lambda prof: _sweep_up_to(state, q, prof, "extrude", direction))
         else:
             body = K.extrude(profs, direction, through_len() if end_type == "through" else length)
         if angle:
@@ -1488,7 +1542,7 @@ def run_revolve(state, f):
         d = -d
     end = p.get("end", "full")
     if end in UP_TO:
-        body = K.combine([_sweep_up_to(state, p, prof, "revolve", (a, d)) for prof in profs])
+        body = K.swept_together(profs, lambda prof: _sweep_up_to(state, p, prof, "revolve", (a, d)))
         if p.get("mirror_end"):
             # symmetric: the same revolve mirrored over the sketch plane (the plane of the profile and axis)
             nn = BO.profile_normal(state, p, profs)

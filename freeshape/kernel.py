@@ -883,6 +883,48 @@ def _vertices_np(shape):
 
 # --------------------------------------------------------------------------- solid features
 
+def _any_touch(shapes) -> bool:
+    """Might any two of these touch, going by their boxes? (The letters of a text don't.)"""
+    boxes = [bbox(s) for s in shapes]
+    lo, hi = np.array([b[0] for b in boxes], float), np.array([b[1] for b in boxes], float)
+    near = np.all((lo[:, None] <= hi[None, :] + 1e-6) & (lo[None, :] <= hi[:, None] + 1e-6), axis=2)
+    return int(near.sum()) > len(boxes)
+
+
+def swept_together(profile_faces, sweep):
+    """Each profile swept (sweep(face) -> shape) and the results joined. Where OpenCascade joins them wrongly — many
+    touching regions of one sketch can give a missing or an endless piece (#150) — the profiles are joined first and
+    then swept, if that comes to the volume they have between them."""
+    parts = [sweep(f) for f in profile_faces]
+    if len(parts) < 2 or not all(solids(s) for s in parts) or not _any_touch(profile_faces):
+        return combine(parts)
+    vols = [volume(s) for s in parts]
+    total = sum(vols)
+    tol = (3e-4 if any(_has_freeform(s) for s in parts) else 1e-6) * total + 1e-9      # (as exact as volume() is)
+    whole = failed = None
+    try:
+        whole = combine(parts)
+        v = volume(whole)
+        if abs(v - total) <= tol and is_valid(whole):
+            return whole
+        wrong = not (max(vols) - tol <= v <= total + tol)
+    except KernelError as exc:
+        failed, wrong = exc, True
+    try:                                        # (profiles that overlap also come to less than their total)
+        outline = profile_faces[0]
+        for f in profile_faces[1:]:
+            outline = fuse(outline, f)
+        again = combine([sweep(f) for f in faces(outline)])
+        v = volume(again)
+        if (abs(v - total) <= tol or (wrong and max(vols) - tol <= v <= total + tol)) and is_valid(again):
+            return again
+    except KernelError:
+        pass
+    if failed is not None:
+        raise failed
+    return whole
+
+
 def extrude(profile_faces, direction: np.ndarray, depth: float, symmetric=False, depth2: float = 0.0):
     if not profile_faces:
         raise KernelError("Select sketch regions or a planar face to extrude")
@@ -890,8 +932,8 @@ def extrude(profile_faces, direction: np.ndarray, depth: float, symmetric=False,
         raise KernelError("Depth must be non-zero")
     d = np.asarray(direction, float)
     d = d / np.linalg.norm(d)
-    results = []
-    for f in profile_faces:
+
+    def sweep(f):
         start = f
         if symmetric:
             total = depth
@@ -906,8 +948,8 @@ def extrude(profile_faces, direction: np.ndarray, depth: float, symmetric=False,
         mk.Build()
         if not mk.IsDone():
             raise KernelError("Extrude failed")
-        results.append(mk.Shape())
-    return combine(results)
+        return mk.Shape()
+    return swept_together(profile_faces, sweep)
 
 
 def revolve(profile_faces, axis_p, axis_d, angle_deg: float, symmetric=False, back: float = 0.0):
@@ -915,9 +957,9 @@ def revolve(profile_faces, axis_p, axis_d, angle_deg: float, symmetric=False, ba
     if not profile_faces:
         raise KernelError("Select sketch regions to revolve")
     ax = gp_Ax1(_pnt(axis_p), _dir(axis_d))
-    out = []
     ang = math.radians(angle_deg)
-    for f in profile_faces:
+
+    def sweep(f):
         start = f
         if symmetric and angle_deg < 360:
             start = rotate(f, axis_p, axis_d, -angle_deg / 2)
@@ -930,8 +972,8 @@ def revolve(profile_faces, axis_p, axis_d, angle_deg: float, symmetric=False, ba
         mk.Build()
         if not mk.IsDone():
             raise KernelError("Revolve failed (does the profile cross the axis?)")
-        out.append(mk.Shape())
-    return combine(out)
+        return mk.Shape()
+    return swept_together(profile_faces, sweep)
 
 
 # --------------------------------------------------------------------------- "up to" end conditions
@@ -2036,12 +2078,23 @@ def delete_faces(shape, faces, mode="heal"):
     raise KernelError("Unknown delete-face mode")
 
 
+def outward_normal(face) -> np.ndarray | None:
+    """The way a solid's flat face really looks, out of the solid; None if it isn't flat. face_info()["n"] and
+    planar_face_plane() take it from the plane's axis, which on a mirrored face points into the solid; saved picks
+    and sketches rely on that, so those are left as they are (#150)."""
+    ad = BRepAdaptor_Surface(face)
+    if ad.GetType() != GeomAbs_Plane:
+        return None
+    pos = ad.Plane().Position()
+    n = _np(pos.Direction())
+    return -n if (face.Orientation() == TopAbs_REVERSED) == pos.Direct() else n
+
+
 def move_face(shape, face, distance):
     """Push (distance > 0) or pull (distance < 0) a flat face along its normal, growing or cutting the body."""
-    info = face_info(face)
-    if "n" not in info:
+    n = outward_normal(face)
+    if n is None:
         raise KernelError("Move face works on flat faces")
-    n = np.array(info["n"], float)
     if abs(distance) < 1e-9:
         return shape
     if distance > 0:
