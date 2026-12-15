@@ -16,6 +16,15 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Ctrl+C / Ctrl+V in a sketch** (#145) — select sketch curves or points, Ctrl+C, then Ctrl+V: a copy appears
+  under the mouse and follows it until a click puts it down, as in Onshape. Esc takes it away. The copy keeps the
+  constraints and dimensions between its own pieces, but not those tying it to the rest of the sketch. It can be
+  pasted into another sketch too. Outside a sketch, Ctrl+C / Ctrl+V still copy features. Thanks to Tanops for
+  reporting it and otaolafranc for asking.
+- **Select other… while a feature is open** (#112) — right-click in the view (or press `) with a feature's dialog
+  open to list everything under the mouse that its active box can take, such as the same edge on each of two
+  touching parts. Choosing one puts it in the box, and the ones already in the box are ticked. Before, the menu only
+  worked with nothing open. Thanks to otaolafranc for asking.
 - **Extrude Remove's arrow points where it cuts** (#143) — Remove from a sketch on a part's face cut down into
   the part, as it should, but the arrow kept pointing out and the preview showed nothing cut. Now, when a cut would
   miss everything the way it's set, the dialog turns "Opposite direction" on, so the arrow, the preview and what's

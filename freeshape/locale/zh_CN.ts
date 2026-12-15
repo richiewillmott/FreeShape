@@ -1270,6 +1270,18 @@
         <translation>角度（相邻面片之间）</translation>
     </message>
     <message>
+        <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>
+        <translation>已复制 {n} 个草图元素 — Ctrl+V 粘贴，粘贴后跟随鼠标</translation>
+    </message>
+    <message>
+        <source>Select sketch curves or points to copy them</source>
+        <translation>选择草图曲线或点以复制</translation>
+    </message>
+    <message>
+        <source>Click to place the copy — Esc takes it away</source>
+        <translation>点击放置副本 — Esc 取消</translation>
+    </message>
+    <message>
         <source>Click to show all the measurements of the selection</source>
         <translation>单击以显示所选对象的全部测量值</translation>
     </message>

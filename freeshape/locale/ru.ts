@@ -1270,6 +1270,18 @@
         <translation>Угол (между соседними гранями сетки)</translation>
     </message>
     <message>
+        <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>
+        <translation>Скопировано элементов эскиза: {n} — Ctrl+V вставляет их, они следуют за мышью</translation>
+    </message>
+    <message>
+        <source>Select sketch curves or points to copy them</source>
+        <translation>Выберите кривые или точки эскиза, чтобы скопировать их</translation>
+    </message>
+    <message>
+        <source>Click to place the copy — Esc takes it away</source>
+        <translation>Щёлкните, чтобы разместить копию — Esc убирает её</translation>
+    </message>
+    <message>
         <source>Click to show all the measurements of the selection</source>
         <translation>Щёлкните, чтобы увидеть все измерения выбранного</translation>
     </message>

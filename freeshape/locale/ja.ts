@@ -3868,6 +3868,18 @@
         <translation>角度 (隣り合う面の間)</translation>
     </message>
     <message>
+        <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>
+        <translation>スケッチ要素を {n} 個コピーしました — Ctrl+V で貼り付けるとマウスに追従します</translation>
+    </message>
+    <message>
+        <source>Select sketch curves or points to copy them</source>
+        <translation>コピーするスケッチの曲線または点を選択してください</translation>
+    </message>
+    <message>
+        <source>Click to place the copy — Esc takes it away</source>
+        <translation>クリックしてコピーを配置 — Esc で取り消し</translation>
+    </message>
+    <message>
         <source>Click to show all the measurements of the selection</source>
         <translation>クリックすると選択したもののすべての測定値を表示します</translation>
     </message>

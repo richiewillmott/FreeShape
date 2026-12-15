@@ -232,6 +232,8 @@ class Sketcher:
         self._box = None
         self.area_picks = []        # the sketch's areas picked with Select: a point (uv) inside each (#121)
         self._press_target = None   # an area or part's edge / face pressed on, picked on let-go if it's a click
+        self._paste = None          # #145: {"ids", "at"} — a copy just pasted, following the mouse until a click
+        self._swallow_release = False
         self._last_vp = None
         self.cursor_uv = None
         self.snap_info = None
@@ -281,8 +283,57 @@ class Sketcher:
         self.selection = [i for i in self.selection if i in alive]
         self.changed(True)
 
+    # ---- #145: Ctrl+C / Ctrl+V of sketch geometry, as Onshape: the copy follows the mouse until a click puts it down
+    CLIP = None                     # what was copied (sketch_ops.copy_for_clipboard), kept for any sketch
+
+    def copy_selection(self) -> int:
+        """Ctrl+C: the selected curves and points go on the sketch clipboard. Returns how many."""
+        clip = OPS.copy_for_clipboard(self.sk, self.selection)
+        if clip is None:
+            return 0
+        Sketcher.CLIP = clip
+        return len(clip["ents"])
+
+    def paste(self, vp=None) -> int:
+        """Ctrl+V: a copy of what was copied, its middle under the mouse (or where it was, with the mouse
+        elsewhere), following the mouse until a click puts it down; Esc takes it away. Returns how many pieces."""
+        clip = Sketcher.CLIP
+        if not clip:
+            return 0
+        self._finish_paste()
+        if self.tool != "select":
+            self.set_tool("select")
+        at = self.cursor_uv if self.cursor_uv is not None else clip["anchor"]
+        self.push_undo()
+        ids = OPS.paste(self.sk, clip, at)
+        if not ids:
+            self.undo_stack.pop()
+            return 0
+        self.selection = list(ids)
+        self._paste = {"ids": ids, "at": np.asarray(at, float)}
+        self.changed(False)
+        return len(ids)
+
+    def _move_paste(self, uv):
+        pz = self._paste
+        if pz is None or uv is None:
+            return
+        d = np.asarray(uv, float) - pz["at"]
+        if not np.any(d):
+            return
+        pts = {q for i in pz["ids"] if i in self.sk.entities for q in self.sk.entity_points(i)}
+        for q in pts:
+            self.sk.points[q] = [float(v) for v in self.sk.P(q) + d]
+        pz["at"] = np.asarray(uv, float)
+
+    def _finish_paste(self):
+        if self._paste is not None:
+            self._paste = None
+            self.changed(True)
+
     def set_tool(self, tool):
         self._end_editor()
+        self._finish_paste()
         self.drop_unused_line_start()
         if tool == "use" and self.tool == "select" and self.use_picked():
             return                       # parts' edges / faces picked first: Use (U) projects them, as in Onshape (#121)
@@ -360,6 +411,7 @@ class Sketcher:
             self._replace(Sketch.from_dict(self.redo_stack.pop()))
 
     def _replace(self, sk):
+        self._paste = None
         self.sk = sk
         self.selection = []
         self._reset_tool_state()
@@ -1042,6 +1094,11 @@ class Sketcher:
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
         self._end_editor()
+        if self._paste is not None:                # the pasted copy goes down here
+            self._move_paste(self.uv(vp, x, y))
+            self._finish_paste()
+            self._swallow_release = True
+            return True
         if self._pat.pop("swallow", False):        # this click only closed the first direction's box
             return True
         if getattr(self, "_flashing", False):
@@ -1261,6 +1318,9 @@ class Sketcher:
                 self.selection.append(i)
 
     def mouse_release(self, vp, x, y, e, moved):
+        if self._swallow_release:                  # (the click that put a paste down)
+            self._swallow_release = False
+            return
         if self._box_start is not None:
             box, self._box, self._box_start = self._box, None, None
             target, self._press_target = getattr(self, "_press_target", None), None
@@ -1301,6 +1361,11 @@ class Sketcher:
         the same item with the select tool), so the view needn't be redrawn for every mouse move."""
         before = (self.hover, getattr(vp, "hover", None), getattr(self, "_dim_over_item", None))
         self._pat.pop("swallow", None)
+        if self._paste is not None:
+            uv = self.uv(vp, x, y)
+            self.cursor_uv = uv
+            self._move_paste(uv)
+            return True
         self._mouse_move(vp, x, y, e)
         if self.tool in PATTERN_TOOLS and self.selection:
             return True                                      # (what to do next follows the mouse)
@@ -1393,6 +1458,13 @@ class Sketcher:
     def escape(self):
         had_editor = self._editor is not None
         self._end_editor()
+        if self._paste is not None:                # Esc: the copy just pasted goes again
+            self._paste = None
+            self.undo()
+            if self.redo_stack:
+                self.redo_stack.pop()              # (nothing to redo: it was never put down)
+            self._notify_change(True)
+            return
         if self.tool in ("spline", "spline_cp") and len(self.temp) >= 2:
             self._finish_spline()             # Esc keeps the curve drawn so far, like the line chain
             return

@@ -1270,6 +1270,18 @@
         <translation>Ángulo (entre facetas vecinas)</translation>
     </message>
     <message>
+        <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>
+        <translation>{n} elemento(s) del croquis copiado(s): Ctrl+V los pega y siguen al ratón</translation>
+    </message>
+    <message>
+        <source>Select sketch curves or points to copy them</source>
+        <translation>Seleccione curvas o puntos del croquis para copiarlos</translation>
+    </message>
+    <message>
+        <source>Click to place the copy — Esc takes it away</source>
+        <translation>Haga clic para colocar la copia; Esc la quita</translation>
+    </message>
+    <message>
         <source>Click to show all the measurements of the selection</source>
         <translation>Haga clic para ver todas las medidas de la selección</translation>
     </message>

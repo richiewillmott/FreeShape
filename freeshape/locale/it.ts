@@ -1270,6 +1270,18 @@
         <translation>Angolo (tra faccette vicine)</translation>
     </message>
     <message>
+        <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>
+        <translation>{n} elemento/i dello schizzo copiato/i — Ctrl+V li incolla e seguono il mouse</translation>
+    </message>
+    <message>
+        <source>Select sketch curves or points to copy them</source>
+        <translation>Seleziona curve o punti dello schizzo per copiarli</translation>
+    </message>
+    <message>
+        <source>Click to place the copy — Esc takes it away</source>
+        <translation>Clicca per posizionare la copia — Esc la rimuove</translation>
+    </message>
+    <message>
         <source>Click to show all the measurements of the selection</source>
         <translation>Fare clic per vedere tutte le misure della selezione</translation>
     </message>

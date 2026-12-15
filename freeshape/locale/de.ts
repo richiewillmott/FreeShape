@@ -1270,6 +1270,18 @@
         <translation>Winkel (zwischen benachbarten Facetten)</translation>
     </message>
     <message>
+        <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>
+        <translation>{n} Skizzenelement(e) kopiert — Strg+V fügt sie ein, sie folgen der Maus</translation>
+    </message>
+    <message>
+        <source>Select sketch curves or points to copy them</source>
+        <translation>Wählen Sie Skizzenkurven oder -punkte aus, um sie zu kopieren</translation>
+    </message>
+    <message>
+        <source>Click to place the copy — Esc takes it away</source>
+        <translation>Klicken, um die Kopie abzulegen — Esc entfernt sie</translation>
+    </message>
+    <message>
         <source>Click to show all the measurements of the selection</source>
         <translation>Anklicken, um alle Maße der Auswahl zu sehen</translation>
     </message>

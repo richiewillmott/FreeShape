@@ -162,3 +162,33 @@ def test_highlight_colours_can_be_chosen_and_put_back():
         w.set_display("select_color", w.DISPLAY_DEFAULTS["select_color"], save=False)
         w.set_display("hover_color", w.DISPLAY_DEFAULTS["hover_color"], save=False)
     assert theme.SELECT == theme.DEFAULT_SELECT and theme.HOVER == theme.DEFAULT_HOVER   # exactly as they were
+
+
+def test_select_other_in_a_feature_goes_into_its_box():
+    """Right-click (or `) with a feature open: Select other… lists what the box can take under the mouse — both
+    blocks' edges where they touch — and choosing one puts it in the box; one already there is ticked."""
+    app, w, vp = _two_blocks()
+    w.start_feature("fillet")
+    d = w.dialog
+    a, b = _shared_edge(vp)
+    d.handle_pick(Pick("edge", a))
+    x, y, _z = vp.cam.to_screen(np.array([10.0, 5.0, 10.0]))
+    m = w._select_other_menu(float(x), float(y))
+    assert m is not None
+    acts = [act for act in m.actions() if act.text()]
+    texts = [act.text() for act in acts]
+    edges = [t for t in texts if t.lstrip("✓ ").startswith("Edge")]
+    assert len(edges) == 2 and sum(t.startswith("✓ ") for t in edges) == 1
+    other = next(act for act in acts if act.text().startswith("Edge"))
+    m.triggered.emit(other)
+    assert {it[1]["part"] for it in d.fields["edges"].items} == {a[0], b[0]}
+
+
+def test_select_other_with_nothing_open_still_selects():
+    app, w, vp = _two_blocks()
+    a, b = _shared_edge(vp)
+    x, y, _z = vp.cam.to_screen(np.array([10.0, 5.0, 10.0]))
+    m = w._select_other_menu(float(x), float(y))
+    act = next(act for act in m.actions() if act.text().startswith("Edge"))
+    m.triggered.emit(act)
+    assert any(pk.kind == "edge" for pk in vp.selection)

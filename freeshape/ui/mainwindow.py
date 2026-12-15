@@ -1408,16 +1408,25 @@ class MainWindow(QMainWindow):
 
     def _select_other_menu(self, x, y, parent=None):
         """The menu of everything under (x, y); hovering an entry highlights it, choosing it adds it to the
-        selection. None if there is nothing (or only one thing) there."""
+        selection — or, with a feature open, does what a click on it would: into (or, if it's there, out of) the
+        box being picked for (#112). None if there is nothing (or only one thing) there."""
         vp = self.viewport
-        items = vp.pick_all(x, y)
+        dlg = self.dialog if self.mode == "dialog" and self.dialog is not None else None
+        kinds = set(vp.select_filter) if dlg is not None and vp.select_filter else None
+        items = vp.pick_all(x, y, kinds)                 # (with kinds given, the boxes' own highlights are left out)
         if not items:
             return None
         m = QMenu(parent or self)
         m.setTitle(tr("Select other…"))
         acts = {}
+        box = getattr(dlg, "active_field", None) if dlg is not None else None
         for pk in items:
-            a = m.addAction(self._pick_label(pk))
+            label = self._pick_label(pk)
+            if box is not None:
+                item = pick_to_item(vp, pk, box.want)
+                if item is not None and box.has(item):
+                    label = "✓ " + label                 # already in the box (choosing it takes it out, as a click)
+            a = m.addAction(label)
             acts[id(a)] = pk
 
         def hovered(a):
@@ -1430,7 +1439,14 @@ class MainWindow(QMainWindow):
 
         def chosen(a):
             pk = acts.get(id(a))
-            if pk is not None and pk not in vp.selection:
+            if pk is None:
+                return
+            if dlg is not None:
+                if self.dialog is dlg and vp.pick_handler is not None:
+                    vp.last_click = (float(x), float(y))
+                    vp.pick_handler(pk)
+                return
+            if pk not in vp.selection:
                 vp.set_selection(list(vp.selection) + [pk])
         m.hovered.connect(hovered)
         m.triggered.connect(chosen)
@@ -1440,6 +1456,8 @@ class MainWindow(QMainWindow):
     def select_other_at_cursor(self):
         """` (back quote), as Onshape: list everything selectable under the mouse."""
         if self.mode == "sketch" or self.is_dwg:
+            return
+        if self.mode not in ("idle", "dialog"):
             return
         xy = getattr(self.viewport, "_cursor_xy", None)
         if xy is None:
@@ -3801,6 +3819,13 @@ class MainWindow(QMainWindow):
             m.addAction(tr("Cancel sketch"), self.cancel_sketch)
             m.exec(gpos)
             return
+        if self.mode == "dialog" and self.dialog is not None:
+            # with a feature open: Select other… for the box being picked for (#112: overlapping parts)
+            lp = self.viewport.mapFromGlobal(gpos)
+            other = self._select_other_menu(lp.x(), lp.y(), m)
+            if other is not None:
+                other.exec(gpos)
+            return
         if self.mode != "idle":
             return
         if pk is not None:
@@ -5099,6 +5124,11 @@ class MainWindow(QMainWindow):
         """Ctrl+C: the features selected in the feature list go on the clipboard (the system one too, so another
         FreeShape window can paste them)."""
         from .. import feature_clipboard as FC
+        if self.mode == "sketch" and self.sketcher is not None:
+            n = self.sketcher.copy_selection()          # in a sketch: its selected curves (#145)
+            self.status.showMessage(tr("Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse").format(n=n)
+                                    if n else tr("Select sketch curves or points to copy them"), 4000)
+            return
         if self.is_asm or self.is_dwg or self.mode != "idle" or self.doc is None:
             return
         fids = list(fids) if fids else self.left.features.selected_feature_ids()
@@ -5120,6 +5150,11 @@ class MainWindow(QMainWindow):
     def paste_features(self, index=None):
         """Ctrl+V: copies of the copied features, at the rollback bar (or `index`), one step to undo."""
         from .. import feature_clipboard as FC
+        if self.mode == "sketch" and self.sketcher is not None:
+            if self.sketcher.paste(self.viewport):      # in a sketch: the copied curves, following the mouse (#145)
+                self.status.showMessage(tr("Click to place the copy — Esc takes it away"), 4000)
+                self.viewport.update()
+            return
         if self.is_asm or self.is_dwg or self.mode != "idle" or self.doc is None:
             return
         payload = self._clipboard_features()
