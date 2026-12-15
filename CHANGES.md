@@ -1,7 +1,13 @@
 # FreeShape revisions
 
 
-## Unreleased
+## 3.3.0
+
+**FreeShape 3.3: seven languages, and sketches that keep up with the model.** The interface in German, Spanish,
+French, Italian, Japanese, Russian and Simplified Chinese; projected and intersected edges that follow their part;
+driven dimensions, angles measured in the corner they're placed in, and copy and paste inside a sketch; better
+picking where parts touch; Shift+Enter for another of the same feature; and many fillet, shell, draft and mirror
+cases that failed quietly now work or say why. Thanks to Tanops, otaolafranc and asa4321 for the reports and files.
 
 - **Seven more languages** (#148) — View ▸ Language chooses the language FreeShape starts in: German, Spanish, French,
   Italian, Japanese, Russian or Simplified Chinese, as well as English. Translated so far: the menus, home screen,

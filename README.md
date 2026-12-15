@@ -5,7 +5,7 @@ account, no public-by-default designs.
 
 ![FreeShape demo: change a number and the part rebuilds, sketch lines that become surfaces and then a solid, a gear train that turns and explodes, stress and heat simulation, and a 2D drawing](docs/images/freeshape_demo.gif)
 
-**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.2](docs/releases/3.2.0.md)
+**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.3](docs/releases/3.3.0.md)
 
 ## Why
 
@@ -38,18 +38,19 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |    **Sheet metal** | **Stress simulation** | **Heat simulation** |
 | ![A sheet metal part and its flat pattern](docs/images/sheet_metal.png) | ![Stress simulation: an aluminium bracket held by its bolt hole, 400 N on its base, coloured by von Mises stress with a safety factor of 2.1](docs/images/simulation_stress.png) | ![Heat simulation: a finned aluminium heatsink with 15 W into its pad, in still air, coloured by temperature, 3.71 °C/W](docs/images/simulation_heat.png) |
 
-## New in 3.2
+## New in 3.3
 
-- **Frames** — structural members along sketches, curves and edges: square, rectangular and round tube, angles,
-  channels, IPE / HEA / HEB beams, bars, or your own sketch profile, with miter, butt or coped corners. Trim them
-  against each other, add gussets and end caps, and get a cut list with lengths and end angles to copy or export.
-- **Your own toolbar** — right-click a toolbar to put its tools in your own order, group them under ▾ buttons and
-  add dividers; each toolbar keeps its layout.
-- **Tab groups** — keep related Part Studios, Assemblies and Drawings together under one button on the tab strip.
-- **Onshape habits** — a Preview slider in every feature; in a sketch, pick areas, a Revolve axis or a Sweep path
-  first and then press the tool; a click in a number box selects its value; dragged sketch points snap and join.
+- **Seven more languages** — German, Spanish, French, Italian, Japanese, Russian and Simplified Chinese, from
+  View ▸ Language. Native speakers' corrections are welcome ([TRANSLATING.md](docs/TRANSLATING.md)).
+- **Sketches that follow the model** — edges brought in with Use or Intersect move with their part when it changes.
+- **Dimensions as in Onshape** — driven (reference) dimensions, angles measured in the corner you place them in,
+  and labels that move with their shapes; Ctrl+C / Ctrl+V inside a sketch.
+- **Picking and speed** — clean picks where parts touch, Select other… with a feature open, Shift+Enter to accept
+  and start another of the same feature, and fillets that remember their size.
+- **Fewer silent failures** — fillets with lost edges, shells next to rounds, drafts and mirrored parts now work or
+  say why.
 
-[Release notes](docs/releases/3.2.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
+[Release notes](docs/releases/3.3.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 

@@ -50,6 +50,14 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="3.3.0" date="2026-12-15">
+      <description>
+        <p>The interface in seven more languages, projected and intersected sketch edges that follow their part,
+        driven dimensions, copy and paste in sketches, better picking where parts touch, and fixes for fillets,
+        shells, drafts and mirrored parts.</p>
+      </description>
+      <url type="details">https://github.com/richiewillmott/FreeShape/releases/tag/v3.3.0</url>
+    </release>
     <release version="3.2.0" date="2026-12-12">
       <description>
         <p>Frames (structural members with trims, gussets, end caps and a cut list), tab groups, a customizable
