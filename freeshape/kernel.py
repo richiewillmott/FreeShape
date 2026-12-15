@@ -2051,6 +2051,45 @@ def _shell_at_fillet(shape, opening, t):
     return None
 
 
+def _shell_sharp_inside(shape, opening, t):
+    """An inward shell through one opening where the part has rounds no bigger than the wall (#150 case 11: R2
+    corners, a 2.15 wall): their inside can't be offset (it would need a negative radius), so OpenCascade gives up.
+    As Onshape: the inside gets sharp corners there. The cavity is the part with those rounds taken off, offset
+    inwards, and run out through the opening; it's cut from the part, and checked. None if that doesn't apply."""
+    info = face_info(opening)
+    if "n" not in info or len(solids(shape)) != 1:
+        return None
+    n, c = np.array(info["n"], float), np.array(info["c"], float)
+    small = [f for f in faces(shape) if "r" in face_info(f) and not f.IsSame(opening)
+             and face_info(f)["r"] <= t + 1e-9 and face_info(f).get("type") in (1, 2, 3, 4)]
+    if not small:
+        return None
+    try:
+        body = delete_faces(shape, small)
+    except KernelError:
+        return None
+    if body is None or len(solids(body)) != 1:
+        return None
+    try:
+        inner = offset_solid(body, -t)
+    except KernelError:
+        return None
+    if inner is None or len(solids(inner)) != 1:
+        return None
+    caps = [f for f in faces(inner) if "n" in face_info(f) and n @ face_info(f)["n"] > 1 - 1e-9
+            and abs(n @ (c - face_info(f)["c"]) - t) < 1e-6]
+    if len(caps) != 1:
+        return None
+    try:
+        cavity = move_face(inner, caps[0], t + 1e-3 * max(1.0, t))    # (out through the opening)
+        tray = cut(shape, cavity, check=True)
+    except KernelError:
+        return None
+    if len(solids(tray)) != 1 or not is_valid(tray) or not volume(tray) < volume(shape):
+        return None
+    return tray
+
+
 def shell(shape, remove_faces, thickness: float, outward=False):
     if thickness <= 0:
         raise KernelError("Thickness must be positive")
@@ -2075,6 +2114,8 @@ def shell(shape, remove_faces, thickness: float, outward=False):
             out = None
     if out is not None and math.isclose(volume(out), volume(shape)):
         out = None                       # (never right: a shell always takes material away, or adds it outward)
+    if out is None and not unchanged and not outward and len(remove_faces) == 1:
+        out = _shell_sharp_inside(shape, remove_faces[0], thickness)     # rounds no bigger than the wall (#150)
     if out is None:
         if unchanged:
             raise KernelError("Shell left the part unchanged — try a smaller thickness, or shelling before "
@@ -2495,6 +2536,18 @@ def edge_classes(shape, ang_tol: float = 1e-3) -> list:
             out.append("tangent" if smooth else "sharp")
         else:
             out.append("sharp")
+    return out
+
+
+def smooth_edges(shape, edge_list) -> list:
+    """Which of these edges of `shape` are smooth joins — where a round meets a flat face, so there is no corner to
+    round or chamfer (#150 case 9). [bool], in the same order."""
+    every = edges(shape)
+    classes = edge_classes(shape)
+    out = []
+    for e in edge_list:
+        i = next((k for k, x in enumerate(every) if x.IsSame(e)), None)
+        out.append(i is not None and i < len(classes) and classes[i] == "tangent")
     return out
 
 

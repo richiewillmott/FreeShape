@@ -1620,6 +1620,32 @@ def _note_lost(state, f, lost, total, what="edges"):
                                f"changed), so they were left out — edit it to pick them again or take them out")
 
 
+def _drop_smooth(state, f, groups, what="round"):
+    """Smooth joins picked — where an earlier round meets a flat face — have no corner to round or chamfer, and
+    OpenCascade quietly does nothing with them (#150 case 9): leave them out and say so; with only those picked,
+    it's an error that says what to do instead."""
+    total = sum(len(es) for es in groups.values())
+    dropped = 0
+    for pid in list(groups):
+        es = groups[pid]
+        flags = K.smooth_edges(state.parts[pid].shape, es)
+        keep = [e for e, sm in zip(es, flags) if not sm]
+        dropped += len(es) - len(keep)
+        if keep:
+            groups[pid] = keep
+        else:
+            del groups[pid]
+    if dropped and not groups:
+        raise K.KernelError(f"Those edges are smooth joins (where a round meets a flat face), so there is no corner "
+                            f"to {what} — to make an earlier round bigger, edit that fillet instead")
+    if dropped:
+        msg = (f"{dropped} of the {total} edges picked are smooth joins (where a round meets a flat face), so there "
+               f"was no corner to {what} there — they were left out")
+        old = state.warnings.get(f["id"])
+        state.warnings[f["id"]] = f"{old}; {msg}" if old else msg
+    return groups
+
+
 def run_fillet(state, f):
     p = f["params"]
     lost = []
@@ -1627,6 +1653,7 @@ def run_fillet(state, f):
     _note_lost(state, f, lost, len(p.get("edges", [])))
     if not groups:
         raise K.KernelError("Select edges to fillet")
+    groups = _drop_smooth(state, f, groups)
     for pid, es in groups.items():
         part = state.parts[pid]
         r = float(p.get("radius", 1))
@@ -1645,6 +1672,8 @@ def run_fillet(state, f):
             out = _fillet_into_corner(state, pid, es, r, r2)
             if out is None:
                 raise err
+        if math.isclose(K.volume(out), K.volume(part.shape), rel_tol=1e-9, abs_tol=1e-9):
+            raise K.KernelError("The fillet didn't change the part — pick sharp edges to round")   # (#150)
         state.parts[pid] = Part(pid, part.name, out, part.color)
 
 
@@ -1673,6 +1702,8 @@ def run_chamfer(state, f):
     lost = []
     groups = _group_by_part(state, p.get("edges", []), "edge", lost)
     _note_lost(state, f, lost, len(p.get("edges", [])))
+    if groups:
+        groups = _drop_smooth(state, f, groups, "chamfer")
     if not groups:
         raise K.KernelError("Select edges to chamfer")
     for pid, es in groups.items():

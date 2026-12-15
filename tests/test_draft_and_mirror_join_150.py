@@ -80,3 +80,74 @@ def test_case_7_a_part_joined_to_its_mirror_image_is_a_good_solid():
     joined = K.fuse(drafted, K.mirror(drafted, K.std_plane("Right")))
     assert K.is_valid(joined) and len(K.solids(joined)) == 1
     assert K.volume(joined) == pytest.approx(2 * K.volume(drafted), rel=1e-6)
+
+
+# ---- case 9: a fillet on smooth joins (where an earlier round meets a flat face) did nothing and said it worked
+
+def _doc_box_rounded():
+    from freeshape import features as F
+    from freeshape.document import Document
+    from freeshape.sketch import Sketch
+    doc = Document()
+    s = Sketch()
+    p = [s.add_point(0, 0), s.add_point(60, 0), s.add_point(60, 20), s.add_point(0, 20)]
+    for a, b in zip(p, p[1:] + p[:1]):
+        s.add_line(a, b)
+    s.solve()
+    sk = doc.make_feature("sketch")
+    sk["params"]["sketch"] = s.to_dict()
+    doc.add_feature(sk)
+    sr = doc.state.sketches[sk["id"]]
+    ex = doc.make_feature("extrude")
+    ex["params"].update(regions=[F.region_ref(sr, sk["id"], sr.regions[0])], depth=10, op="new")
+    doc.add_feature(ex)
+    pid, shape = next(iter((k, q.shape) for k, q in doc.state.parts.items()))
+    vert = _edges(shape, lambda c: abs(c[2] - 5) < 1e-6)
+    fi = doc.make_feature("fillet")
+    fi["params"].update(edges=[F.make_ref(pid, e, "edge", shape) for e in vert], radius=0.5)
+    doc.add_feature(fi)
+    assert not doc.errors
+    return doc
+
+
+def _smooth_and_sharp(doc):
+    from freeshape import features as F
+    pid, shape = next(iter((k, q.shape) for k, q in doc.state.parts.items()))
+    flags = K.smooth_edges(shape, K.edges(shape))
+    smooth = [e for e, sm in zip(K.edges(shape), flags) if sm and abs(K.edge_info(e)["c"][2] - 5) < 1e-6]
+    sharp = _edges(shape, lambda c: np.allclose(c, [30, 0, 10], atol=1e-6))
+    return pid, shape, smooth, sharp, F
+
+
+def test_case_9_a_fillet_on_only_smooth_joins_is_an_error():
+    doc = _doc_box_rounded()
+    pid, shape, smooth, _sharp, F = _smooth_and_sharp(doc)
+    assert len(smooth) == 8                                    # either side of each of the four R0.5 rounds
+    fi = doc.make_feature("fillet")
+    fi["params"].update(edges=[F.make_ref(pid, e, "edge", shape) for e in smooth], radius=2.0)
+    doc.add_feature(fi)
+    assert "smooth joins" in doc.errors.get(fi["id"], "")
+
+
+def test_case_9_with_a_sharp_edge_too_it_rounds_that_and_says_what_it_left_out():
+    doc = _doc_box_rounded()
+    pid, shape, smooth, sharp, F = _smooth_and_sharp(doc)
+    v0 = K.volume(shape)
+    fi = doc.make_feature("fillet")
+    fi["params"].update(edges=[F.make_ref(pid, e, "edge", shape) for e in smooth[:2] + sharp], radius=2.0)
+    doc.add_feature(fi)
+    assert fi["id"] not in doc.errors and "2 of the 3" in doc.warnings.get(fi["id"], "")
+    assert K.volume(next(iter(doc.state.parts.values())).shape) < v0
+
+
+# ---- case 11: a shell thicker than the part's corner rounds failed ("Shell failed")
+
+def test_case_11_a_shell_thicker_than_the_corner_rounds_gets_sharp_inside_corners():
+    b = fs.box(60, 30, 8)
+    rounded = K.fillet(b, _edges(b, lambda c: abs(c[2] - 4) < 1e-6), 2.0)
+    top = max(K.faces(rounded), key=lambda f: K.face_info(f)["c"][2])
+    tray = K.shell(rounded, [top], 2.15)
+    assert K.is_valid(tray) and len(K.solids(tray)) == 1
+    cavity = (60 - 4.3) * (30 - 4.3) * (8 - 2.15)                # sharp inside corners
+    assert K.volume(tray) == pytest.approx(K.volume(rounded) - cavity, rel=1e-6)
+    assert not K.material_at(tray, [30, 15, 4]) and K.material_at(tray, [30, 1, 4]) and K.material_at(tray, [30, 15, 1])

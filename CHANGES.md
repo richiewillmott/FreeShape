@@ -16,6 +16,15 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **A fillet on smooth edges says so, and shells thicker than the corner rounds work** (#150, cases 9 and 11):
+  - Smooth joins (where an earlier round meets a flat face) have no corner to round. A Fillet or Chamfer picking
+    them did nothing and said it worked. Now they're left out with a warning, or, if only those were picked, it's
+    an error saying to edit the earlier fillet instead.
+  - A fillet that changes nothing at all is an error too.
+  - A Shell thicker than the part's corner rounds (a 2.15 mm wall on R2 corners) failed. Now it's made with sharp
+    inside corners there, as Onshape does.
+
+  Thanks to Tanops for the cases and files.
 - **No more silently broken drafts and mirror joins** (#150, cases 4–7):
   - A Draft next to a chamfer gave an invalid solid. It's now repaired, and the drafted face is right.
   - A Draft where the face meets mirrored fillets gave a wrong or broken solid with no error. It now says so: "The
