@@ -1240,6 +1240,11 @@ class Sketcher:
             for c in sk.constraints:
                 if c["id"] == i:
                     c["pos"] = uv.tolist()
+                    if c["type"] == "angle" and not c.get("expr"):
+                        # dragged into another corner: it measures that corner's angle now, as Onshape (#138)
+                        corner = sk.angle_corner(c["refs"][0], c["refs"][1], uv)
+                        if corner is not None:
+                            c["sides"], c["value"] = list(corner[0]), float(corner[1])
             self._notify_change(False)
             return
         # restore original then apply the drag delta (avoids drift)
@@ -2336,6 +2341,10 @@ class Sketcher:
         c = sk.add_constraint(ctype, *refs, value=float(val))
         if pos is not None:
             c["pos"] = [float(pos[0]), float(pos[1])]
+            if ctype == "angle":
+                corner = sk.angle_corner(refs[0], refs[1], pos)
+                if corner is not None:
+                    c["sides"] = list(corner[0])
         if not self._solve_without_new_failures(bad0, keep={c["id"]}) or sk.status.get("dof", 0) >= dof_before:
             # it would fight the other dimensions (or just repeat them): leave the sketch as it was and say so
             self._restore_geometry(saved)
@@ -2395,9 +2404,11 @@ class Sketcher:
                     val = _pt_line_dist(sk.P(e2["p1"]), sk.P(e1["p1"]), sk.P(e1["p2"]))
                 else:
                     ctype, refs = "angle", [a, b]
-                    cosv = abs(d1 @ d2) / (np.linalg.norm(d1) * np.linalg.norm(d2))
                     dt = (d1 @ d2) / (np.linalg.norm(d1) * np.linalg.norm(d2))
                     val = math.degrees(math.atan2(cr, dt))
+                    corner = sk.angle_corner(a, b, pos) if pos is not None else None
+                    if corner is not None:
+                        val = corner[1]                 # the angle of the corner it's placed in (#138)
             elif "line" in (ta, tb):
                 line, other, to = (a, b, tb) if ta == "line" else (b, a, ta)
                 p = ptof(other, to)
@@ -3907,13 +3918,43 @@ class Sketcher:
             l1, l2 = sk.entities[R[0]], sk.entities[R[1]]
             m1 = (sk.P(l1["p1"]) + sk.P(l1["p2"])) / 2
             m2 = (sk.P(l2["p1"]) + sk.P(l2["p2"])) / 2
-            if pos is None:
-                pos = (m1 + m2) / 2
-            p.setPen(QPen(col, 1, Qt.DashLine))
-            p.drawLine(S(m1), S(pos))
-            p.drawLine(S(m2), S(pos))
-            p.setPen(pen)
-            label_at = S(pos)
+            X = sk.angle_vertex(R[0], R[1])
+            if X is None:                                # (parallel now: no corner to draw an arc in)
+                if pos is None:
+                    pos = (m1 + m2) / 2
+                p.setPen(QPen(col, 1, Qt.DashLine))
+                p.drawLine(S(m1), S(pos))
+                p.drawLine(S(m2), S(pos))
+                p.setPen(pen)
+                label_at = S(pos)
+            else:
+                # #138: an arc across the corner it measures, from one line to the other, as Onshape
+                s1, s2 = (c.get("sides") or [1, 1])[:2]
+                u1 = s1 * (sk.P(l1["p2"]) - sk.P(l1["p1"]))
+                u2 = s2 * (sk.P(l2["p2"]) - sk.P(l2["p1"]))
+                u1, u2 = u1 / max(np.linalg.norm(u1), 1e-12), u2 / max(np.linalg.norm(u2), 1e-12)
+                if pos is None:
+                    mid = u1 + u2
+                    mid = mid / np.linalg.norm(mid) if np.linalg.norm(mid) > 1e-9 else np.array([-u1[1], u1[0]])
+                    pos = X + mid * max(vp.cam.scale * 40, 1e-6)
+                rad = max(float(np.linalg.norm(np.asarray(pos, float) - X)), 1e-9)
+                a1, a2 = math.atan2(u1[1], u1[0]), math.atan2(u2[1], u2[0])
+                sweep = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+                arc = [X + rad * np.array([math.cos(a1 + sweep * k / 40), math.sin(a1 + sweep * k / 40)])
+                       for k in range(41)]
+                p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 150), 1))
+                for ln, u in ((l1, u1), (l2, u2)):     # out from the line to the arc, if it ends short of it
+                    A, B = sk.P(ln["p1"]), sk.P(ln["p2"])
+                    E = X + u * rad
+                    ta, tb = float((A - X) @ u), float((B - X) @ u)
+                    if not (min(ta, tb) - 1e-9 <= rad <= max(ta, tb) + 1e-9):
+                        near = A if abs(ta - rad) < abs(tb - rad) else B
+                        p.drawLine(S(near), S(E))
+                p.setPen(pen)
+                p.drawPolyline(QPolygonF([S(q) for q in arc]))
+                arrow(S(arc[0]), S(arc[2]))
+                arrow(S(arc[-1]), S(arc[-3]))
+                label_at = S(pos)
         if label_at is None:
             return
         w = fm.horizontalAdvance(text) + 10

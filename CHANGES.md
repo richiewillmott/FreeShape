@@ -16,6 +16,11 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Angle dimensions measure the corner they're placed in** (#138) — between two lines there are two angles (say
+  37° and 143°), and FreeShape always took the one between the lines' drawn directions, so typing the angle you
+  meant was refused. Now it measures the corner where you put the dimension, as Onshape, and draws it as an arc
+  there. Drag its label into another corner to dimension that angle instead. Angles in saved files keep their
+  meaning. Thanks to Tanops for reporting it.
 - **Ctrl+C / Ctrl+V in a sketch** (#145) — select sketch curves or points, Ctrl+C, then Ctrl+V: a copy appears
   under the mouse and follows it until a click puts it down, as in Onshape. Esc takes it away. The copy keeps the
   constraints and dimensions between its own pieces, but not those tying it to the rest of the sketch. It can be

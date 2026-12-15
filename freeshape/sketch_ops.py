@@ -735,6 +735,8 @@ def _copy(sk: Sketch, ents, transform, keep=frozenset(), orient_flip=False, copy
                 c2 = sk.add_constraint(k["type"], *[allmap.get(r, r) for r in k["refs"]], value=k.get("value"))
                 if k.get("expr"):
                     c2["expr"] = k["expr"]
+                if k.get("sides"):
+                    c2["sides"] = list(k["sides"])          # (an angle's corner, #138)
     return pmap, emap
 
 

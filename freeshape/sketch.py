@@ -224,6 +224,49 @@ class Sketch:
     def P(self, pid):
         return np.array(self.points[pid], float)
 
+    def angle_corner(self, l1, l2, pos):
+        """For an angle dimension between lines l1 and l2 placed at `pos` (u, v): ((s1, s2), degrees) — which way
+        along each line (+1: from its p1 to p2, -1: back) bounds the corner `pos` is in, and that corner's angle
+        (#138, as Onshape). None if the lines are parallel."""
+        e1, e2 = self.entities[l1], self.entities[l2]
+        a1, a2 = self.P(e1["p1"]), self.P(e2["p1"])
+        d1, d2 = self.P(e1["p2"]) - a1, self.P(e2["p2"]) - a2
+        n1, n2 = float(np.linalg.norm(d1)), float(np.linalg.norm(d2))
+        if n1 < 1e-12 or n2 < 1e-12:
+            return None
+        d1, d2 = d1 / n1, d2 / n2
+        den = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(den) < 1e-9:
+            return None
+        w = a2 - a1
+        t = (w[0] * d2[1] - w[1] * d2[0]) / den
+        X = a1 + t * d1                                  # where the lines (as drawn on and on) cross
+        v = np.asarray(pos, float) - X
+        best = None
+        for s1 in (1, -1):
+            for s2 in (1, -1):
+                u1, u2 = s1 * d1, s2 * d2
+                det = u1[0] * u2[1] - u1[1] * u2[0]
+                a = (v[0] * u2[1] - v[1] * u2[0]) / det       # v = a·u1 + b·u2: inside the corner when both >= 0
+                b = (u1[0] * v[1] - u1[1] * v[0]) / det
+                score = min(a, b)
+                if best is None or score > best[0]:
+                    best = (score, (s1, s2), u1, u2)
+        _sc, sides, u1, u2 = best
+        cr = u1[0] * u2[1] - u1[1] * u2[0]
+        return sides, math.degrees(math.atan2(abs(cr), float(u1 @ u2)))
+
+    def angle_vertex(self, l1, l2):
+        """Where lines l1 and l2, drawn on and on, cross (u, v); None if they are parallel."""
+        e1, e2 = self.entities[l1], self.entities[l2]
+        a1, a2 = self.P(e1["p1"]), self.P(e2["p1"])
+        d1, d2 = self.P(e1["p2"]) - a1, self.P(e2["p2"]) - a2
+        den = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(den) < 1e-12 * max(1.0, float(np.linalg.norm(d1) * np.linalg.norm(d2))):
+            return None
+        w = a2 - a1
+        return a1 + (w[0] * d2[1] - w[1] * d2[0]) / den * d1
+
     def radius(self, eid):
         e = self.entities[eid]
         if e["type"] in ("circle", "ellipse", "ellipse_arc"):
@@ -478,7 +521,7 @@ class Sketch:
             t, R = c["type"], c["refs"]
             v = c.get("value", 0.0)
             try:
-                f, keys = self._make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0)
+                f, keys = self._make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0, c.get("sides"))
             except (KeyError, IndexError):
                 continue
             if f is not None:
@@ -486,7 +529,7 @@ class Sketch:
         return eqs
 
     @staticmethod
-    def _make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0=None):
+    def _make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0=None, sides=None):
         def typ(i):
             return ents[R[i]]["type"] if R[i] in ents else "pointref"
 
@@ -712,10 +755,14 @@ class Sketch:
         if t == "angle":
             l1, l2 = R
             th = math.radians(v)
+            # which way along each line the angle is measured (#138: the corner the dimension was placed in);
+            # without "sides" (older files, patterns) each line's own direction, as before
+            s1, s2 = (float(sides[0]), float(sides[1])) if isinstance(sides, (list, tuple)) and len(sides) == 2 \
+                else (1.0, 1.0)
 
             def f(g):
-                d1 = line_dir(g, l1)
-                d2 = line_dir(g, l2)
+                d1 = s1 * line_dir(g, l1)
+                d2 = s2 * line_dir(g, l2)
                 n = (np.linalg.norm(d1) * np.linalg.norm(d2)) + 1e-12
                 cr = (d1[0] * d2[1] - d1[1] * d2[0]) / n
                 dt = (d1 @ d2) / n
