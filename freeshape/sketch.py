@@ -725,6 +725,80 @@ class Sketch:
         return None, []
 
     def solve(self, weights: dict | None = None, iters=60, tol=1e-9, ignore=None) -> bool:
+        """Solve all constraints in place (see _solve_all), then bring each dimension's label along with what it
+        measures (#152)."""
+        for c in self.constraints:                       # a label placed since the last solve: where it is now
+            if c.get("pos") and "at" not in c:
+                a = self._dim_anchor(c)
+                if a is not None:
+                    c["at"] = a
+        try:
+            return self._solve_all(weights, iters, tol, ignore)
+        finally:
+            self.follow_labels()
+
+    def _dim_anchor(self, c):
+        """Where a dimension's shape is, to carry its label along: [x, y] (the middle of what it measures), or
+        [x, y, r] for a radius / diameter (its circle's centre and size). None if it can't be worked out."""
+        try:
+            R = c.get("refs") or []
+            if c["type"] in ("radius", "diameter"):
+                e = self.entities[R[0]]
+                C = self.P(e["c"])
+                return [float(C[0]), float(C[1]), float(self.radius(R[0]))]
+            if c["type"] not in DIMENSIONS:
+                return None
+            pts = []
+            for r in R:
+                if r in self.points:
+                    pts.append(self.P(r))
+                else:
+                    e = self.entities[r]
+                    if "c" in e:
+                        pts.append(self.P(e["c"]))
+                    elif "p1" in e and "p2" in e:
+                        pts.append((self.P(e["p1"]) + self.P(e["p2"])) / 2)
+                    elif "p" in e:
+                        pts.append(self.P(e["p"]))
+            if not pts:
+                return None
+            m = np.mean(pts, axis=0)
+            return [float(m[0]), float(m[1])]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+
+    def follow_labels(self):
+        """Move each placed dimension label by as much as its shape moved since it was last put right (its "at"):
+        a radius or diameter label keeps its side of the circle and its gap from the edge, others move with the
+        middle of what they measure."""
+        for c in self.constraints:
+            if not c.get("pos"):
+                continue
+            new = self._dim_anchor(c)
+            old = c.get("at")
+            if new is None:
+                continue
+            try:
+                pos = np.array(c["pos"], float)
+                if old is not None and len(old) == len(new):
+                    o, n = np.array(old[:2], float), np.array(new[:2], float)
+                    if len(new) == 3:
+                        r0, r1 = float(old[2]), float(new[2])
+                        v = pos - o
+                        d = float(np.linalg.norm(v))
+                        if d >= r0 and d > 1e-12:
+                            pos = n + v / d * (d - r0 + r1)        # same side, same gap outside the edge
+                        else:
+                            pos = n + v * (r1 / r0 if r0 > 1e-12 else 1.0)   # inside: in step with the size
+                    else:
+                        pos = pos + (n - o)
+                    if np.all(np.isfinite(pos)):
+                        c["pos"] = [float(pos[0]), float(pos[1])]
+            except (TypeError, ValueError):
+                continue
+            c["at"] = new
+
+    def _solve_all(self, weights: dict | None = None, iters=60, tol=1e-9, ignore=None) -> bool:
         """Solve all constraints in place. `weights` raises the cost of moving specific
         variables (e.g. the point being dragged). Returns True if every constraint is met.
         `ignore`: ids of constraints to leave out of the solve (ones that already can't be met, so a drag elsewhere

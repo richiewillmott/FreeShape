@@ -16,6 +16,10 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Dimension labels come along with their shapes** (#152) — move a circle, line or point in a sketch, or change its
+  size, and the dimension's number moves with it, rather than staying where it was put and trailing a long line
+  behind. A radius or diameter keeps its side of the circle and its gap from the edge. Thanks to otaolafranc for
+  reporting it.
 - **Resizing a sketch no longer loses half a slot** (#150) — areas bounded by the same curves, such as the two halves of
   a slot's round end, could be mixed up when a dimension or variable changed, so one half was cut twice and the other
   not at all. They are now matched up together. Files made before this are put right when opened.
