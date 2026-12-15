@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QMenu, QHBoxLayout, QToolButton, QStyledItemDelegate, QStyleOptionViewItem, QStyle,
 )
 
+from ..i18n import N_, tr
 from ..features import part_kind
 from .icons import icon
 from . import theme
@@ -160,7 +161,8 @@ class _EyeMixin:
         if over:
             it = self.itemAt(pos)
             name = it.text()
-            self.viewport().setToolTip(("Show " if it.data(ROLE_EYE) == "hidden" else "Hide ") + name)
+            self.viewport().setToolTip((tr("Show {name}") if it.data(ROLE_EYE) == "hidden" else tr("Hide {name}"))
+                                       .format(name=name))
             self.viewport().setCursor(Qt.PointingHandCursor)
         else:
             # a name shortened with "…" shows in full on hover
@@ -190,7 +192,7 @@ class RollbackBar(QFrame):
         super().__init__()
         self.setFixedHeight(8)
         self.setStyleSheet("background: #1f6fd1; border-radius: 2px; margin: 2px 4px;")
-        self.setToolTip("Rollback bar — drag to roll the model back")
+        self.setToolTip(tr("Rollback bar — drag to roll the model back"))
         self.setCursor(Qt.SizeVerCursor)
 
 
@@ -266,14 +268,14 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
         bold = QFont()
         bold.setBold(True)
         # like Onshape: the origin and the three planes sit in a "Default geometry" group that folds away
-        g = QListWidgetItem("Default geometry")
+        g = QListWidgetItem(tr("Default geometry"))
         g.setData(ROLE_KIND, "group")
         g.setData(ROLE_ID, "default")
         g.setData(ROLE_OPEN, self._default_open)
         g.setFlags(Qt.ItemIsEnabled)
-        g.setToolTip("The origin and the Top, Front and Right planes (click the arrow to fold them away)")
+        g.setToolTip(tr("The origin and the Top, Front and Right planes (click the arrow to fold them away)"))
         self.addItem(g)
-        it = QListWidgetItem(icon("origin"), "Origin")
+        it = QListWidgetItem(icon("origin"), tr("Origin"))
         it.setData(ROLE_KIND, "origin")
         it.setData(ROLE_ID, "Origin")
         it.setData(ROLE_INDENT, True)
@@ -340,19 +342,23 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             if f["type"] in ("sketch", "plane"):
                 it.setData(ROLE_EYE, "hidden" if f["id"] in doc.hidden_features else "shown")
             err = doc.errors.get(f["id"])
+            warn = getattr(doc, "warnings", {}).get(f["id"])
             if err:
                 it.setForeground(QColor("#d93025"))
                 it.setIcon(icon("error"))
                 it.setToolTip(err)
+            elif warn:                                   # it worked, but left something out (#111)
+                it.setForeground(QColor("#b45309"))
+                it.setToolTip("⚠ " + warn)
             elif f.get("suppressed"):
                 it.setForeground(QColor("#9aa3ae"))
                 font = QFont()
                 font.setStrikeOut(True)
                 it.setFont(font)
-                it.setToolTip("Suppressed")
+                it.setToolTip(tr("Suppressed"))
             elif i >= active:
                 it.setForeground(QColor("#9aa3ae"))
-                it.setToolTip("Rolled back")
+                it.setToolTip(tr("Rolled back"))
             elif f["id"] in doc.hidden_features:
                 it.setForeground(QColor("#8a94a3"))
             if f["id"] == editing_id:
@@ -381,7 +387,7 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
         it.setData(ROLE_EDITING, True)
         it.setFont(bold)
         it.setFlags(Qt.ItemIsEnabled)
-        it.setToolTip("Being made — confirm (✓) to add it, or cancel")
+        it.setToolTip(tr("Being made — confirm (✓) to add it, or cancel"))
         self.addItem(it)
 
     def set_pending_name(self, name):
@@ -402,13 +408,13 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
         if errs:
             it.setForeground(QColor("#d93025"))
             it.setIcon(icon("error"))
-            it.setToolTip(f"{len(errs)} feature(s) in this folder failed:\n" + "\n".join(errs[:5]))
+            it.setToolTip(tr("{n} feature(s) in this folder failed:").format(n=len(errs)) + "\n" + "\n".join(errs[:5]))
         elif members and all(g.get("suppressed") for g in members):
             it.setForeground(QColor("#9aa3ae"))
             font = QFont()
             font.setStrikeOut(True)
             it.setFont(font)
-            it.setToolTip("All suppressed")
+            it.setToolTip(tr("All suppressed"))
         self.addItem(it)
 
     def folder_layout(self):
@@ -588,7 +594,8 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
     contextRequested = Signal(str, object)
     groupEyeClicked = Signal(object)         # the ids of the heading's parts
     groupContextRequested = Signal(object, object)
-    KINDS = (("solid", "Solids"), ("compound", "Compounds"), ("surface", "Surfaces"), ("curve", "Curves"))
+    KINDS = (("solid", N_("Solids")), ("compound", N_("Compounds")), ("surface", N_("Surfaces")),
+             ("curve", N_("Curves")))
 
     def __init__(self):
         super().__init__()
@@ -711,7 +718,7 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
         for kind, title in self.KINDS:
             parts = groups[kind]
             if headed and parts:
-                it = QListWidgetItem(f"{title} ({len(parts)})")
+                it = QListWidgetItem(f"{tr(title)} ({len(parts)})")
                 it.setData(ROLE_KIND, "group")
                 it.setData(ROLE_ID, kind)
                 it.setData(ROLE_EYE, "hidden" if all(p.id in doc.hidden_parts for p in parts) else "shown")
@@ -725,12 +732,12 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
                 it.setData(ROLE_EYE, "hidden" if p.id in doc.hidden_parts else "shown")
                 if p.id in doc.hidden_parts:
                     it.setForeground(QColor("#9aa3ae"))
-                    it.setToolTip("Hidden")
+                    it.setToolTip(tr("Hidden"))
                 if p.id in made:
                     font = QFont()
                     font.setItalic(True)
                     it.setFont(font)
-                    it.setToolTip("Being made by the feature you're editing")
+                    it.setToolTip(tr("Being made by the feature you're editing"))
                 self.addItem(it)
         self._apply_closed()
         self.mark_related(self._related & set(state.parts))
@@ -756,7 +763,7 @@ class LeftPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.feat_header = QLabel("Features")
+        self.feat_header = QLabel(tr("Features"))
         self.feat_header.setObjectName("sectionHeader")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 6, 0)
@@ -765,12 +772,12 @@ class LeftPanel(QWidget):
         self.new_folder_btn = QToolButton()
         self.new_folder_btn.setIcon(icon("new_folder", 18))
         self.new_folder_btn.setAutoRaise(True)
-        self.new_folder_btn.setToolTip("New folder from the selected features")
+        self.new_folder_btn.setToolTip(tr("New folder from the selected features"))
         row.addWidget(self.new_folder_btn)
         lay.addLayout(row)
         self.filter = QLineEdit()
         self.filter.setObjectName("filter")
-        self.filter.setPlaceholderText("Filter by name")
+        self.filter.setPlaceholderText(tr("Filter by name"))
         lay.addWidget(self.filter)
         self.features = FeatureList()
         lay.addWidget(self.features, 3)
@@ -778,7 +785,7 @@ class LeftPanel(QWidget):
         sep.setFixedHeight(1)
         sep.setStyleSheet("background:#d5d9de;")
         lay.addWidget(sep)
-        self.parts_header = QLabel("Parts")
+        self.parts_header = QLabel(tr("Parts"))
         self.parts_header.setObjectName("sectionHeader")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 6, 0)
@@ -803,7 +810,7 @@ class LeftPanel(QWidget):
         paint_eye(p, QRect(0, 0, 18, 16), hidden, False)
         p.end()
         self.parts_eye.setIcon(QIcon(pm))
-        self.parts_eye.setToolTip("Show all parts" if hidden else "Hide all parts")
+        self.parts_eye.setToolTip(tr("Show all parts") if hidden else tr("Hide all parts"))
         self.parts_eye.setVisible(count > 0)
 
 

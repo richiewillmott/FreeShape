@@ -677,20 +677,22 @@ def _geometry(sk: Sketch, ids):
     return ents
 
 
-def _copy(sk: Sketch, ents, transform, keep=frozenset(), orient_flip=False, copy_cons=()):
-    """Copy entities with transform(uv)->uv. Points in `keep` map to themselves."""
+def _copy(sk: Sketch, ents, transform, keep=frozenset(), orient_flip=False, copy_cons=(), src: Sketch | None = None):
+    """Copy entities with transform(uv)->uv. Points in `keep` map to themselves. With `src`, the entities (and
+    the constraints copied with them) are `src`'s, copied into `sk` (a paste from another sketch, #145)."""
+    S = sk if src is None else src
     pmap = {}
 
     def P(pid):
         if pid in keep:
             return pid
         if pid not in pmap:
-            pmap[pid] = sk.add_point(*transform(sk.P(pid)))
+            pmap[pid] = sk.add_point(*transform(S.P(pid)))
         return pmap[pid]
 
     emap = {}
     for eid in ents:
-        e = sk.entities[eid]
+        e = S.entities[eid]
         c = e.get("construction", False)
         t = e["type"]
         if t == "line":
@@ -719,7 +721,7 @@ def _copy(sk: Sketch, ents, transform, keep=frozenset(), orient_flip=False, copy
             emap[eid] = sk.add_image(p1, p2, e["data"], e.get("aspect", 1.0))
         elif t == "text":
             # text keeps reading left to right: it moves and turns with the copy but is never mirrored
-            o = np.asarray(sk.P(e["p"]), float)
+            o = np.asarray(S.P(e["p"]), float)
             d = np.asarray(transform(o + np.array([1.0, 0.0])), float) - np.asarray(transform(o), float)
             turn = 0.0 if orient_flip else math.degrees(math.atan2(d[1], d[0]))
             vals = {k: e[k] for k in ("text", "size", "font", "bold", "italic") if k in e}
@@ -727,15 +729,46 @@ def _copy(sk: Sketch, ents, transform, keep=frozenset(), orient_flip=False, copy
     if copy_cons:
         allmap = {**pmap, **emap}
         inside = set(ents) | set(pmap)
-        for k in list(sk.constraints):
+        for k in list(S.constraints):
             if k["type"] in copy_cons and all(r in inside or r in keep for r in k["refs"]) \
                     and any(r in inside for r in k["refs"]):
-                sk.add_constraint(k["type"], *[allmap.get(r, r) for r in k["refs"]], value=k.get("value"))
+                c2 = sk.add_constraint(k["type"], *[allmap.get(r, r) for r in k["refs"]], value=k.get("value"))
+                if k.get("expr"):
+                    c2["expr"] = k["expr"]
+                if k.get("sides"):
+                    c2["sides"] = list(k["sides"])          # (an angle's corner, #138)
     return pmap, emap
+
+
+def copy_for_clipboard(sk: Sketch, ids):
+    """What Ctrl+C keeps of a sketch's selected geometry (#145): a snapshot of the sketch, the entities picked, and
+    the middle of what they span (the point that follows the mouse when pasted). None if nothing is picked."""
+    ents = [i for i in ids if i in sk.entities]
+    if not ents:
+        return None
+    pts = np.array([sk.P(p) for i in ents for p in sk.entity_points(i)], float)
+    if not len(pts):
+        return None
+    mid = (pts.min(axis=0) + pts.max(axis=0)) / 2
+    return {"sketch": sk.to_dict(), "ents": ents, "anchor": [float(mid[0]), float(mid[1])]}
+
+
+def paste(sk: Sketch, clip, at) -> list:
+    """Ctrl+V: a copy of the clipboard's geometry in `sk`, its middle at `at` (u, v), with the constraints and
+    dimensions between its own pieces (not those tying it to anything else). Returns the new entity ids."""
+    src = Sketch.from_dict(clip["sketch"])
+    ents = [e for e in clip["ents"] if e in src.entities]
+    if not ents:
+        return []
+    off = np.asarray(at, float) - np.asarray(clip["anchor"], float)
+    _pm, emap = _copy(sk, ents, lambda q: np.asarray(q, float) + off, copy_cons=PASTE_CONS, src=src)
+    return list(emap.values())
 
 
 SHAPE_CONS_ROT = ("coincident", "point_on", "parallel", "perpendicular", "equal", "tangent", "concentric", "midpoint", "arc_midpoint")
 SHAPE_CONS_LIN = SHAPE_CONS_ROT + ("horizontal", "vertical")
+# what a paste keeps between its own pieces: their shape, and their sizes
+PASTE_CONS = SHAPE_CONS_LIN + ("distance", "hdistance", "vdistance", "radius", "diameter", "angle")
 
 
 def mirror(sk: Sketch, ids, axis_line: str):

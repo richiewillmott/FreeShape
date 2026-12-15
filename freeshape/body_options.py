@@ -431,7 +431,8 @@ def profile_normal(state, p, profs):
         return sk_n
     first = profs[0]
     if first.ShapeType() == 4:          # TopAbs_FACE
-        pl = K.planar_face_plane(first)
+        from .features import ref_outward
+        pl = K.planar_face_plane(first, bool(p.get("faces")) and ref_outward(p["faces"][0]))
         if pl is None:
             raise K.KernelError("Profile face must be planar")
         return pl.normal

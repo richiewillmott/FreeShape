@@ -398,7 +398,7 @@ coloured; the colours stay on those faces after later features like fillets and 
 **Autosave and recovery** — open documents are saved in the background every minute. If FreeShape closes
 unexpectedly, the next start offers to bring back your unsaved work. (Running two FreeShape windows at once is fine.)
 
-**Dark mode** — View → Theme. **Shiny surfaces** (Onshape-style highlights) — View → Shiny surfaces. **Recent files** — Document → Open recent.
+**Dark mode** — View → Theme. **Language** — View → Language (from the next start; anything not translated yet shows in English). **Shiny surfaces** (Onshape-style highlights) — View → Shiny surfaces. **Recent files** — Document → Open recent.
 
 ## Assemblies
 

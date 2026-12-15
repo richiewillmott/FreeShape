@@ -207,6 +207,14 @@ def ref_position(sk, ref):
     return None
 
 
+def ref_uses(ref, ids):
+    """Is a snap reference (a point id, or ("mid", curve) and the like) one of `ids`, or made from one?"""
+    if isinstance(ref, str):
+        return ref in ids
+    made_from = ref[1] if isinstance(ref[1], (tuple, list)) else (ref[1],)
+    return any(i in ids for i in made_from)
+
+
 def axis_distance(screen, src, xy, axis):
     a = screen(src)
     d = screen(src+np.array([1.,0.] if axis=="H" else [0.,1.]))-a

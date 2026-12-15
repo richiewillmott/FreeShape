@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import kernel as K
+from .i18n import N_, filled
 from .sketch import Sketch
 from .expr import parse_number, var_names
 
@@ -102,7 +103,7 @@ def hole_dims(p):
         style = p.get("style", "simple")
         cb = (float(p.get("counterbore_dia", 9)), float(p.get("counterbore_depth", 3))) if style == "counterbore" else None
         cs = float(p.get("countersink_dia", 10)) if style == "countersink" else None
-        return 1.0, cb, cs, "Size of the sketch circles"
+        return 1.0, cb, cs, N_("Size of the sketch circles")
     size = p.get("size", "M4")
     style = p.get("style", "simple")
     if std == "custom" or size not in TAP_DRILL:
@@ -111,10 +112,10 @@ def hole_dims(p):
         return float(p.get("diameter", 5)), cb, cs, f"Ø{float(p.get('diameter', 5)):g}"
     if std == "tapped":
         d = TAP_DRILL[size]
-        label = f"{size} tapped"
+        label = filled(N_("{size} tapped"), size=size)
     else:
         d = CLEARANCE[size][{"close": 0, "normal": 1, "loose": 2}.get(p.get("fit", "normal"), 1)]
-        label = f"{size} clearance"
+        label = filled(N_("{size} clearance"), size=size)
     cb = COUNTERBORE[size] if style == "counterbore" else None
     cs = COUNTERSINK[size] if style == "countersink" else None
     return d, cb, cs, label
@@ -221,6 +222,11 @@ class ModelState:
     frames: dict = field(default_factory=dict)
     # sketch feature id -> its Tag profile (standard, description, columns, alignment points)
     profile_tags: dict = field(default_factory=dict)
+    # Extrude cuts that missed everything the way they were set, so went the other way (run_extrude): feature ids.
+    # The Extrude dialog turns its "Opposite direction" on for one, so its arrow shows where the cut goes (#143)
+    turned: set = field(default_factory=set)
+    # features that worked but left something out: feature id -> what (#111: a fillet's edges that are gone)
+    warnings: dict = field(default_factory=dict)
     # Cut list feature id -> its table
     cut_lists: dict = field(default_factory=dict)
 
@@ -229,7 +235,8 @@ class ModelState:
                           dict(self.vars), dict(self.sheet), dict(self.history), dict(self.measured),
                           dict(self.var_kinds), dict(self.connectors), dict(self.part_seq), self.legacy_map,
                           dict(self.blends), dict(self.names), frames=dict(self.frames),
-                          profile_tags=dict(self.profile_tags), cut_lists=dict(self.cut_lists))
+                          profile_tags=dict(self.profile_tags), cut_lists=dict(self.cut_lists),
+                          turned=set(self.turned), warnings=dict(self.warnings))
 
     def new_part(self, shape, fid, color=DEFAULT_COLOR):
         self.part_counter += 1
@@ -246,9 +253,17 @@ class ModelState:
 
 # --------------------------------------------------------------------------- reference resolution
 
+def ref_outward(ref) -> bool:
+    """Does this face pick mean the way the face really looks? On a mirrored face, picks made before that was put
+    right (#150) went the other way, into the part: the sketches and extrudes made from them stay as they were."""
+    return bool(ref.get("out"))
+
+
 def make_ref(part_id, sub, kind, part_shape=None):
     info = K.face_info(sub) if kind == "face" else K.edge_info(sub)
     ref = {"part": part_id, **info}
+    if kind == "face" and "n" in info:
+        ref["out"] = True
     if part_shape is not None:
         lo, hi = K.bbox(part_shape)
         ref["bb"] = [lo.tolist(), hi.tolist()]
@@ -440,7 +455,7 @@ def resolve_plane(state: ModelState, ref) -> K.Plane:
         return state.planes[ref["fid"]]
     if kind == "face":
         _, f = resolve(state, ref["face"], "face")
-        pl = K.planar_face_plane(f)
+        pl = K.planar_face_plane(f, ref_outward(ref["face"]))
         if pl is None:
             raise K.KernelError("Face is not planar")
         # keep the stored sketch origin/x so sketches don't jump when the face changes size
@@ -796,6 +811,56 @@ def _region_score(info, r, bb):
     return s
 
 
+def _note_twins(infos):
+    """Regions bounded by the very same curves (the two halves of a circle with a line across it) can only be told
+    apart by where they lie: each is given all their places, so that when the sketch is resized they can be matched
+    up together (#150)."""
+    groups = {}
+    for info in infos:
+        if info.get("outer"):
+            groups.setdefault(tuple(info["outer"]), []).append(info)
+    for same in groups.values():
+        if len(same) > 1:
+            places = [[*map(float, i["c"]), float(i["area"])] for i in same]
+            for i, info in enumerate(same):
+                info["twins"], info["twin"] = places, i
+    return infos
+
+
+def _match_twins(places, bb0, infos, bb1):
+    """Which region each of `places` ([x, y, z, area], as they were picked) is now, matched all together so that no
+    two get the same one, as indices into infos. Squared distances: the best match then keeps the regions in the same
+    order however far they all moved."""
+    from scipy.optimize import linear_sum_assignment
+    old, new = np.array([q[:3] for q in places], float), np.array([i["c"] for i in infos], float)
+    a0, a1 = np.array([q[3] for q in places], float), np.array([i["area"] for i in infos], float)
+    size = ((a0[:, None] - a1[None, :]) / np.maximum(np.maximum(a0[:, None], a1[None, :]), 1e-9)) ** 2
+    scale = max(float(np.mean(a0)), 1e-9)
+    costs = [((old[:, None] - new[None, :]) ** 2).sum(2) / scale + size]
+    if bb0 is not None and bb1 is not None:                  # (or by where they lie within the whole sketch)
+        u, v = np.array([_norm_pos(q, bb0) for q in old]), np.array([_norm_pos(q, bb1) for q in new])
+        costs.append(((u[:, None] - v[None, :]) ** 2).sum(2) + size)
+    picks = [(float(c[rows, cols].sum()), cols) for c in costs for rows, cols in [linear_sum_assignment(c)]]
+    return [int(i) for i in min(picks, key=lambda t: t[0])[1]]
+
+
+def _twin_of(r, refs, same, bb):
+    """The face for ref r among `same` regions [(face, info)], all bounded by the same curves as it was: matched
+    together with the others like it. None when there's nothing to match it with."""
+    infos = [info for _f, info in same]
+    if len(r.get("twins") or ()) == len(same):
+        return same[_match_twins(r["twins"], r.get("bb"), infos, bb)[r["twin"]]][0]
+    places = []                                              # (files from before the twins were noted down)
+    for q in refs:
+        at = [*map(float, q["c"]), float(q["area"])]
+        if q["sketch"] == r["sketch"] and q.get("outer") == r["outer"] and at not in places:
+            places.append(at)
+    if not 1 < len(places) <= len(same):
+        return None
+    mine = places.index([*map(float, r["c"]), float(r["area"])])
+    return same[_match_twins(places, r.get("bb"), infos, bb)[mine]][0]
+
+
 def resolve_regions(state: ModelState, refs):
     out = []
     for r in refs:
@@ -816,6 +881,10 @@ def resolve_regions(state: ModelState, refs):
                 out.append(same[0][0])
                 continue
             if same:
+                twin = _twin_of(r, refs, same, sk.bb)
+                if twin is not None:
+                    out.append(twin)
+                    continue
                 pairs = same
             else:
                 # a line drawn across it: keep all of it — its pieces, joined back into one face
@@ -882,7 +951,7 @@ def resolve_axis(state: ModelState, ref):
         return ax
     if kind == "face_normal":                  # a flat face, as a direction (#91): square to it
         _, f = resolve(state, ref["face"], "face")
-        pl = K.planar_face_plane(f)
+        pl = K.planar_face_plane(f, ref_outward(ref["face"]))
         if pl is None:
             raise K.KernelError("That face isn't flat — pick a flat face, a plane, an edge or an axis")
         return np.asarray(K.face_info(f)["c"], float), np.asarray(pl.normal, float)
@@ -1078,6 +1147,9 @@ def run_sketch(state, f):
     p = f["params"]
     plane = resolve_plane(state, p["plane"])
     sk = Sketch.from_dict(p["sketch"])
+    # projected part edges go where their edges are now (#123)
+    from .sketch_links import follow_links
+    linked = follow_links(sk, state, plane)
     # dimensions driven by variables are re-evaluated and the sketch re-solved
     driven = [c for c in sk.constraints if isinstance(c.get("expr"), str)]
     from .expr import eval_text, text_problem
@@ -1090,7 +1162,7 @@ def run_sketch(state, f):
             bad = [n for n in var_names(c["expr"]) if n not in state.vars]
             raise K.KernelError(f"Unknown variable #{bad[0]}" if bad else f"Can't read '{c['expr']}'")
         c["value"] = val
-    if driven and not sk.solve():
+    if (driven or linked) and not sk.solve():
         # a variable gave a dimension a value the sketch can't take (it would break its other constraints): say so,
         # rather than building regions from geometry that doesn't match its own dimensions. (A clash the sketch
         # already had, among dimensions no variable drives, is left as it was before.)
@@ -1098,6 +1170,9 @@ def run_sketch(state, f):
         if failing:
             dims = ", ".join(f"'{c['expr']}'" for c in failing[:3]) + (" …" if len(failing) > 3 else "")
             raise K.KernelError(f"The sketch can't be solved with these variable values — check dimension {dims}")
+        if linked:
+            raise K.KernelError("The sketch can't follow the part edges it projects — check its dimensions and "
+                                "constraints")
     for e in sk.entities.values():             # text that comes from variables: "PN-" + #part
         if e["type"] == "text" and e.get("expr"):
             try:
@@ -1106,11 +1181,12 @@ def run_sketch(state, f):
                 raise K.KernelError(f"Sketch text {e['expr']}: {err}")
             if not e["text"].strip():
                 raise K.KernelError(f"Sketch text {e['expr']} is empty")
+    sk.update_driven()                          # driven (reference) dimensions show the sizes as they are now (#131)
     regions = K.sketch_regions(plane, sk.curves())
     bb = K.bbox(K.compound(regions)) if regions else None
     outers = region_outers(sk, plane, regions)
     state.sketches[f["id"]] = SketchResult(plane, sk, regions,
-                                           [region_signature(r, o) for r, o in zip(regions, outers)], bb)
+                                           _note_twins([region_signature(r, o) for r, o in zip(regions, outers)]), bb)
 
 
 def _profiles(state, p):
@@ -1124,7 +1200,7 @@ def _profiles(state, p):
 def _profile_normal(state, p, profs):
     if p.get("regions"):
         return state.sketches[p["regions"][0]["sketch"]].plane.normal
-    pl = K.planar_face_plane(profs[0])
+    pl = K.planar_face_plane(profs[0], bool(p.get("faces")) and ref_outward(p["faces"][0]))
     if pl is None:
         raise K.KernelError("Profile face must be planar")
     return pl.normal
@@ -1204,7 +1280,7 @@ def run_extrude(state, f):
         same code for the first and the second end."""
         if end_type in UP_TO:
             q = dict(p, end=end_type, up_to=up_to, offset=offset)
-            body = K.combine([_sweep_up_to(state, q, prof, "extrude", direction) for prof in profs])
+            body = K.swept_together(profs, lambda prof: _sweep_up_to(state, q, prof, "extrude", direction))
         else:
             body = K.extrude(profs, direction, through_len() if end_type == "through" else length)
         if angle:
@@ -1292,6 +1368,7 @@ def run_extrude(state, f):
             alt = make(-d)
             if any(K.intersects(t.shape, alt) for t in targets):
                 body = alt
+                state.turned.add(f["id"])
     from . import naming
     naming.note_sweep(state, f["id"], body, p, normal=n)
     BO.apply(state, body, dict(p, op=op), f["id"])
@@ -1487,7 +1564,7 @@ def run_revolve(state, f):
         d = -d
     end = p.get("end", "full")
     if end in UP_TO:
-        body = K.combine([_sweep_up_to(state, p, prof, "revolve", (a, d)) for prof in profs])
+        body = K.swept_together(profs, lambda prof: _sweep_up_to(state, p, prof, "revolve", (a, d)))
         if p.get("mirror_end"):
             # symmetric: the same revolve mirrored over the sketch plane (the plane of the profile and axis)
             nn = BO.profile_normal(state, p, profs)
@@ -1512,21 +1589,71 @@ def run_revolve(state, f):
     BO.apply(state, body, p, f["id"])
 
 
-def _group_by_part(state, refs, kind):
+def _group_by_part(state, refs, kind, lost=None):
+    """{part id: [faces / edges]} the references name. With `lost` (a list), a reference that can't be found any
+    more is noted there (its index) and left out, rather than failing the feature (#111)."""
     groups = {}
-    for r in refs:
-        for pid, sub in resolve_pieces(state, r, kind):
+    for i, r in enumerate(refs):
+        try:
+            pieces = resolve_pieces(state, r, kind)
+        except K.KernelError:
+            if lost is None:
+                raise
+            lost.append(i)
+            continue
+        for pid, sub in pieces:
             got = groups.setdefault(pid, [])
             if not any(sub.IsSame(x) for x in got):
                 got.append(sub)
     return groups
 
 
+def _note_lost(state, f, lost, total, what="edges"):
+    """A fillet or chamfer that left out picks it can't find any more (#111): it still rounds the rest, and says so
+    (orange in the feature list); with none of them left it fails."""
+    if not lost:
+        return
+    if len(lost) >= total:
+        raise K.KernelError(f"None of the {what} picked can be found any more (the part has changed) — edit it and "
+                            f"pick them again")
+    state.warnings[f["id"]] = (f"{len(lost)} of the {total} {what} picked can't be found any more (the part has "
+                               f"changed), so they were left out — edit it to pick them again or take them out")
+
+
+def _drop_smooth(state, f, groups, what="round"):
+    """Smooth joins picked — where an earlier round meets a flat face — have no corner to round or chamfer, and
+    OpenCascade quietly does nothing with them (#150 case 9): leave them out and say so; with only those picked,
+    it's an error that says what to do instead."""
+    total = sum(len(es) for es in groups.values())
+    dropped = 0
+    for pid in list(groups):
+        es = groups[pid]
+        flags = K.smooth_edges(state.parts[pid].shape, es)
+        keep = [e for e, sm in zip(es, flags) if not sm]
+        dropped += len(es) - len(keep)
+        if keep:
+            groups[pid] = keep
+        else:
+            del groups[pid]
+    if dropped and not groups:
+        raise K.KernelError(f"Those edges are smooth joins (where a round meets a flat face), so there is no corner "
+                            f"to {what} — to make an earlier round bigger, edit that fillet instead")
+    if dropped:
+        msg = (f"{dropped} of the {total} edges picked are smooth joins (where a round meets a flat face), so there "
+               f"was no corner to {what} there — they were left out")
+        old = state.warnings.get(f["id"])
+        state.warnings[f["id"]] = f"{old}; {msg}" if old else msg
+    return groups
+
+
 def run_fillet(state, f):
     p = f["params"]
-    groups = _group_by_part(state, p.get("edges", []), "edge")
+    lost = []
+    groups = _group_by_part(state, p.get("edges", []), "edge", lost)
+    _note_lost(state, f, lost, len(p.get("edges", [])))
     if not groups:
         raise K.KernelError("Select edges to fillet")
+    groups = _drop_smooth(state, f, groups)
     for pid, es in groups.items():
         part = state.parts[pid]
         r = float(p.get("radius", 1))
@@ -1545,6 +1672,8 @@ def run_fillet(state, f):
             out = _fillet_into_corner(state, pid, es, r, r2)
             if out is None:
                 raise err
+        if math.isclose(K.volume(out), K.volume(part.shape), rel_tol=1e-9, abs_tol=1e-9):
+            raise K.KernelError("The fillet didn't change the part — pick sharp edges to round")   # (#150)
         state.parts[pid] = Part(pid, part.name, out, part.color)
 
 
@@ -1570,7 +1699,11 @@ def _fillet_into_corner(state, pid, es, r, r2):
 
 def run_chamfer(state, f):
     p = f["params"]
-    groups = _group_by_part(state, p.get("edges", []), "edge")
+    lost = []
+    groups = _group_by_part(state, p.get("edges", []), "edge", lost)
+    _note_lost(state, f, lost, len(p.get("edges", [])))
+    if groups:
+        groups = _drop_smooth(state, f, groups, "chamfer")
     if not groups:
         raise K.KernelError("Select edges to chamfer")
     for pid, es in groups.items():

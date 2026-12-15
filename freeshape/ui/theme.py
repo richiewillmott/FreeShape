@@ -47,7 +47,25 @@ INLINE_MAP = {
 
 HOVER = (1.0, 0.62, 0.20)
 SELECT = (1.0, 0.78, 0.25)
-REMOVE = (0.90, 0.16, 0.14)      # the pick whose row in a selection box is under the mouse: what its × takes out
+DEFAULT_HOVER, DEFAULT_SELECT = HOVER, SELECT     # (Graphics preferences can change the two above, #112)
+
+
+def rgb_hex(rgb) -> str:
+    return "#" + "".join(f"{max(0, min(255, round(float(c) * 255))):02x}" for c in rgb)
+
+
+def set_highlight(select=None, hover=None):
+    """The colours of what is selected and of what is under the mouse in the view, as "#rrggbb" (None: as it
+    is). A colour that can't be read is left as it was."""
+    from PySide6.QtGui import QColor
+    g = globals()
+    for name, val, dflt in (("SELECT", select, DEFAULT_SELECT), ("HOVER", hover, DEFAULT_HOVER)):
+        if val is None:
+            continue
+        c = QColor(str(val))
+        if not c.isValid():
+            continue
+        g[name] = dflt if rgb_hex(dflt) == c.name() else (c.redF(), c.greenF(), c.blueF())
 SKETCH_BAD = (0.85, 0.15, 0.12)
 MODE = "light"
 

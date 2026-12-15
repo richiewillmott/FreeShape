@@ -12,6 +12,8 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QGuiApplication, QLinearGradie
                            QPixmap, QRadialGradient)
 from PySide6.QtWidgets import QApplication, QWidget
 
+from ..i18n import tr
+
 W, H = 720, 400
 BAR_H = 40
 GREEN = QColor(46, 170, 92)
@@ -35,7 +37,7 @@ class Splash(QWidget):
         super().__init__(None, Qt.SplashScreen | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setFixedSize(W, H)
-        self.text = "Starting…"
+        self.text = tr("Starting…")
         self.frac = 0.0
         self.t0 = time.monotonic()
         self._gone = False
@@ -59,7 +61,7 @@ class Splash(QWidget):
         QApplication.processEvents()
 
     def finish(self, window):
-        self.step("Ready", 1.0)
+        self.step(tr("Ready"), 1.0)
         left = self.MIN_SECONDS - (time.monotonic() - self.t0)
         end = time.monotonic() + max(0.0, left)
         while time.monotonic() < end and not self._gone:
@@ -155,7 +157,7 @@ class Splash(QWidget):
         f2.setPixelSize(15)
         p.setFont(f2)
         p.setPen(QColor(170, 180, 190))
-        p.drawText(QRectF(171, 208, 460, 24), Qt.AlignLeft | Qt.AlignVCenter, "Parametric 3D CAD")
+        p.drawText(QRectF(171, 208, 460, 24), Qt.AlignLeft | Qt.AlignVCenter, tr("Parametric 3D CAD"))
         v = _version()
         if v:
             f3 = QFont("Segoe UI")

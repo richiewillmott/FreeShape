@@ -204,6 +204,7 @@ class Viewport(QOpenGLWidget):
         self.sim_view = None
         # a panel's own colour for the picks in one of its boxes: {box key: (r, g, b)} (else the selection colour)
         self.overlay_colors = {}
+        self.overlay_item_colors = {}   # {(field_key, index): rgb} one pick's own colour ("Colour each pick", #112)
         self.section = None       # K.Plane when the section view is on (material on the -normal side is kept)
         self._section_cache_key = None
         self._section_meshes = {}
@@ -1613,7 +1614,8 @@ class Viewport(QOpenGLWidget):
             for key, (kind, g) in self.overlays:
                 hov = key is not None and self.hover is not None and self.hover.kind == "overlay" \
                     and self.hover.key == key
-                own = self.overlay_colors.get(key[0]) if isinstance(key, tuple) and self.overlay_colors else None
+                own = (self.overlay_item_colors.get(key) or self.overlay_colors.get(key[0])) \
+                    if isinstance(key, tuple) and (self.overlay_colors or self.overlay_item_colors) else None
                 col = theme.HOVER if hov else own or theme.SELECT
                 if kind == "point":
                     dots.append((g[0], float(g[1]) + (2.0 if hov else 0.0), col if hov or g[2] is None else g[2]))
@@ -1649,7 +1651,7 @@ class Viewport(QOpenGLWidget):
 
         # ---- the pick whose row in a selection box is under the mouse: over the model and the other picks
         if self.overlay_focus:
-            col = theme.REMOVE
+            col = theme.HOVER                            # (one hover colour, in the view and from a box's row: #112)
             for kind, g in self.overlay_focus:
                 if kind != "mesh" or not len(g.tris):
                     continue
@@ -2215,8 +2217,11 @@ class Viewport(QOpenGLWidget):
                 return float(m * mag)
         return float(10 * mag)
 
-    def pick(self, x, y, kinds=None) -> Pick | None:
+    def pick(self, x, y, kinds=None, skip=None) -> Pick | None:
+        """What is under (x, y). `skip(pick)`: True for picks to pass over, to what's next under the mouse (a
+        locked selection box's own picks, #112)."""
         allowed = (lambda k: k in kinds) if kinds is not None else self._allowed
+        skip = skip or (lambda _pk: False)
         o, d = self.cam.ray(x, y)
         if self.overlays and kinds is None:
             hit = self._pick_overlay(x, y, o, d)
@@ -2229,9 +2234,10 @@ class Viewport(QOpenGLWidget):
             for pid, m in self._ray_parts(o, d):
                 t, ti = _ray_tris(o, d, m.verts, m.tris) if self.section is None else \
                     _ray_tris_kept(o, d, m.verts, m.tris, self._kept)
-                if t < best_face[0]:
-                    best_face = (t, Pick("part", (pid,)) if part_ok and not allowed("face")
-                                 else Pick("face", (pid, int(m.tri_face[ti]))))
+                cand = Pick("part", (pid,)) if part_ok and not allowed("face") else \
+                    Pick("face", (pid, int(m.tri_face[ti]))) if np.isfinite(t) else None
+                if t < best_face[0] and not skip(cand):
+                    best_face = (t, cand)
                 if t < hiding_t:
                     # (while a feature is open these are the parts before it: what it makes doesn't hide a sketch
                     # line inside it, which you can see through it, #93)
@@ -2251,7 +2257,7 @@ class Viewport(QOpenGLWidget):
                 for i in np.argsort(dv)[:3]:
                     if dv[i] >= best_v[0]:
                         break
-                    if S[i, 2] >= face_z - tol_z * 4:
+                    if S[i, 2] >= face_z - tol_z * 4 and not skip(Pick("vertex", (pid, int(i)))):
                         best_v = (float(dv[i]), Pick("vertex", (pid, int(i))))
                         break
         if allowed("sketch_point"):
@@ -2293,6 +2299,8 @@ class Viewport(QOpenGLWidget):
                         continue
                     if z[i] < face_z - tol_z * 4 and not (kind == "sketch_line" and self._xray(key)):
                         continue      # an edge or sketch line hidden behind a face
+                    if skip(Pick(kind, key)):
+                        continue
                     return Pick(kind, key)
 
         # sketch regions (they lie on top of faces when sketching on a face)
@@ -3101,6 +3109,13 @@ class Viewport(QOpenGLWidget):
             return
         k = e.key()
         plain = not (e.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+        if k in (Qt.Key_Return, Qt.Key_Enter) and plain:
+            # Enter accepts the open feature, Shift+Enter accepts it and starts another (#140, #163): the dialog
+            # does that when it has the keyboard, but after a click in the view the view has it
+            owner = getattr(self.pick_handler, "__self__", None)
+            if owner is not None and hasattr(owner, "accept") and hasattr(owner, "ftype"):
+                owner.keyPressEvent(e)
+                return
         if k == Qt.Key_Space and plain and not e.isAutoRepeat():
             self.clear_selection()                       # Space: deselect all, even what is off-screen
             self.set_hover_none()
