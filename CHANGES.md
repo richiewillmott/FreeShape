@@ -37,13 +37,15 @@
 - **Picking with touching parts, and choosing highlight colours** (#112):
   - Clicking an edge where two parts touch picks that part's edge, rather than taking out the other part's edge from
     the box.
-  - A lock (🔓) beside a selection box's ✕: locked, clicks in the view only add. A click on a picked edge's
+  - A padlock beside a selection box's ✕ (grey and open, or black and shut when locked): locked, clicks in the
+    view only add. A click on a picked edge's
     highlight then picks the next part's edge under it. The row's ✕, Delete and Clear still take picks out.
   - Right-click a selection box for **Colour each pick**: every pick gets its own colour, in its row and in the
     view.
   - A pick whose reference has been lost shows in bold red in its box.
   - Graphics preferences (the view cube's menu) has **Selected colour** and **Under the mouse colour**, with a
-    button to put the defaults back.
+    button to put the defaults back. A pick whose row in a box is under the mouse lights up in that same colour
+    (it was red), so there is one hover colour everywhere.
 
   Thanks to otaolafranc for asking.
 - **Intersect follows its face, and both show what they are** (#123) — what Intersect brings into a sketch (where a

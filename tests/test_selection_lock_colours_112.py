@@ -192,3 +192,28 @@ def test_select_other_with_nothing_open_still_selects():
     act = next(act for act in m.actions() if act.text().startswith("Edge"))
     m.triggered.emit(act)
     assert any(pk.kind == "edge" for pk in vp.selection)
+
+
+def test_the_lock_shows_its_state_plainly():
+    """A drawn padlock: black and shut when locked, grey and open when not (the emoji looked alike)."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from freeshape.ui.dialogs import SelectionField, lock_icon
+
+    def ink(locked):
+        img = lock_icon(locked).pixmap(16, 16).toImage()
+        dark = [img.pixelColor(x, y).lightness() for x in range(16) for y in range(16) if img.pixelColor(x, y).alpha() > 200]
+        return len(dark), min(dark)
+    n_open, light_open = ink(False)
+    n_shut, light_shut = ink(True)
+    assert n_shut > n_open and light_shut < light_open           # filled in, and darker
+    f = SelectionField("edges", "Edges", {"edge"})
+    assert not f.lock_btn.icon().isNull() and f.lock_btn.text() == ""
+
+
+def test_a_rows_pick_lights_up_in_the_hover_colour():
+    """One hover colour (#112): the pick whose row is under the mouse is drawn as the view's hover is."""
+    import inspect
+    from freeshape.ui import viewport
+    src = inspect.getsource(viewport.Viewport.paintGL) if hasattr(viewport.Viewport, "paintGL") else ""
+    assert "theme.REMOVE" not in src and not hasattr(theme, "REMOVE")

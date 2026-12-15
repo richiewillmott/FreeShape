@@ -1651,7 +1651,7 @@ class Viewport(QOpenGLWidget):
 
         # ---- the pick whose row in a selection box is under the mouse: over the model and the other picks
         if self.overlay_focus:
-            col = theme.REMOVE
+            col = theme.HOVER                            # (one hover colour, in the view and from a box's row: #112)
             for kind, g in self.overlay_focus:
                 if kind != "mesh" or not len(g.tris):
                     continue

@@ -515,6 +515,40 @@ PICK_COLORS = ["#2ca02c", "#c2185b", "#7b3fe4", "#00a6a6", "#8c564b", "#e377c2",
                "#ff7f0e", "#5d4037", "#00897b", "#9c27b0"]
 
 
+def lock_icon(locked: bool):
+    """A selection box's lock (#112): shut and black when locked, open and grey when not, so its state shows at a
+    glance."""
+    from PySide6.QtCore import QRectF, QPointF
+    from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
+    icon_ = QIcon()
+    for scale in (1, 2):
+        pm = QPixmap(16 * scale, 16 * scale)
+        pm.setDevicePixelRatio(scale)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        ink = QColor(theme.TEXT) if locked else QColor("#9aa3ae")
+        p.setPen(QPen(ink, 1.6))
+        p.setBrush(Qt.NoBrush)
+        shackle = QPainterPath()
+        if locked:
+            shackle.moveTo(QPointF(5, 8))
+            shackle.lineTo(QPointF(5, 5.5))
+            shackle.arcTo(QRectF(5, 2, 6, 7), 180, -180)
+            shackle.lineTo(QPointF(11, 8))
+        else:                                        # swung open: its right leg up out of the body
+            shackle.moveTo(QPointF(5, 8))
+            shackle.lineTo(QPointF(5, 4.5))
+            shackle.arcTo(QRectF(5, 1, 6, 7), 180, -180)
+            shackle.lineTo(QPointF(11, 5.5))
+        p.drawPath(shackle)
+        p.setBrush(ink if locked else Qt.NoBrush)
+        p.drawRoundedRect(QRectF(3, 8, 10, 7), 1.5, 1.5)
+        p.end()
+        icon_.addPixmap(pm)
+    return icon_
+
+
 def pick_color(i):
     """The colour of pick i in a box with "Colour each pick" on, as (r, g, b) in 0..1."""
     c = QColor(PICK_COLORS[i % len(PICK_COLORS)])
@@ -591,10 +625,12 @@ class SelectionField(QFrame):
 
     def _show_lock(self):
         b = self.lock_btn
-        b.setText("🔒" if self.locked else "🔓")
+        b.setText("")
+        b.setIcon(lock_icon(self.locked))            # a plain padlock: black and shut, or grey and open
+        b.setIconSize(QSize(16, 16))
         b.setToolTip(tr("Locked: clicks in the view only add to this box. Click to unlock") if self.locked else
                      tr("Lock: clicks in the view only add to this box, never take a pick out"))
-        b.setStyleSheet("QToolButton { color: #d93025; }" if self.locked else "")
+        b.setStyleSheet("")
 
     @property
     def auto_color(self):

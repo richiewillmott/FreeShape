@@ -66,7 +66,6 @@ def set_highlight(select=None, hover=None):
         if not c.isValid():
             continue
         g[name] = dflt if rgb_hex(dflt) == c.name() else (c.redF(), c.greenF(), c.blueF())
-REMOVE = (0.90, 0.16, 0.14)      # the pick whose row in a selection box is under the mouse: what its × takes out
 SKETCH_BAD = (0.85, 0.15, 0.12)
 MODE = "light"
 
