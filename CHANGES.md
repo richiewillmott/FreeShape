@@ -16,6 +16,16 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Enter and Shift+Enter accept a feature, and fillets remember their size** (#140, #163, #164):
+  - Enter accepts the open feature even after a click in the 3D view (it only worked once you'd clicked in the
+    dialog).
+  - Shift+Enter accepts it and starts another of the same type with the same settings (sizes, options) and
+    nothing picked yet.
+  - A new Fillet or Chamfer starts with the sizes of the last one you made, as do sketch fillets and chamfers.
+    That's handy when the same radius or chamfer is used everywhere, as for CNC.
+
+  Thanks to Tanops and otaolafranc for asking.
+- **Tests no longer touch your own FreeShape settings** — they read and write a settings file of their own.
 - **A fillet or chamfer whose edges are partly gone still works** (#111) — after an earlier change (a hole moved
   or removed), a fillet with some picked edges that no longer exist failed as a whole ("Missing edge reference").
   Now it rounds the edges it can find, and shows in orange in the feature list, saying how many it left out. Open

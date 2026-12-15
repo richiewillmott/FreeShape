@@ -286,6 +286,7 @@ class Sketcher:
 
     # ---- #145: Ctrl+C / Ctrl+V of sketch geometry, as Onshape: the copy follows the mouse until a click puts it down
     CLIP = None                     # what was copied (sketch_ops.copy_for_clipboard), kept for any sketch
+    LAST_SIZES: dict = {}           # #164: the last sketch fillet radius / chamfer distance typed, for the next one
 
     def copy_selection(self) -> int:
         """Ctrl+C: the selected curves and points go on the sketch clipboard. Returns how many."""
@@ -2497,8 +2498,12 @@ class Sketcher:
             lines = [k for k in OPS._users(sk, pid) if sk.entities[k]["type"] == "line"]
             short = min((np.linalg.norm(sk.P(sk.entities[k]["p1"]) - sk.P(sk.entities[k]["p2"])) for k in lines),
                         default=10.0)
-            r0 = min(self._nice(vp, 30), short * 0.3)
-            self._prompt(vp, sk.P(pid), "Fillet radius", r0, lambda r: OPS.fillet_corner(self.sk, pid, r),
+            r0 = Sketcher.LAST_SIZES.get("sk_fillet") or min(self._nice(vp, 30), short * 0.3)
+
+            def fillet(r):
+                Sketcher.LAST_SIZES["sk_fillet"] = float(r)       # the next one starts with it (#164)
+                return OPS.fillet_corner(self.sk, pid, r)
+            self._prompt(vp, sk.P(pid), "Fillet radius", r0, fillet,
                          expr_target=lambda: self._last_radius_constraint())
             return True
         if t == "sk_chamfer":
@@ -2509,13 +2514,16 @@ class Sketcher:
             lines = [k for k in OPS._users(sk, pid) if sk.entities[k]["type"] == "line"]
             short = min((np.linalg.norm(sk.P(sk.entities[k]["p1"]) - sk.P(sk.entities[k]["p2"])) for k in lines),
                         default=10.0)
-            d0 = min(self._nice(vp, 30), short * 0.3)
+            d0 = Sketcher.LAST_SIZES.get("sk_chamfer") or min(self._nice(vp, 30), short * 0.3)
+
+            def chamfer(d):
+                Sketcher.LAST_SIZES["sk_chamfer"] = float(d)      # (#164)
+                return OPS.chamfer_corner(self.sk, pid, d)
 
             def last_distance():
                 ds = [c for c in self.sk.constraints if c["type"] == "distance"]
                 return ds[-1] if ds else None
-            self._prompt(vp, sk.P(pid), "Chamfer distance", d0, lambda d: OPS.chamfer_corner(self.sk, pid, d),
-                         expr_target=last_distance)
+            self._prompt(vp, sk.P(pid), "Chamfer distance", d0, chamfer, expr_target=last_distance)
             return True
         if t == "offset":
             h = self.hit(vp, x, y, kinds=("entity",))

@@ -1618,7 +1618,17 @@ class MainWindow(QMainWindow):
                                 if fid not in self.doc.hidden_features]
 
     # ================================================================== feature dialogs
-    def start_feature(self, ftype, edit_fid=None):
+    REMEMBERED = ("fillet", "chamfer")             # #164: new ones start with the last one's sizes
+
+    def _remembered(self, ftype) -> dict:
+        import json
+        try:
+            got = json.loads(str(self.settings.value("last/" + ftype, "") or "{}"))
+        except (TypeError, ValueError):
+            return {}
+        return got if isinstance(got, dict) else {}
+
+    def start_feature(self, ftype, edit_fid=None, settings=None):
         if self.is_asm or self.is_dwg:
             return
         if self.mode == "simulation":
@@ -1639,6 +1649,11 @@ class MainWindow(QMainWindow):
             pre = []
         else:
             feat = self.doc.make_feature(ftype)
+            if settings is None and ftype in self.REMEMBERED:
+                settings = self._remembered(ftype)
+            for k, v in (settings or {}).items():
+                if k in feat["params"]:                      # (only settings this feature type has)
+                    feat["params"][k] = copy.deepcopy(v)
             index = self.doc.insert_index()
             is_new = True
             pre = list(self.viewport.selection)
@@ -1709,6 +1724,10 @@ class MainWindow(QMainWindow):
                     used.add(r["sketch"])
             self.doc.hidden_features |= used
             self.doc.add_feature(f, d.index)
+            if f["type"] in self.REMEMBERED and not self.doc.errors.get(f["id"]):
+                import json
+                from .dialogs import settings_only
+                self.settings.setValue("last/" + f["type"], json.dumps(settings_only(f["params"])))
         else:
             self.doc.replace_feature(f)
         err = self.doc.errors.get(f["id"])

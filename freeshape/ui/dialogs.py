@@ -515,6 +515,18 @@ PICK_COLORS = ["#2ca02c", "#c2185b", "#7b3fe4", "#00a6a6", "#8c564b", "#e377c2",
                "#ff7f0e", "#5d4037", "#00897b", "#9c27b0"]
 
 
+def settings_only(params) -> dict:
+    """A feature's settings without its picks (#163, #164): the numbers, words and switches — sizes, types, options —
+    leaving out references to edges, faces, sketches and parts (dicts, and lists of them), and the way it points
+    (a flip only makes sense for what it was set against)."""
+    def plain(v):
+        if isinstance(v, (bool, int, float, str)) or v is None:
+            return True
+        return isinstance(v, (list, tuple)) and all(isinstance(x, (bool, int, float, str)) for x in v)
+    skip = {"flip", "flip2", "scope", "op"}
+    return {k: copy.deepcopy(v) for k, v in params.items() if k not in skip and plain(v)}
+
+
 def lock_icon(locked: bool):
     """A selection box's lock (#112): shut and black when locked, open and grey when not, so its state shows at a
     glance."""
@@ -2629,8 +2641,9 @@ class FeatureDialog(_ResizableFrame):
             if e.modifiers() & Qt.ShiftModifier and self.is_new:
                 # Shift+Enter, as Onshape: keep this one and start another of the same kind straight away
                 main, ftype = self.main, self.ftype
+                keep = settings_only(self.feature["params"])     # (#163: its settings, not its picks)
                 self.accept()
-                QTimer.singleShot(0, lambda: main.start_feature(ftype))
+                QTimer.singleShot(0, lambda: main.start_feature(ftype, settings=keep))
             else:
                 self.accept()
         elif e.key() == Qt.Key_Escape:
