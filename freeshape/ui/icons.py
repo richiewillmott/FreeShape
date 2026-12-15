@@ -1514,22 +1514,6 @@ def _constraint_icon(name, p: QPainter):
         p.drawPolyline(QPolygonF([QPointF(16, 9.5), QPointF(20.5, 9.5), QPointF(20.5, 14)]))
         p.setPen(_pen(BLUE, 1.8))
         p.drawLine(QPointF(16, 14), QPointF(16, 3))
-    elif name == "projected":
-        # an edge brought down onto the sketch (#123, #161): an arrow onto a line, its ends linked
-        p.setPen(ink)
-        p.drawLine(QPointF(4, 25), QPointF(28, 25))
-        _dot(p, 4, 25)
-        _dot(p, 28, 25)
-        p.setPen(_pen(BLUE, 2.2))
-        p.drawLine(QPointF(16, 4), QPointF(16, 18))
-        p.drawPolyline(QPolygonF([QPointF(10, 13), QPointF(16, 19.5), QPointF(22, 13)]))
-    elif name == "intersected":
-        # where a face crosses the sketch plane: the plane edge-on, the face across it, the crossing marked
-        p.setPen(ink)
-        p.drawLine(QPointF(3, 20), QPointF(29, 20))
-        p.setPen(_pen(BLUE, 2.0))
-        p.drawLine(QPointF(9, 30), QPointF(23, 4))
-        _dot(p, 14.4, 20, BLUE, 3.2)
     else:
         draw_constraint(name, p, QRectF(2, 2, 28, 28))
 
@@ -1539,6 +1523,10 @@ CONSTRAINT_GLYPHS = {
     "tangent": "◡", "equal": "=", "midpoint": "M", "arc_midpoint": "M", "concentric": "◎", "fix": "⚓", "projected": "⇩", "intersected": "∩", "point_on": "●",
     "symmetric": "⋈", "normal": "⊾",
 }
+
+# Projected and intersected geometry is badged with the icon of the tool that made it (#160), so there is one
+# icon for each, and yours from the icons folder (use.png, use_intersect.png) is the badge too.
+BADGE_ICONS = {"projected": "use", "intersected": "use_intersect"}
 
 
 # Every icon draw() makes (tests/test_user_icons.py checks this list is complete), so "Save the built-in icons"
@@ -1569,7 +1557,7 @@ BUILTIN_NAMES = (
 
 def builtin_names():
     """Every built-in icon name: the drawings and the sketch constraint glyphs."""
-    return set(BUILTIN_NAMES) | set(CONSTRAINT_GLYPHS)
+    return set(BUILTIN_NAMES) | (set(CONSTRAINT_GLYPHS) - set(BADGE_ICONS))
 
 
 def draw_constraint(name, p: QPainter, rect: QRectF):
@@ -1646,6 +1634,7 @@ def constraint_badge(name: str, px: int = 14):
     px across; None if there is nothing to draw it from (it is then written as its glyph)."""
     if not name:
         return None
+    name = BADGE_ICONS.get(name, name)
     try:
         ic = icon(name)
     except Exception:

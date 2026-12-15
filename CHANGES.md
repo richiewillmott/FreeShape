@@ -1,6 +1,13 @@
 # FreeShape revisions
 
 
+## Unreleased
+
+- **Projected and intersected curves use the Use and Intersect icons** (#160) — their badge in a sketch is now the
+  icon of the tool that made them, so there is one icon for each, and your own `use.png` / `use_intersect.png` from
+  the icons folder are the badge too. Save the built-in icons no longer writes a separate `projected.png` and
+  `intersected.png`. Thanks to otaolafranc for spotting it.
+
 ## 3.3.0
 
 **FreeShape 3.3: seven languages, and sketches that keep up with the model.** The interface in German, Spanish,

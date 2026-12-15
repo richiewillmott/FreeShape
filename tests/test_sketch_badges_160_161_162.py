@@ -86,3 +86,26 @@ def test_your_own_icon_is_the_badge(tmp_path, monkeypatch):
         icons.icon.cache_clear()
     built_in = icons.constraint_badge("horizontal", 14)              # (without: the drawing its tool has)
     assert built_in.toImage().pixelColor(7, 7).name() != "#00ff00"
+
+
+def test_projected_and_intersected_badges_are_the_use_tools_icons(tmp_path, monkeypatch):
+    """#160: one icon for each — the badge of projected / intersected geometry is the Use / Intersect tool's icon
+    (yours too), and Save the built-in icons no longer writes separate projected.png / intersected.png."""
+    from PySide6.QtGui import QColor, QPixmap
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from freeshape.ui import icons
+    for name, colour in (("use", "#ff0000"), ("use_intersect", "#0000ff")):
+        pm = QPixmap(32, 32)
+        pm.fill(QColor(colour))
+        pm.save(str(tmp_path / f"{name}.png"))
+    monkeypatch.setenv("FREESHAPE_ICONS", str(tmp_path))
+    icons.icon.cache_clear()
+    try:
+        assert icons.constraint_badge("projected", 14).toImage().pixelColor(7, 7).name() == "#ff0000"
+        assert icons.constraint_badge("intersected", 14).toImage().pixelColor(7, 7).name() == "#0000ff"
+    finally:
+        monkeypatch.delenv("FREESHAPE_ICONS")
+        icons.icon.cache_clear()
+    names = icons.builtin_names()
+    assert {"use", "use_intersect"} <= names and not {"projected", "intersected"} & names
