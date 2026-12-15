@@ -51,6 +51,10 @@ def windows():
         table = getattr(win, "_cut_list_table", None)
         if table is not None:
             table.close()
+        library = getattr(win, "_profile_library", None)
+        if library is not None:
+            library.ask_unsaved = lambda: "discard"
+            library.close()
         win.close()
 
 
@@ -71,6 +75,12 @@ def pick(kind, *key):
 
 def spec_of(dialog, key):
     return next(sp for sp, _w in dialog.rows + dialog._inline if sp.get("key") == key)
+
+
+def options(dialog, key):
+    """The values a drop-down list offers."""
+    w = dialog.widgets[key]
+    return [w.itemData(i) for i in range(w.count())]
 
 
 def shown(dialog, key):
@@ -122,19 +132,22 @@ def test_frame_dialog_shows_the_rows_for_the_current_choices(window):
     assert d is not None and d.ftype == "frame" and d.feature["name"] == "Frame 1"
     assert {"path", "profile", "lock_faces", "ref", "ov_miter", "ov_flip", "limit_start",
             "limit_end"} <= set(d.fields)
-    # library: only the size list of the selected family; custom dimensions and the sketch region are hidden
-    assert shown(d, "family") and shown(d, "size_shs") and not shown(d, "size_rhs")
+    # library: the size list of the selected family; custom dimensions and the sketch region are hidden
+    assert shown(d, "family") and shown(d, "size") and options(d, "size")[:2] == ["20x20x2", "25x25x2"]
+    assert d.feature["params"]["size"] == "40x40x3" and d.widgets["size"].currentData() == "40x40x3"
     assert not shown(d, "c_w") and not shown(d, "profile") and not shown(d, "flip")
     assert not shown(d, "lock_faces") and not shown(d, "ov_butt") and not shown(d, "limit_start")
-    choose(d, "family", "ipe")
-    assert shown(d, "size_ipe") and not shown(d, "size_shs")
-    choose(d, "size_ipe", "custom")
-    assert all(shown(d, k) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r"))
-    choose(d, "family", "round")
-    choose(d, "size_round", "custom")
+    choose(d, "family", "ipe")                 # the sizes follow the type; the size is the type's usual one
+    assert options(d, "size") == ["80", "100", "120", "140", "160", "180", "200", "220", "240", "270", "300",
+                                  "330", "360", "400", "450", "500", "550", "600", "custom"]
+    assert d.feature["params"]["size"] == "100" and d.widgets["size"].currentData() == "100"
+    choose(d, "size", "custom")
+    assert all(shown(d, k) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r")) and not shown(d, "c_lip")
+    choose(d, "family", "round")               # (Custom… is every type's: it stays)
+    assert d.feature["params"]["size"] == "custom"
     assert shown(d, "c_w") and not any(shown(d, k) for k in ("c_h", "c_t", "c_tf", "c_r"))
     choose(d, "source", "sketch")
-    assert shown(d, "profile") and not shown(d, "family") and not shown(d, "size_round") and not shown(d, "c_w")
+    assert shown(d, "profile") and not shown(d, "family") and not shown(d, "size") and not shown(d, "c_w")
     choose(d, "corner", "butt")
     assert shown(d, "flip")
     for key, fields in (("lock", ["lock_faces"]), ("overrides", ["ov_miter", "ov_butt", "ov_coped", "ov_none"]),
@@ -219,7 +232,7 @@ def test_frame_number_boxes_take_the_document_unit_and_expressions(window):
     d = win.dialog
     for line in ids["lines"][:1]:
         d.handle_pick(pick("sketch_line", ids["sketch"], line))
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     type_in(d, "c_w", "25*2")
     type_in(d, "c_t", "5 mm")
     type_in(d, "angle", "45")
@@ -466,7 +479,7 @@ def test_frame_follows_the_edges_of_a_picked_face_or_part(window):
     win.start_feature("frame")
     d, vp = win.dialog, win.viewport
     path = d.fields["path"]
-    choose(d, "size_shs", "20x20x2")
+    choose(d, "size", "20x20x2")
     top, side = face_towards(doc, box, (0, 0, 1)), face_towards(doc, box, (1, 0, 0))
     d.handle_pick(pick("face", *sub_index(doc, top, "face")))
     d._do_preview()
@@ -715,7 +728,7 @@ def test_frame_alignment_offset_corners_and_a_picked_point(windows):
     type_in(d, "align_dy", "-5")
     # library: a rounded standard tube has no corners; a sharp custom tube adds four corners to the list
     assert options(d, "align") == [v for v, _l in FR.ALIGNMENTS] and not shown(d, "align_at")
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     assert options(d, "align")[n:] == [f"corner:{k}" for k in range(4)]
     assert d.widgets["align"].itemText(n) == "Corner 1 (-20, 20)"
     choose(d, "align", "corner:0")
@@ -794,13 +807,171 @@ def test_the_bodies_a_frame_is_making_cannot_be_picked(window):
     assert vp.pick(sx, sy, kinds=solid) is not None
 
 
+def test_frame_dialog_offers_the_families_and_sizes_of_your_own_profile_library(window, tmp_path, monkeypatch):
+    import json
+    from freeshape import profile_library as PL
+    app, win, doc, ids = window
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+    tee = dict(PL.family_data(PL.builtin()["flat"]), id="tee", label="Tee bar", short="T", standard="EN 10055",
+               default="40x5", sizes=[["30x4", 30, 4], ["40x5", 40, 5]])
+    path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
+    win.start_feature("frame")
+    d = win.dialog
+    assert options(d, "family")[-2:] == ["round", "tee"] and d.widgets["_library"].text() == ""
+    choose(d, "family", "tee")
+    assert options(d, "size") == ["30x4", "40x5", "custom"] and d.feature["params"]["size"] == "40x5"
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    assert not doc.errors, doc.errors
+    made = next(f for f in doc.features if f["type"] == "frame")
+    part = frame_parts(doc, made)[-1]
+    assert part.name == name("T 40x5", 400) and K.volume(part.shape) == pytest.approx(40 * 5 * 400)
+    assert doc.state.frames[part.id]["standard"] == "EN 10055"
+    # the library changed while the dialog was shut: the lists are the library's as it is now
+    tee["sizes"].append(["50x6", 50, 6])
+    path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert d.widgets["family"].currentData() == "tee" and d.widgets["size"].currentData() == "40x5"
+    assert options(d, "size") == ["30x4", "40x5", "50x6", "custom"]
+    # a file that can't be used: the built-in library alone, and the dialog says why
+    path.write_text("{ not json", encoding="utf-8")
+    d._sync_visibility()
+    assert "can't be read" in d.widgets["_library"].text() and PL.user_error()
+    assert options(d, "family")[-1] == "tee" and "isn't in the profile library" in d.widgets["_kept"].text()
+    win.cancel_dialog()
+    win.start_feature("frame")                             # (a new frame: the built-in families only)
+    assert "tee" not in options(win.dialog, "family")
+    win.cancel_dialog()
+
+
+def test_a_frame_made_in_the_dialog_keeps_its_own_copy_of_the_library_profile(window, tmp_path, monkeypatch):
+    import json
+    from freeshape import profile_library as PL
+    app, win, doc, ids = window
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+
+    def library(*sizes):
+        tee = dict(PL.family_data(PL.builtin()["flat"]), id="tee", label="Tee bar", short="T", standard="",
+                   sizes=[list(s) for s in sizes])
+        path.write_text(json.dumps({"version": 1, "families": [tee]}), encoding="utf-8")
+
+    library(("40x5", 40, 5), ("30x4", 30, 4))
+    win.start_feature("frame")
+    d = win.dialog
+    choose(d, "family", "tee")
+    choose(d, "size", "30x4")
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    assert made["params"]["entry"] == PL.entry("tee", "30x4") and not doc.errors
+    assert K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 4 * 400)
+    # the library's 30x4 changes: the frame doesn't, its dialog says so and offers the library's sizes
+    library(("40x5", 40, 5), ("30x4", 30, 6))
+    doc.rebuild()
+    assert K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 4 * 400)
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert "different in the profile library" in d.widgets["_kept"].text() and shown(d, "_renew")
+    d._do_preview()
+    assert d.feature["params"]["entry"]["dims"] == {"w": 30.0, "h": 4.0}           # (looking doesn't change it)
+    d.widgets["_renew"].click()
+    assert d.feature["params"]["entry"]["dims"] == {"w": 30.0, "h": 6.0}
+    assert d.widgets["_kept"].text() == "" and not shown(d, "_renew")
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    assert K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 6 * 400)
+    # the size is taken out of the library: the frame keeps it, and its dialog still lists it
+    library(("40x5", 40, 5))
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert options(d, "size") == ["40x5", "30x4", "custom"] and d.widgets["size"].currentData() == "30x4"
+    assert "isn't in the profile library any more" in d.widgets["_kept"].text() and not shown(d, "_renew")
+    choose(d, "size", "40x5")                                                       # choosing another lets it go
+    d._do_preview()
+    assert options(d, "size") == ["40x5", "custom"] and d.feature["params"]["entry"]["name"] == "40x5"
+    win.cancel_dialog()
+    # the whole family gone (the file is taken away): still built, still shown as it is
+    path.unlink()
+    doc.rebuild()
+    assert not doc.errors and K.volume(frame_parts(doc, made)[0].shape) == pytest.approx(30 * 6 * 400)
+    win.edit_feature(made["id"])
+    d = win.dialog
+    assert options(d, "family")[-1] == "tee" and d.widgets["family"].currentData() == "tee"
+    assert d.widgets["family"].currentText() == "Tee bar" and d.widgets["size"].currentData() == "30x4"
+    win.cancel_dialog()
+
+
+def test_a_sketch_profile_is_saved_to_the_library_from_the_frame_dialog(window, tmp_path, monkeypatch):
+    from freeshape import profile_library as PL
+    from freeshape.ui.frames_ui import SaveProfile
+    app, win, doc, ids = window
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(tmp_path / "profiles.json"))
+    # the profile: a 30 x 10 rectangle drawn on Front, called "Rail 30"
+    pid, _ = add_sketch(doc, polyline([(5, 0), (35, 0), (35, 10), (5, 10)], closed=True), plane="Front")
+    doc.rename_feature(pid, "Rail 30")
+    sr = doc.state.sketches[pid]
+    win.start_feature("frame")
+    d = win.dialog
+    assert not shown(d, "_save_profile")                                           # (the library: nothing to save)
+    d.feature["params"]["source"] = "sketch"
+    d._sync_visibility()
+    assert not shown(d, "_save_profile")                                           # (no profile chosen yet)
+    d.feature["params"]["profile"] = [["region", F.region_ref(sr, pid, sr.regions[0])]]
+    d._sync_visibility()
+    assert shown(d, "_save_profile") and d.widgets["_save_profile"].text() == "Save to library…"
+    ask = SaveProfile(d)
+    assert ask.family.currentText() == "My profiles" and ask.name.text() == "Rail 30"
+    assert [ask.kind.itemText(i) for i in range(ask.kind.count())] == ["Outline: the section as it is now"]
+    ask.name.setText(" ")
+    ask.accept()
+    assert ask.saved is None and ask.note.text() == "The profile needs a family and a name"
+    ask.family.setEditText("Rails")
+    ask.name.setText("30x10")
+    library = win.show_profile_library()                                           # (open meanwhile: it follows)
+    ask.accept()
+    assert ask.saved == ("rails", "30x10") and "Rails 30x10 is in your profile library" in win.status.currentMessage()
+    assert [w["id"] for w in library.fams][-1] == "rails" and not library.unsaved()
+    again = SaveProfile(d)                                                         # your families are offered now
+    assert again.family.currentText() == "Rails"
+    again.name.setText("30x10")
+    again.accept()
+    assert "in place of the one that was there" in win.status.currentMessage()
+    # the Frame dialog offers it under Library, without a custom size, and makes the same member
+    d.feature["params"]["source"] = "library"
+    d._sync_visibility()
+    choose(d, "family", "rails")
+    assert options(d, "size") == ["30x10"] and d.feature["params"]["size"] == "30x10"
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    part = frame_parts(doc, made)[-1]
+    assert not doc.errors and part.name == name("Rails 30x10", 400)
+    assert K.volume(part.shape) == pytest.approx(300 * 400, rel=1e-9)
+    assert made["params"]["entry"]["shape"] == "contour"
+
+
+def test_frame_dialog_shows_the_size_an_older_document_or_a_script_gave(window):
+    app, win, doc, ids = window
+    f, parts = add_frame(doc, [curve(ids["sketch"], ids["lines"][0])], family="rhs", size_rhs="80x40x3")
+    assert "size" not in f["params"] and parts[0].name == name("RHS 80x40x3", 400)
+    win.edit_feature(f["id"])
+    d = win.dialog
+    assert d.widgets["size"].currentData() == "80x40x3" and d.feature["params"]["size"] == "80x40x3"
+    choose(d, "size", "60x40x3")
+    win.commit_dialog()
+    assert not doc.errors and frame_parts(doc, f)[-1].name == name("RHS 60x40x3", 400)
+
+
 def test_frame_angle_box_comes_with_the_reference(window):
     """The angle is measured from the reference: with no reference its box is hidden and its value has no effect."""
     _app, win, doc, ids = window
     win.start_feature("frame")
     d = win.dialog
     d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     assert shown(d, "ref") and not shown(d, "angle") and not row(d, "angle").isVisibleTo(d)
     type_in(d, "angle", "45")                                                  # (hidden box: the value is kept)
     win.commit_dialog()
@@ -826,6 +997,62 @@ def test_frame_angle_box_comes_with_the_reference(window):
     assert d.fields["ref"].items == [] and not shown(d, "angle")
 
 
+def test_a_sketch_that_follows_variables_is_saved_as_a_parametric_family(window, tmp_path, monkeypatch):
+    from freeshape import profile_library as PL
+    from freeshape.ui.frames_ui import SaveProfile
+    app, win, doc, ids = window
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(tmp_path / "profiles.json"))
+    for var, expr in (("w", "30"), ("t", "4")):
+        v = doc.make_feature("variable")
+        v["params"].update(name=var, expr=expr)
+        doc.add_feature(v)
+
+    def build(s):                                          # a #w x #t rectangle, a corner at the sketch's origin
+        _lines, pts = polyline([(0, 0), (30, 0), (30, 4), (0, 4)], closed=True)(s)
+        s.add_constraint("fix", pts[0], value=[0, 0])
+        for p, x, y in ((pts[1], "#w", "0"), (pts[2], "#w", "#t"), (pts[3], "0", "#t")):
+            for kind, expr in (("hdistance", x), ("vdistance", y)):
+                s.add_constraint(kind, pts[0], p, value=float(expr.replace("#w", "30").replace("#t", "4")))[
+                    "expr"] = expr
+    pid, _ = add_sketch(doc, build, plane="Front")
+    doc.rename_feature(pid, "Strip")
+    sr = doc.state.sketches[pid]
+    win.start_feature("frame")
+    d = win.dialog
+    d.feature["params"].update(source="sketch", profile=[["region", F.region_ref(sr, pid, sr.regions[0])]])
+    d._sync_visibility()
+    ask = SaveProfile(d)
+    assert [ask.kind.itemText(i) for i in range(ask.kind.count())] == [
+        "Parametric: sizes from #w, #t", "Outline: the section as it is now"]
+    assert ask.kind.currentData() == PL.SKETCH and ask.name.text() == "Strip"
+    ask.family.setEditText("Strips")
+    ask.name.setText("30x4")
+    ask.accept()
+    assert ask.saved == ("strips", "30x4") and "Strips 30x4 is in your profile library" in win.status.currentMessage()
+    fam = PL.user()["strips"]
+    assert fam["shape"] == PL.SKETCH and fam["dims"] == ("w", "t") and fam["sizes"] == {"30x4": dict(w=30.0, t=4.0)}
+    again = SaveProfile(d)                                 # the families offered are those of the kind chosen
+    assert again.family.currentText() == "Strips"
+    again.kind.setCurrentIndex(1)
+    assert again.family.currentText() == "My profiles"
+    again.kind.setCurrentIndex(0)
+    again.name.setText("as drawn")
+    again.accept()
+    assert "the sizes it had are kept" in win.status.currentMessage()
+    assert list(PL.user()["strips"]["sizes"]) == ["30x4", "as drawn"]
+    # under Library it has its sizes and no custom one, and makes the member the sketch does
+    d.feature["params"]["source"] = "library"
+    d._sync_visibility()
+    choose(d, "family", "strips")
+    assert options(d, "size") == ["30x4", "as drawn"]
+    d.handle_pick(pick("sketch_line", ids["sketch"], ids["lines"][0]))             # (0, 0) → (400, 0)
+    win.commit_dialog()
+    made = next(f for f in doc.features if f["type"] == "frame")
+    part = frame_parts(doc, made)[-1]
+    assert not doc.errors and part.name == name("Strips 30x4", 400)
+    assert K.volume(part.shape) == pytest.approx(30 * 4 * 400, rel=1e-9)
+
+
 def test_frame_profile_picture_shows_the_alignment_points_and_takes_clicks(windows):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
@@ -844,7 +1071,7 @@ def test_frame_profile_picture_shows_the_alignment_points_and_takes_clicks(windo
     # the points in the picture are those in the "Alignment" list; a standard (rounded) tube has no corners
     assert shown(d, "_picture") and list(points()) == options(d, "align")
     assert len(pic.data["loops"]) == 2 and not pic.grab().isNull()             # outer and inner outline
-    choose(d, "size_shs", "custom")
+    choose(d, "size", "custom")
     assert list(points()) == options(d, "align") and points()["corner:0"] == (-20, 20)
     assert points()["corner:3"] == (20, -20) and points()["origin"] == (0, 0) and points()["tc"] == (0, 20)
     assert pic.data["at"] == (0, 0) and pic.data["path"] == (0, 0) and not pic.data["picked"]
@@ -1205,7 +1432,7 @@ def test_length_column_follows_the_document_unit(windows):
 
 
 # ------------------------------------------------------------------------------------------- toolbar, search, icons
-TOOLS = ["frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list", "cut_list_table"]
+TOOLS = ["frame", "frame_trim", "gusset", "end_cap", "tag_profile", "cut_list", "cut_list_table", "profile_library"]
 
 
 def test_frame_tools_are_on_the_toolbar_and_in_the_search(window):
@@ -1216,7 +1443,7 @@ def test_frame_tools_are_on_the_toolbar_and_in_the_search(window):
     button = next(b for b in win.findChildren(QToolButton) if b.property("group") == TOOLS)
     assert button.property("icon_name") == "frame" and button.toolTip().startswith("Frame — ")
     assert [a.text() for a in button.menu().actions()] == ["Frame", "Frame trim", "Gusset", "End cap", "Tag profile",
-                                                           "Cut list", "Cut list table"]
+                                                           "Cut list", "Cut list table", "Profile library"]
     button.click()                                                                 # button: Frame
     assert win.dialog is not None and win.dialog.ftype == "frame"
     win.cancel_dialog()
@@ -1242,7 +1469,7 @@ def test_frame_tools_have_their_own_icons():
         img = I.builtin_icon(icon_name, 32).pixmap(32, 32).toImage()
         return bytes(img.constBits())
     drawn = {n: image(n) for n in TOOLS}
-    assert len(set(drawn.values())) == len(TOOLS)                                  # all seven differ
+    assert len(set(drawn.values())) == len(TOOLS)                                  # all of them differ
     for n in TOOLS:
         assert n in I.BUILTIN_NAMES and drawn[n] != image("no_such_icon_" + n)     # not 2-letter fallback icon
 

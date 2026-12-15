@@ -8,6 +8,7 @@ os.environ["FREESHAPE_AUTOSAVE_DIR"] = _AUTOSAVE
 os.environ["FREESHAPE_NO_RECOVERY"] = "1"
 os.environ.setdefault("FREESHAPE_NO_PLUGINS", "1")
 os.environ["FREESHAPE_NO_UPDATE_CHECK"] = "1"
+os.environ["FREESHAPE_PROFILES"] = os.path.join(_AUTOSAVE, "profiles.json")    # no profile library of your own
 os.environ["FREESHAPE_DEFAULT_TOOLBARS"] = "1"        # the toolbars as they come, whatever order yours are in
 
 # FreeShape's own settings (QSettings("FreeShape", "FreeShape"), the Windows registry) aren't touched by tests either:

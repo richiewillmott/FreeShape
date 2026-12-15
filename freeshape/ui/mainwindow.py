@@ -643,6 +643,9 @@ class MainWindow(QMainWindow):
               "weldment table bom lengths saw quantity csv"),
             C("cut_list_table", "Cut list table", "Open the cut list table: move or hide columns, copy it or export "
               "CSV.", self.show_cut_list, "weldment table bom lengths csv export"),
+            C("profile_library", "Profile library", "The sections the Frame tool offers: change the size tables, add "
+              "families of your own, import and export them.", self.show_profile_library,
+              "weldment sections sizes standard table csv json import export tube beam"),
             C("helix", "Helix", "A helix curve around an axis, a circle or a cylinder — sweep a profile along it "
               "for springs.", lambda: F_("helix"), "spiral spring coil thread curve"),
             C("compound", "Compound", "Several solids as one part, sharing the faces where they touch (glue "
@@ -936,7 +939,9 @@ class MainWindow(QMainWindow):
              F_("tag_profile")),
             ("cut_list", "Cut list — a table of the segments: quantity, length, end angles", F_("cut_list")),
             ("cut_list_table", "Cut list table — move or hide columns, copy the table or export CSV",
-             self.show_cut_list)])
+             self.show_cut_list),
+            ("profile_library", "Profile library — the sections Frame offers: your own sizes and families",
+             self.show_profile_library)])
         # sheet metal
         self._tb_group(h, [
             ("sm_base", "Sheet metal — a flat sheet from a sketch (thickness, bend radius, K-factor)", F_("sm_base")),
@@ -1709,6 +1714,8 @@ class MainWindow(QMainWindow):
             return
         f = d.feature
         self._close_dialog()
+        if f["type"] == "frame":
+            FR.keep_entry(f["params"])                   # (a choice made since the last preview)
         if d.is_new:
             # like Onshape, sketches consumed by a new feature are hidden to keep the view clean
             used = {r["sketch"] for r in f["params"].get("regions", [])}
@@ -5146,6 +5153,18 @@ class MainWindow(QMainWindow):
             t = self._cut_list_table = CutListTable(self, fid)
         elif fid:
             t._choose(fid)
+        t.show()
+        t.raise_()
+        t.activateWindow()
+        return t
+
+    # ------------------------------------------------------------------ profile library
+    def show_profile_library(self):
+        """Frame ▾ → Profile library: the families and sizes the Frame tool offers, to look through and change."""
+        from .profile_library_ui import ProfileLibrary
+        t = getattr(self, "_profile_library", None)
+        if t is None or not t.isVisible():
+            t = self._profile_library = ProfileLibrary(self)
         t.show()
         t.raise_()
         t.activateWindow()
