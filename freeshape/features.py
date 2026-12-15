@@ -222,6 +222,9 @@ class ModelState:
     frames: dict = field(default_factory=dict)
     # sketch feature id -> its Tag profile (standard, description, columns, alignment points)
     profile_tags: dict = field(default_factory=dict)
+    # Extrude cuts that missed everything the way they were set, so went the other way (run_extrude): feature ids.
+    # The Extrude dialog turns its "Opposite direction" on for one, so its arrow shows where the cut goes (#143)
+    turned: set = field(default_factory=set)
     # Cut list feature id -> its table
     cut_lists: dict = field(default_factory=dict)
 
@@ -230,7 +233,8 @@ class ModelState:
                           dict(self.vars), dict(self.sheet), dict(self.history), dict(self.measured),
                           dict(self.var_kinds), dict(self.connectors), dict(self.part_seq), self.legacy_map,
                           dict(self.blends), dict(self.names), frames=dict(self.frames),
-                          profile_tags=dict(self.profile_tags), cut_lists=dict(self.cut_lists))
+                          profile_tags=dict(self.profile_tags), cut_lists=dict(self.cut_lists),
+                          turned=set(self.turned))
 
     def new_part(self, shape, fid, color=DEFAULT_COLOR):
         self.part_counter += 1
@@ -1361,6 +1365,7 @@ def run_extrude(state, f):
             alt = make(-d)
             if any(K.intersects(t.shape, alt) for t in targets):
                 body = alt
+                state.turned.add(f["id"])
     from . import naming
     naming.note_sweep(state, f["id"], body, p, normal=n)
     BO.apply(state, body, dict(p, op=op), f["id"])

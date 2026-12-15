@@ -3798,6 +3798,12 @@ class FeatureDialog(_ResizableFrame):
         if vp._manip_drag is None:          # don't rebuild the arrow while it's being dragged
             vp.manipulators = self.manipulators()
         err = self.main.show_preview(self.feature, self.index, self.overlays())
+        if self.ftype == "extrude" and getattr(self.main, "preview_turned", False) and vp._manip_drag is None:
+            # a cut that missed everything the way it was set goes the other way (as Onshape): say so with
+            # "Opposite direction", so the arrow and the preview point where it really cuts (#143)
+            self._set_quiet("flip", not bool(self.feature["params"].get("flip")))
+            vp.manipulators = self.manipulators()
+            err = self.main.show_preview(self.feature, self.index, self.overlays())
         # a fillet too big to make: show where it would run (purple) and its edges (red), as Onshape does
         vp.outlines = self.fillet_failure_outlines() if (err and self.ftype == "fillet") else []
         vp.update()

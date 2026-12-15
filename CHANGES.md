@@ -16,6 +16,10 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Extrude Remove's arrow points where it cuts** (#143) — Remove from a sketch on a part's face cut down into
+  the part, as it should, but the arrow kept pointing out and the preview showed nothing cut. Now, when a cut would
+  miss everything the way it's set, the dialog turns "Opposite direction" on, so the arrow, the preview and what's
+  saved all go into the part. Thanks to Tanops for reporting it.
 - **Picking with touching parts, and choosing highlight colours** (#112):
   - Clicking an edge where two parts touch picks that part's edge, rather than taking out the other part's edge from
     the box.

@@ -1636,6 +1636,7 @@ class MainWindow(QMainWindow):
 
     def show_preview(self, feature, index, overlays):
         st, err = self.doc.preview(feature, index)
+        self.preview_turned = feature.get("id") in st.turned      # a cut that went the other way (#143)
         # what the feature makes or changes is drawn see-through while it's open, over the parts as they were before
         # it, which are what a click lands on (#109): a fillet's own round, or a copy a pattern has just made, can't
         # be picked into that feature
