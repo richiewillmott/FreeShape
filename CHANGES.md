@@ -16,6 +16,14 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **No more silently broken drafts and mirror joins** (#150, cases 4–7):
+  - A Draft next to a chamfer gave an invalid solid. It's now repaired, and the drafted face is right.
+  - A Draft where the face meets mirrored fillets gave a wrong or broken solid with no error. It now says so: "The
+    draft made a broken solid here… Try the draft before the fillet / chamfer". The part is left as it was;
+    before, the failed draft could even damage it.
+  - A part joined to its mirror image had a broken face at the seam. Joins like that are now repaired.
+
+  Thanks to Tanops for the cases and files.
 - **Enter and Shift+Enter accept a feature, and fillets remember their size** (#140, #163, #164):
   - Enter accepts the open feature even after a click in the 3D view (it only worked once you'd clicked in the
     dialog).

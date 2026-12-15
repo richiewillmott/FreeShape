@@ -1202,7 +1202,12 @@ def _boolean(cls, a, b, check=False, single=False, volume_check=False):
         res = _run_boolean(cls, a, b, 1e-6, False)
         if res is None:
             raise KernelError("Boolean operation failed")
-        return clean(res)
+        res = clean(res)
+        if solids(res) and not is_valid(res):
+            # e.g. a part and its mirror image joined at the mirror plane (#150 case 7): an invalid face at the seam
+            # that OpenCascade's healer fixes; left as it was, later features fail on it or give nonsense
+            res = _repair(res) or res
+        return res
     want_solid = bool(solids(a)) and cls is not BRepAlgoAPI_Common
     for fuzzy, preset in ((0.0, True), (1e-7, True), (1e-5, True), (1e-6, False)):
         r = _run_boolean(cls, a, b, fuzzy, preset)
@@ -3236,6 +3241,12 @@ def draft(shape, face_list, pull_dir, angle_deg, neutral: Plane):
     from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
     if not face_list:
         raise KernelError("Select faces to draft")
+    # (OpenCascade's draft can change the shape it works on — its edges' tolerances — so it works on a copy: a draft
+    # that fails mustn't damage the part as it was, which is what's kept)
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    cp = BRepBuilderAPI_Copy(shape, True, False)
+    shape = cp.Shape()
+    face_list = [_as_face(cp.Modified(f).First()) if cp.Modified(f).Size() else f for f in face_list]
     mk = BRepOffsetAPI_DraftAngle(shape)
     pln = gp_Pln(_pnt(neutral.origin), _dir(neutral.normal))
     for f in face_list:
@@ -3248,7 +3259,31 @@ def draft(shape, face_list, pull_dir, angle_deg, neutral: Plane):
         raise KernelError("Draft failed — try a smaller angle") from exc
     if not mk.IsDone():
         raise KernelError("Draft failed — try a smaller angle")
-    return mk.Shape()
+    out = mk.Shape()
+    # OpenCascade's draft can hand back a broken solid without saying so, typically where a drafted face meets a
+    # fillet or chamfer (#150 cases 4–6): repair it if that works, and never let more (or less) material go than a
+    # draft of that angle can move — at most each face's area times its height above the neutral plane times tan
+    broken = ("The draft made a broken solid here — this usually happens where a drafted face meets a fillet or "
+              "chamfer. Try the draft before the fillet / chamfer, or a smaller angle")
+    if not is_valid(out):
+        out = _repair(out)
+        if out is None:
+            raise KernelError(broken)
+    if len(solids(out)) != len(solids(shape)):
+        raise KernelError(broken)
+    pull = _unit_np(np.asarray(pull_dir, float))
+    o = np.asarray(neutral.origin, float)
+    bound = 0.0
+    for f in face_list:
+        pts = np.asarray(vertex_points(f), float).reshape(-1, 3)
+        if not len(pts):                             # (a face with no corners: a full cylinder's side)
+            pts = np.concatenate([np.asarray(discretize_edge(e), float) for e in edges(f)])
+        h = float(np.max(np.abs((pts - o) @ pull)))
+        bound += face_info(f)["area"] * h * math.tan(math.radians(abs(angle_deg)))
+    v0, v1 = volume(shape), volume(out)
+    if abs(v1 - v0) > 1.25 * bound + 1e-6 * max(v0, 1.0):
+        raise KernelError(broken)
+    return out
 
 
 def section_cut(shape, p0, n):
