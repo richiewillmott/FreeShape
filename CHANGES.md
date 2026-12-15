@@ -16,6 +16,14 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Clearer constraint badges in sketches** (#160, #161, #162):
+  - Hovering a constraint's badge lights up the curves and points it applies to, as in Onshape.
+  - A projected or intersected curve has one badge, on the curve, rather than one on each fixed end. Deleting
+    that badge removes the whole link.
+  - Badges are drawn with the constraint's icon, the same as its tool in the toolbar, instead of a letter. Your
+    own icons from the icons folder are used there too.
+
+  Thanks to otaolafranc for asking.
 - **A fillet on smooth edges says so, and shells thicker than the corner rounds work** (#150, cases 9 and 11):
   - Smooth joins (where an earlier round meets a flat face) have no corner to round. A Fillet or Chamfer picking
     them did nothing and said it worked. Now they're left out with a warning, or, if only those were picked, it's

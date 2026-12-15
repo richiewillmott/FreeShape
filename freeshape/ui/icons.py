@@ -1514,6 +1514,22 @@ def _constraint_icon(name, p: QPainter):
         p.drawPolyline(QPolygonF([QPointF(16, 9.5), QPointF(20.5, 9.5), QPointF(20.5, 14)]))
         p.setPen(_pen(BLUE, 1.8))
         p.drawLine(QPointF(16, 14), QPointF(16, 3))
+    elif name == "projected":
+        # an edge brought down onto the sketch (#123, #161): an arrow onto a line, its ends linked
+        p.setPen(ink)
+        p.drawLine(QPointF(4, 25), QPointF(28, 25))
+        _dot(p, 4, 25)
+        _dot(p, 28, 25)
+        p.setPen(_pen(BLUE, 2.2))
+        p.drawLine(QPointF(16, 4), QPointF(16, 18))
+        p.drawPolyline(QPolygonF([QPointF(10, 13), QPointF(16, 19.5), QPointF(22, 13)]))
+    elif name == "intersected":
+        # where a face crosses the sketch plane: the plane edge-on, the face across it, the crossing marked
+        p.setPen(ink)
+        p.drawLine(QPointF(3, 20), QPointF(29, 20))
+        p.setPen(_pen(BLUE, 2.0))
+        p.drawLine(QPointF(9, 30), QPointF(23, 4))
+        _dot(p, 14.4, 20, BLUE, 3.2)
     else:
         draw_constraint(name, p, QRectF(2, 2, 28, 28))
 
@@ -1623,6 +1639,21 @@ def icon(name: str, size: int = 32) -> QIcon:
         if not ic.isNull():
             return ic
     return builtin_icon(name, size)
+
+
+def constraint_badge(name: str, px: int = 14):
+    """A sketch constraint's badge in the sketch (#160): its icon — yours, if the icons folder has one — as a pixmap
+    px across; None if there is nothing to draw it from (it is then written as its glyph)."""
+    if not name:
+        return None
+    try:
+        ic = icon(name)
+    except Exception:
+        return None
+    if ic.isNull():
+        return None
+    pm = ic.pixmap(px, px)
+    return None if pm.isNull() else pm
 
 
 def export_builtin(names, folder, size=64) -> int:
