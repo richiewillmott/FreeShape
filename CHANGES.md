@@ -16,6 +16,11 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Projected edges follow their part** (#123) — an edge brought into a sketch with Use now stays linked to the edge
+  it came from: change the part (make the square 15 x 15, move it, resize a hole) and the projected line, circle or
+  arc moves with it, along with anything attached to it, as in Onshape. Before, it stayed where it was first put.
+  Sketches made before this keep their projections where they are; use the edges again to link them. Thanks to
+  otaolafranc for reporting it.
 - **Shell next to a fillet makes an open tray** (#142, #149) — removing a face that meets a rounded edge used to say
   "Shell 1 created" and leave the part solid. Now the tray is made, with the round kept. Where it still can't be
   shelled (e.g. two removed faces next to a round), it says so instead of pretending it worked. Thanks to Tanops for

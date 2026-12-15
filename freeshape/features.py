@@ -1141,6 +1141,9 @@ def run_sketch(state, f):
     p = f["params"]
     plane = resolve_plane(state, p["plane"])
     sk = Sketch.from_dict(p["sketch"])
+    # projected part edges go where their edges are now (#123)
+    from .sketch_links import follow_links
+    linked = follow_links(sk, state, plane)
     # dimensions driven by variables are re-evaluated and the sketch re-solved
     driven = [c for c in sk.constraints if isinstance(c.get("expr"), str)]
     from .expr import eval_text, text_problem
@@ -1153,7 +1156,7 @@ def run_sketch(state, f):
             bad = [n for n in var_names(c["expr"]) if n not in state.vars]
             raise K.KernelError(f"Unknown variable #{bad[0]}" if bad else f"Can't read '{c['expr']}'")
         c["value"] = val
-    if driven and not sk.solve():
+    if (driven or linked) and not sk.solve():
         # a variable gave a dimension a value the sketch can't take (it would break its other constraints): say so,
         # rather than building regions from geometry that doesn't match its own dimensions. (A clash the sketch
         # already had, among dimensions no variable drives, is left as it was before.)
@@ -1161,6 +1164,9 @@ def run_sketch(state, f):
         if failing:
             dims = ", ".join(f"'{c['expr']}'" for c in failing[:3]) + (" …" if len(failing) > 3 else "")
             raise K.KernelError(f"The sketch can't be solved with these variable values — check dimension {dims}")
+        if linked:
+            raise K.KernelError("The sketch can't follow the part edges it projects — check its dimensions and "
+                                "constraints")
     for e in sk.entities.values():             # text that comes from variables: "PN-" + #part
         if e["type"] == "text" and e.get("expr"):
             try:

@@ -1936,6 +1936,12 @@ class MainWindow(QMainWindow):
             self.dialog.set_status(f"Can't use that plane: {e}")
             return
         sk = Sketch.from_dict(feat["params"]["sketch"])
+        from ..sketch_links import follow_links
+        try:
+            if follow_links(sk, ctx["base"], plane):      # projected edges where their part's edges are now (#123)
+                sk.solve()
+        except K.KernelError:
+            pass
         self.sketcher = Sketcher(plane, sk, feat["id"], self._sketch_changed, self._sketch_tool_changed)
         self.sketcher.variables = dict(ctx["base"].vars)
         self.sketcher.variable_kinds = dict(getattr(ctx["base"], "var_kinds", {}))

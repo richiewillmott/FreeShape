@@ -19,6 +19,7 @@ from . import smart_snap as SS
 from .icons import CONSTRAINT_GLYPHS
 from .numparse import parse_number, fmt, has_vars
 from .. import sketch_ops as OPS
+from .. import sketch_links as LINKS
 
 DRAW_TOOLS = {"line", "line_mid", "rect", "center_rect", "rect3", "hexagon", "polygon", "polygon_out", "circle", "arc3", "arc_center", "arc_tan", "conic", "point", "spline", "spline_cp", "ellipse", "ellipse_arc", "text"}
 
@@ -2984,62 +2985,44 @@ class Sketcher:
         if shape is None:
             return None
         edge = K.edges(shape)[ei]
-        info = K.edge_info(edge)
+        geo = LINKS.project_edge(edge, self.plane)
+        if geo is None:
+            self._flash(vp, "Only straight or circular edges can be used here")
+            return None
+        try:                       # which edge it came from, so it follows the part when that changes (#123)
+            from ..features import make_ref
+            ref = make_ref(pid, edge, "edge", shape)
+        except Exception:
+            ref = None
         sk = self.sk
         cons = self.construction if construction is None else construction
-        n = np.asarray(self.plane.normal, float)
-        poly = np.asarray(K.discretize_edge(edge), float)
-        uvs = np.array([self.plane.to_local(q) for q in poly]) if len(poly) else np.zeros((0, 2))
         if undo:
             self.push_undo()
-        out = None
-        if "r" in info and abs(abs(np.asarray(info["axis"]) @ n) - 1) < 1e-6:
-            c = np.array(self.plane.to_local(info["center"]))
-            pc = sk.add_point(*c)
-            sk.add_constraint("fix", pc, value=c.tolist())
-            if len(poly) > 1 and np.linalg.norm(poly[0] - poly[-1]) > 1e-6:
-                # partial circular edge: an arc
-                p0, p1, mid = uvs[0], uvs[-1], uvs[len(uvs) // 2]
-                a, b = sk.add_point(*p0), sk.add_point(*p1)
-                if not _ccw_contains(c, p0, p1, mid):
-                    a, b = b, a
-                out = sk.add_arc(pc, a, b, cons)
-                for p_ in (a, b):
-                    sk.add_constraint("fix", p_, value=list(sk.P(p_)))
-            else:
-                out = sk.add_circle(pc, info["r"], cons)
-                sk.add_constraint("radius", out, value=info["r"])
-        elif len(uvs) >= 2:
-            # anything whose outline on the sketch plane is straight: a line between its two extreme points
-            ctr = uvs.mean(axis=0)
-            _u, sv, vt = np.linalg.svd(uvs - ctr)
-            d = vt[0]
-            off = np.abs((uvs - ctr) @ np.array([-d[1], d[0]]))
-            size = max(float(np.ptp(uvs, axis=0).max()), 1e-9)
-            if float(off.max()) > 1e-4 * max(size, 1.0) + 1e-7:
-                if undo:
-                    self.undo_stack.pop()
-                self._flash(vp, "Only straight or circular edges can be used here")
-                return None
-            t = (uvs - ctr) @ d
-            a, b = ctr + d * t.min(), ctr + d * t.max()
-            if np.linalg.norm(b - a) < 1e-7:
-                out = sk.add_point(*a)                     # the edge points straight at you: a point
-                sk.add_constraint("fix", out, value=a.tolist())
-            else:
-                pa, pb = sk.add_point(*a), sk.add_point(*b)
-                out = sk.add_line(pa, pb, cons)
-                sk.add_constraint("fix", pa, value=a.tolist())
-                sk.add_constraint("fix", pb, value=b.tolist())
-                if click is not None:
-                    for pp in (pa, pb):
-                        sp = self.scr(vp, sk.P(pp))
-                        if np.hypot(sp[0] - click[0], sp[1] - click[1]) < 10:
-                            out = pp                       # clicked at the end: dimension to the corner
+
+        def fixed(at, role):
+            q = sk.add_point(*geo[at])
+            c = sk.add_constraint("fix", q, value=[float(x) for x in geo[at]])
+            if ref is not None:
+                c["src"] = {"ref": ref, "kind": geo["kind"], "role": role}
+            return q
+        kind = geo["kind"]
+        if kind == "circle":
+            out = sk.add_circle(fixed("c", "c"), geo["r"], cons)
+            rc = sk.add_constraint("radius", out, value=geo["r"])
+            if ref is not None:
+                rc["src"] = {"ref": ref, "kind": kind, "role": "r"}
+        elif kind == "arc":
+            out = sk.add_arc(fixed("c", "c"), fixed("p1", "p1"), fixed("p2", "p2"), cons)
+        elif kind == "point":
+            out = fixed("p", "p")                          # the edge points straight at you: a point
         else:
-            if undo:
-                self.undo_stack.pop()
-            return None
+            pa, pb = fixed("a", "a"), fixed("b", "b")
+            out = sk.add_line(pa, pb, cons)
+            if click is not None:
+                for pp in (pa, pb):
+                    sp = self.scr(vp, sk.P(pp))
+                    if np.hypot(sp[0] - click[0], sp[1] - click[1]) < 10:
+                        out = pp                           # clicked at the end: dimension to the corner
         if undo:
             self.changed(True)
         return out
