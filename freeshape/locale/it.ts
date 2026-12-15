@@ -168,6 +168,22 @@
         <translation>Cancella selezione</translation>
     </message>
     <message>
+        <source>Locked: clicks in the view only add to this box. Click to unlock</source>
+        <translation>Bloccato: i clic nella vista aggiungono soltanto a questa casella. Clicca per sbloccare</translation>
+    </message>
+    <message>
+        <source>Lock: clicks in the view only add to this box, never take a pick out</source>
+        <translation>Blocca: i clic nella vista aggiungono soltanto a questa casella, senza mai togliere una selezione</translation>
+    </message>
+    <message>
+        <source>Colour each pick</source>
+        <translation>Colora ogni selezione</translation>
+    </message>
+    <message>
+        <source>Lock: only add picks</source>
+        <translation>Blocca: solo aggiungere</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — riferimento non trovato. Fare clic su × per rimuoverlo</translation>
     </message>
@@ -936,6 +952,18 @@
     <message>
         <source>Shiny surfaces</source>
         <translation>Superfici lucide</translation>
+    </message>
+    <message>
+        <source>Selected colour</source>
+        <translation>Colore della selezione</translation>
+    </message>
+    <message>
+        <source>Under the mouse colour</source>
+        <translation>Colore sotto il mouse</translation>
+    </message>
+    <message>
+        <source>Default highlight colours</source>
+        <translation>Colori di evidenziazione predefiniti</translation>
     </message>
     <message>
         <source>FreeShape will be in {language} the next time you start it.</source>

@@ -168,6 +168,22 @@
         <translation>Очистить выбор</translation>
     </message>
     <message>
+        <source>Locked: clicks in the view only add to this box. Click to unlock</source>
+        <translation>Заблокировано: щелчки в виде только добавляют в это поле. Щёлкните, чтобы разблокировать</translation>
+    </message>
+    <message>
+        <source>Lock: clicks in the view only add to this box, never take a pick out</source>
+        <translation>Заблокировать: щелчки в виде только добавляют в это поле и никогда не убирают выбранное</translation>
+    </message>
+    <message>
+        <source>Colour each pick</source>
+        <translation>Раскрасить каждый выбор</translation>
+    </message>
+    <message>
+        <source>Lock: only add picks</source>
+        <translation>Блокировка: только добавлять</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — опора не найдена. Нажмите ×, чтобы убрать</translation>
     </message>
@@ -936,6 +952,18 @@
     <message>
         <source>Shiny surfaces</source>
         <translation>Блестящие поверхности</translation>
+    </message>
+    <message>
+        <source>Selected colour</source>
+        <translation>Цвет выбранного</translation>
+    </message>
+    <message>
+        <source>Under the mouse colour</source>
+        <translation>Цвет под мышью</translation>
+    </message>
+    <message>
+        <source>Default highlight colours</source>
+        <translation>Цвета выделения по умолчанию</translation>
     </message>
     <message>
         <source>FreeShape will be in {language} the next time you start it.</source>

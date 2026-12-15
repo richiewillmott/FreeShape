@@ -312,6 +312,29 @@ def item_geometry(state, item, plane_half=40.0, plane_rect=None):
     return None
 
 
+def item_found(state, item) -> bool:
+    """Can a pick's reference still be found in the model (#112: a lost one is shown in bold red in its box)?"""
+    kind, ref = item[0], item[1]
+    try:
+        if kind in ("face", "edge"):
+            F.resolve(state, ref, kind)
+        elif kind == "region":
+            F.resolve_regions(state, [ref])
+        elif kind == "vertex":
+            F.resolve_point(state, ref)
+        elif kind == "part":
+            return ref in state.parts
+        elif kind == "sketch_line":
+            F.resolve_sketch_curve(state, ref)
+        elif kind == "plane":
+            F.resolve_plane(state, ref)
+        elif kind == "axis":
+            F.resolve_axis(state, ref)
+    except Exception:
+        return False
+    return True
+
+
 # ---------------------------------------------------------------------- the mouse wheel on a number box
 
 class _WheelSteps(QObject):
@@ -486,16 +509,32 @@ class _PickRowDelegate(QStyledItemDelegate):
         p.restore()
 
 
+# Colours for "Colour each pick" (#112): clear of the parts' blue, the selection's yellow / orange and the red of a
+# broken pick, and easy to tell apart
+PICK_COLORS = ["#2ca02c", "#c2185b", "#7b3fe4", "#00a6a6", "#8c564b", "#e377c2", "#6b8e00", "#1565c0",
+               "#ff7f0e", "#5d4037", "#00897b", "#9c27b0"]
+
+
+def pick_color(i):
+    """The colour of pick i in a box with "Colour each pick" on, as (r, g, b) in 0..1."""
+    c = QColor(PICK_COLORS[i % len(PICK_COLORS)])
+    return (c.redF(), c.greenF(), c.blueF())
+
+
 class SelectionField(QFrame):
     activated = Signal(object)
     changed = Signal()
     hovered = Signal(object, int)   # (this box, the pick whose row the mouse is over; -1: none)
+    colorsChanged = Signal(object)  # (this box) "Colour each pick" switched on or off
+    AUTO_COLOR = set()              # the boxes (by key) with "Colour each pick" on, kept while FreeShape runs
 
     def __init__(self, key, label, want, multi=True, parent=None):
         super().__init__(parent)
         self.setObjectName("selField")
         self.key, self.want, self.multi = key, set(want), multi
         self.items: list = []
+        self.locked = False         # #112: clicks in the view only add to the box (the × still takes picks out)
+        self.broken = None          # callable(i) -> True when pick i's reference can't be found (set by the dialog)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(6, 4, 6, 4)
         lay.setSpacing(2)
@@ -504,6 +543,12 @@ class SelectionField(QFrame):
         self.title.setWordWrap(True)
         self.title.setStyleSheet("color:#4b5563;")
         top.addWidget(self.title, 1)
+        self.lock_btn = QToolButton()
+        self.lock_btn.setCheckable(True)
+        self.lock_btn.toggled.connect(self.set_locked)
+        self.lock_btn.setVisible(False)
+        top.addWidget(self.lock_btn)
+        self._show_lock()
         self.clear_btn = QToolButton()
         self.clear_btn.setText("✕")
         self.clear_btn.setToolTip(tr("Clear selections"))
@@ -522,12 +567,69 @@ class SelectionField(QFrame):
         self.list.clicked.connect(lambda: self.activated.emit(self))
         self.list.spacePressed.connect(self.clear)
         self.list.rowHovered.connect(lambda i: self.hovered.emit(self, i))
+        self.list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(lambda pos: self._menu(self.list.mapToGlobal(pos)))
         lay.addWidget(self.list)
         self.setProperty("hover", "false")
         self.set_active(False)
 
     def mousePressEvent(self, e):
+        if e.button() == Qt.RightButton and self.items:
+            self._menu(e.globalPosition().toPoint())
+            return
         self.activated.emit(self)
+
+    # ---- #112: lock, and a colour for each pick
+    def set_locked(self, on):
+        """Locked: a click in the view on something already in the box leaves it there (with overlapping parts,
+        clicking the same edge of the next part no longer takes out the first), so picks only go in. The × on a
+        row, Delete and Clear still take them out."""
+        self.locked = bool(on)
+        if self.lock_btn.isChecked() != self.locked:
+            self.lock_btn.setChecked(self.locked)
+        self._show_lock()
+
+    def _show_lock(self):
+        b = self.lock_btn
+        b.setText("🔒" if self.locked else "🔓")
+        b.setToolTip(tr("Locked: clicks in the view only add to this box. Click to unlock") if self.locked else
+                     tr("Lock: clicks in the view only add to this box, never take a pick out"))
+        b.setStyleSheet("QToolButton { color: #d93025; }" if self.locked else "")
+
+    @property
+    def auto_color(self):
+        return self.key in SelectionField.AUTO_COLOR
+
+    def set_auto_color(self, on):
+        """Give each pick its own colour, in its row and in the view, so you can see which is which."""
+        if on:
+            SelectionField.AUTO_COLOR.add(self.key)
+        else:
+            SelectionField.AUTO_COLOR.discard(self.key)
+        self.colorsChanged.emit(self)
+
+    def _menu(self, at):
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        a = m.addAction(tr("Colour each pick"))
+        a.setCheckable(True)
+        a.setChecked(self.auto_color)
+        a.triggered.connect(lambda on: self.set_auto_color(on))
+        b = m.addAction(tr("Lock: only add picks"))
+        b.setCheckable(True)
+        b.setChecked(self.locked)
+        b.triggered.connect(lambda on: self.set_locked(on))
+        m.addSeparator()
+        c = m.addAction(tr("Clear selections"))
+        c.triggered.connect(self.clear)
+        c.setEnabled(bool(self.items))
+        m.exec(at)
+
+    def _swatch(self, i):
+        from PySide6.QtGui import QIcon, QPixmap
+        pm = QPixmap(10, 10)
+        pm.fill(QColor(PICK_COLORS[i % len(PICK_COLORS)]))
+        return QIcon(pm)
 
     def _restyle(self):
         self.style().unpolish(self)
@@ -560,6 +662,7 @@ class SelectionField(QFrame):
             if dlg is not None and hasattr(dlg, "adjustSize"):
                 QTimer.singleShot(0, dlg.adjustSize)          # the dialog grows / shrinks with the box
         self.clear_btn.setVisible(bool(self.items))
+        self.lock_btn.setVisible(bool(self.items) and self.multi or self.locked)
         if not self.items:
             it = QListWidgetItem("")
             self.list.addItem(it)
@@ -567,8 +670,19 @@ class SelectionField(QFrame):
             label = item_label(doc, item)
             it = QListWidgetItem(label)
             it.setData(Qt.UserRole, i)                          # which pick the row is (its × removes it)
-            if i in missing:
+            gone = i in missing
+            if not gone and self.broken is not None:
+                try:
+                    gone = bool(self.broken(i))
+                except Exception:
+                    gone = False
+            if self.auto_color:
+                it.setIcon(self._swatch(i))
+            if gone:
                 it.setForeground(QColor("#d93025"))
+                f = it.font()
+                f.setBold(True)
+                it.setFont(f)
                 it.setToolTip(tr("{label} — its reference could not be found. Click × to remove it").format(label=label))
             else:
                 it.setToolTip(tr("Click × to remove {label}").format(label=label))
@@ -603,6 +717,9 @@ class SelectionField(QFrame):
         self.items = []
         self.changed.emit()
 
+    def has(self, item):
+        return any(_same(ex, item) for ex in self.items)
+
     def toggle(self, item):
         kind, ref = item
         if kind == "edges":
@@ -610,6 +727,8 @@ class SelectionField(QFrame):
             return
         for i, ex in enumerate(self.items):
             if _same(ex, item):
+                if self.locked:
+                    return                       # (locked: what's in stays in)
                 self.items.pop(i)
                 self.changed.emit()
                 return
@@ -624,6 +743,8 @@ class SelectionField(QFrame):
         the ones it hasn't got and leaves the rest. (#109: each edge used to be toggled on its own, so a click on a
         face whose edges were partly picked took the picked ones out and put the others in.)"""
         have = [{i for i, ex in enumerate(self.items) if _same(ex, ("edge", r))} for r in refs]
+        if refs and all(have) and self.locked:
+            return
         if refs and all(have):
             gone = set().union(*have)
             self.items = [it for i, it in enumerate(self.items) if i not in gone]
@@ -639,6 +760,8 @@ def _same(a, b):
     if isinstance(ra, str) or isinstance(rb, str):
         return ra == rb
     if "c" in ra and "c" in rb:
+        if "part" in ra and "part" in rb and ra["part"] != rb["part"]:
+            return False                 # the same place on two parts that touch: two picks (#112)
         return np.linalg.norm(np.array(ra["c"]) - np.array(rb["c"])) < 1e-6 and ra.get("sketch") == rb.get("sketch")
     return ra == rb
 
@@ -2147,6 +2270,8 @@ class FeatureDialog(_ResizableFrame):
             f.activated.connect(self.activate)
             f.changed.connect(self._fields_changed)
             f.hovered.connect(self._row_hovered)
+            f.broken = lambda i, fl=f: 0 <= i < len(fl.items) and not item_found(self.base_state, fl.items[i])
+            f.colorsChanged.connect(self._field_colors_changed)
             self.fields[spec["key"]] = f
             return f
         row = QWidget()
@@ -2606,6 +2731,11 @@ class FeatureDialog(_ResizableFrame):
                     act.toggle(item)
                     return
             if fld and i < len(fld.items):
+                if fld.locked:                           # locked: never out; try what's under it instead
+                    under = self._pick_through(fld, i)
+                    if under is not None and under.kind != "overlay":
+                        self.handle_pick(under)
+                    return
                 fld.items.pop(i)
                 self._fields_changed()
             return
@@ -2931,7 +3061,39 @@ class FeatureDialog(_ResizableFrame):
     def _show_overlays(self):
         vp = self.main.viewport
         vp.overlays = self.overlays()
+        vp.overlay_item_colors = {(k, i): pick_color(i) for k, f in self.fields.items() if f.auto_color
+                                  for i in range(len(f.items))}
         vp.update()
+
+    def _field_colors_changed(self, fld):
+        """ "Colour each pick" switched on or off in a box: its rows and the view follow."""
+        fld.refresh(self.doc)
+        self._show_overlays()
+
+    def _pick_through(self, fld, i):
+        """A click on pick i of a locked box (#112): the same kind of thing under the click, other than what the box
+        already has — e.g. the same edge of the next part, where two parts overlap. None if there's nothing else
+        there (not the face under a picked edge: that would add all its edges)."""
+        vp = self.main.viewport
+        xy = getattr(vp, "last_click", None)
+        if xy is None:
+            return None
+        kinds = set(vp.select_filter) if vp.select_filter else \
+            {"face", "edge", "vertex", "part", "sketch_line", "sketch_point", "region", "plane"}
+        same = {"edge": {"edge"}, "face": {"face"}, "vertex": {"vertex", "sketch_point"}, "part": {"part"},
+                "sketch_line": {"sketch_line"}, "region": {"region"}}.get(fld.items[i][0])
+        if same:
+            kinds &= same
+        if not kinds:
+            return None
+
+        def skip(pk):
+            item = pick_to_item(vp, pk, fld.want)
+            return item is not None and fld.has(item)
+        try:
+            return vp.pick(xy[0], xy[1], kinds=kinds, skip=skip)
+        except Exception:
+            return None
 
     def _row_hovered(self, fld, i):
         """The mouse is over the row of pick i in a selection box (-1: over none): that pick lights up in the

@@ -1734,6 +1734,7 @@ class MainWindow(QMainWindow):
         vp.pick_handler = None
         vp.select_filter = None
         vp.overlays = []
+        vp.overlay_item_colors = {}
         vp.overlay_focus = []
         vp.xray_sketches = set()
         vp.xray_pick = set()
@@ -2205,7 +2206,9 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ display options (view cube menu)
     DISPLAY_DEFAULTS = {"render_mode": "shaded_edges", "hidden_edges": "removed", "tangent_edges": "visible",
                         "highlight_boundary": False, "high_quality": False, "perspective": False,
-                        "orient_on_sketch": True, "translucency": 0.3}
+                        "orient_on_sketch": True, "translucency": 0.3,
+                        "select_color": theme.rgb_hex(theme.DEFAULT_SELECT),
+                        "hover_color": theme.rgb_hex(theme.DEFAULT_HOVER)}
 
     def _load_display_settings(self):
         self.orient_on_sketch = True
@@ -2239,6 +2242,9 @@ class MainWindow(QMainWindow):
                     vp.animate_to(self._view_before_sketch)
         elif key == "translucency":
             vp.translucency = float(min(max(value, 0.05), 0.95))
+            vp.update()
+        elif key in ("select_color", "hover_color"):
+            theme.set_highlight(**{key[:-6]: value})
             vp.update()
         else:
             old = getattr(vp, key)
@@ -2401,6 +2407,35 @@ class MainWindow(QMainWindow):
         sh.setChecked(vp.shiny)
         sh.toggled.connect(lambda on: self.set_shiny(on))
         form.addRow("", sh)
+        # #112: the highlight colours, for more contrast (Onshape's yellow and orange are hard to tell apart)
+        from PySide6.QtWidgets import QColorDialog
+        swatches = {}
+
+        def show(key):
+            c = theme.rgb_hex(theme.SELECT if key == "select_color" else theme.HOVER)
+            swatches[key].setStyleSheet(f"QPushButton {{ background: {c}; min-width: 60px; border: 1px solid #888; }}")
+            swatches[key].setToolTip(c)
+
+        def choose(key, title):
+            cur = QColor(theme.rgb_hex(theme.SELECT if key == "select_color" else theme.HOVER))
+            c = QColorDialog.getColor(cur, dlg, title)
+            if c.isValid():
+                self.set_display(key, c.name())
+                show(key)
+        for key, label in (("select_color", N_("Selected colour")), ("hover_color", N_("Under the mouse colour"))):
+            b = QPushButton()
+            b.clicked.connect(lambda _=False, k=key, t=tr(label): choose(k, t))
+            swatches[key] = b
+            show(key)
+            form.addRow(tr(label), b)
+
+        def reset():
+            for k in swatches:
+                self.set_display(k, self.DISPLAY_DEFAULTS[k])
+                show(k)
+        rb = QPushButton(tr("Default highlight colours"))
+        rb.clicked.connect(reset)
+        form.addRow("", rb)
         close = QPushButton(tr("Close"))
         close.clicked.connect(dlg.accept)
         form.addRow("", close)

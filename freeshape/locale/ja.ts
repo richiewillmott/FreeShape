@@ -3552,6 +3552,18 @@
         <translation>光沢のある表面</translation>
     </message>
     <message>
+        <source>Selected colour</source>
+        <translation>選択の色</translation>
+    </message>
+    <message>
+        <source>Under the mouse colour</source>
+        <translation>マウス下の色</translation>
+    </message>
+    <message>
+        <source>Default highlight colours</source>
+        <translation>既定のハイライト色</translation>
+    </message>
+    <message>
         <source>FreeShape will be in {language} the next time you start it.</source>
         <translation>次回起動時から FreeShape の表示言語は{language}になります。</translation>
     </message>
@@ -3970,6 +3982,22 @@
     <message>
         <source>Clear selections</source>
         <translation>選択をクリア</translation>
+    </message>
+    <message>
+        <source>Locked: clicks in the view only add to this box. Click to unlock</source>
+        <translation>ロック中：ビューでのクリックはこのボックスに追加するだけです。クリックでロック解除</translation>
+    </message>
+    <message>
+        <source>Lock: clicks in the view only add to this box, never take a pick out</source>
+        <translation>ロック：ビューでのクリックはこのボックスに追加するだけで、選択を外しません</translation>
+    </message>
+    <message>
+        <source>Colour each pick</source>
+        <translation>選択ごとに色分け</translation>
+    </message>
+    <message>
+        <source>Lock: only add picks</source>
+        <translation>ロック：追加のみ</translation>
     </message>
     <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>

@@ -168,6 +168,22 @@
         <translation>清除选择</translation>
     </message>
     <message>
+        <source>Locked: clicks in the view only add to this box. Click to unlock</source>
+        <translation>已锁定：在视图中点击只会添加到此框。点击解锁</translation>
+    </message>
+    <message>
+        <source>Lock: clicks in the view only add to this box, never take a pick out</source>
+        <translation>锁定：在视图中点击只会添加到此框，不会移除已选项</translation>
+    </message>
+    <message>
+        <source>Colour each pick</source>
+        <translation>为每个选择着色</translation>
+    </message>
+    <message>
+        <source>Lock: only add picks</source>
+        <translation>锁定：仅添加</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — 找不到其参考。单击 × 将其移除</translation>
     </message>
@@ -936,6 +952,18 @@
     <message>
         <source>Shiny surfaces</source>
         <translation>光亮表面</translation>
+    </message>
+    <message>
+        <source>Selected colour</source>
+        <translation>选中颜色</translation>
+    </message>
+    <message>
+        <source>Under the mouse colour</source>
+        <translation>鼠标悬停颜色</translation>
+    </message>
+    <message>
+        <source>Default highlight colours</source>
+        <translation>默认高亮颜色</translation>
     </message>
     <message>
         <source>FreeShape will be in {language} the next time you start it.</source>
