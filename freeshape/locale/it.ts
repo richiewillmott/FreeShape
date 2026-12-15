@@ -1178,6 +1178,14 @@
         <translation>Seleziona tutto</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>Rendi guida</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>Rendi condotta (riferimento)</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>Normale allo schizzo</translation>
     </message>
@@ -4833,6 +4841,18 @@
     <message>
         <source>Frames</source>
         <translation>Telai</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>Aggiunta come quota condotta (di riferimento): lo schizzo fissa già questa misura. Clic destro per renderla guida</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>Impossibile renderla guida: lo schizzo fissa già questa misura. Rendi prima condotta un’altra quota</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>Una quota condotta (di riferimento) mostra solo la misura. Clic destro per renderla guida</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

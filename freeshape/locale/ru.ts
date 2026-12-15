@@ -1178,6 +1178,14 @@
         <translation>Выбрать все</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>Сделать управляющим</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>Сделать справочным</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>Перпендикулярно эскизу</translation>
     </message>
@@ -4833,6 +4841,18 @@
     <message>
         <source>Frames</source>
         <translation>Каркасы</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>Добавлен как справочный размер: эскиз уже задаёт эту величину. Щёлкните правой кнопкой, чтобы сделать его управляющим</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>Нельзя сделать управляющим: эскиз уже задаёт эту величину. Сначала сделайте справочным другой размер</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>Справочный размер только показывает величину. Щёлкните правой кнопкой, чтобы сделать его управляющим</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

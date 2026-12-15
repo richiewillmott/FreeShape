@@ -1178,6 +1178,14 @@
         <translation>Seleccionar todo</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>Hacer conductora</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>Hacer conducida (referencia)</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>Normal al croquis</translation>
     </message>
@@ -4833,6 +4841,18 @@
     <message>
         <source>Frames</source>
         <translation>Estructuras</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>Añadida como cota conducida (de referencia): el croquis ya fija esta medida. Haga clic derecho para hacerla conductora</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>No se puede hacer conductora: el croquis ya fija esta medida. Haga primero conducida otra cota</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>Una cota conducida (de referencia) solo muestra la medida. Haga clic derecho para hacerla conductora</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

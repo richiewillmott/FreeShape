@@ -518,6 +518,8 @@ class Sketch:
                     eqs.append((None, f, keys))
 
         for c in self.constraints:
+            if c.get("driven"):
+                continue                 # a driven (reference) dimension only shows a size: it holds nothing (#131)
             t, R = c["type"], c["refs"]
             v = c.get("value", 0.0)
             try:
@@ -782,7 +784,42 @@ class Sketch:
         try:
             return self._solve_all(weights, iters, tol, ignore)
         finally:
+            self.update_driven()
             self.follow_labels()
+
+    def measure(self, c):
+        """What a dimension measures in the sketch as it is now (the value a driving one would hold): mm, or degrees
+        for an angle. None if it can't be worked out."""
+        probe = dict(c, value=0.0, driven=False)
+        saved = self.constraints
+        self.constraints = [probe]
+        try:
+            eqs = self._equations()
+            idx, n = self._layout()
+            x = self._get_x(idx, n)
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+        finally:
+            self.constraints = saved
+        get = lambda k: 0.0 if k[0] == ORIGIN else x[idx[k]]
+        for cid, f, _keys in eqs:
+            if cid == c.get("id"):
+                try:
+                    r = float(np.atleast_1d(f(get))[0])
+                except (KeyError, IndexError, TypeError, ValueError):
+                    return None
+                if not math.isfinite(r):
+                    return None
+                return math.degrees(r) if c["type"] == "angle" else r
+        return None
+
+    def update_driven(self):
+        """Driven (reference) dimensions show what the geometry measures now (#131)."""
+        for c in self.constraints:
+            if c.get("driven") and c.get("type") in DIMENSIONS:
+                v = self.measure(c)
+                if v is not None:
+                    c["value"] = float(v)
 
     def _dim_anchor(self, c):
         """Where a dimension's shape is, to carry its label along: [x, y] (the middle of what it measures), or
@@ -1055,7 +1092,9 @@ class Sketch:
         dof = n
         if J.size:
             _, s, vt = np.linalg.svd(J, full_matrices=True)
-            rank = int(np.sum(s > 1e-8 * max(1.0, s[0] if len(s) else 1)))
+            # (the Jacobian is by finite differences, good to about 1e-7: a constraint that only repeats others leaves
+            # a singular value about that size, which must not count as one more fixed freedom — #139)
+            rank = int(np.sum(s > 1e-6 * max(1.0, s[0] if len(s) else 1)))
             dof = n - rank
             null = vt[rank:]
             if len(null):

@@ -1179,6 +1179,7 @@ def run_sketch(state, f):
                 raise K.KernelError(f"Sketch text {e['expr']}: {err}")
             if not e["text"].strip():
                 raise K.KernelError(f"Sketch text {e['expr']} is empty")
+    sk.update_driven()                          # driven (reference) dimensions show the sizes as they are now (#131)
     regions = K.sketch_regions(plane, sk.curves())
     bb = K.bbox(K.compound(regions)) if regions else None
     outers = region_outers(sk, plane, regions)

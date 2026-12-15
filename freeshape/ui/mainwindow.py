@@ -24,7 +24,7 @@ from ..i18n import N_, filled, tr
 from ..document import Document
 from ..assembly import AssemblyDoc
 from ..drawing import DrawingDoc
-from ..sketch import Sketch
+from ..sketch import Sketch, DIMENSIONS
 from . import theme
 from . import filedlg
 from .icons import icon
@@ -3814,6 +3814,18 @@ class MainWindow(QMainWindow):
             return
         m = QMenu(self)
         if self.mode == "sketch":
+            sk_ = self.sketcher
+            hov = getattr(sk_, "hover", None) if sk_ is not None else None
+            dim = next((c for c in sk_.sk.constraints if c.get("id") == hov and c.get("type") in DIMENSIONS), None) \
+                if sk_ is not None and isinstance(hov, str) else None
+            if dim is not None:                          # #131: switch a dimension between driving and driven
+                if dim.get("driven"):
+                    m.addAction(tr("Make driving"), lambda: (sk_.set_driven(dim["id"], False, self.viewport),
+                                                             self.viewport.update()))
+                else:
+                    m.addAction(tr("Make driven (reference)"), lambda: (sk_.set_driven(dim["id"], True, self.viewport),
+                                                                        self.viewport.update()))
+                m.addSeparator()
             m.addAction(tr("Normal to sketch"), self._normal_to_sketch)
             m.addAction(tr("Finish sketch"), self.finish_sketch)
             m.addAction(tr("Cancel sketch"), self.cancel_sketch)

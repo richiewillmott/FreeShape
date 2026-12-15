@@ -1178,6 +1178,14 @@
         <translation>Tout sélectionner</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>Rendre pilotante</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>Rendre pilotée (référence)</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>Normal à l’esquisse</translation>
     </message>
@@ -4833,6 +4841,18 @@
     <message>
         <source>Frames</source>
         <translation>Ossatures</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>Ajoutée comme cote pilotée (de référence) : l’esquisse fixe déjà cette taille. Clic droit pour la rendre pilotante</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>Impossible de la rendre pilotante : l’esquisse fixe déjà cette taille. Rendez d’abord une autre cote pilotée</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>Une cote pilotée (de référence) affiche seulement la taille. Clic droit pour la rendre pilotante</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

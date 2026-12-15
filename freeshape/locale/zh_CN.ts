@@ -1178,6 +1178,14 @@
         <translation>全选</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>设为驱动尺寸</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>设为从动尺寸（参考）</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>正视于草图</translation>
     </message>
@@ -4833,6 +4841,18 @@
     <message>
         <source>Frames</source>
         <translation>框架</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>已添加为从动（参考）尺寸：草图已确定此尺寸。右键单击可设为驱动尺寸</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>无法设为驱动：草图已确定此尺寸。请先将另一个尺寸设为从动</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>从动（参考）尺寸仅显示大小。右键单击可设为驱动尺寸</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

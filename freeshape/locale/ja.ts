@@ -3776,6 +3776,14 @@
         <translation>すべて選択</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>駆動寸法にする</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>従動寸法にする（参照）</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>スケッチに正対</translation>
     </message>
@@ -4833,6 +4841,18 @@
         <source>Normal</source>
         <comment>zoom speed</comment>
         <translation>標準</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>従動（参照）寸法として追加しました：スケッチはすでにこの寸法を決めています。右クリックで駆動寸法にできます</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>駆動寸法にできません：スケッチはすでにこの寸法を決めています。先に別の寸法を従動にしてください</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>従動（参照）寸法は値を表示するだけです。右クリックで駆動寸法にできます</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

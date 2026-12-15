@@ -16,6 +16,15 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Driven (reference) dimensions** (#131, #139), as in Onshape:
+  - Dimensioning a size the sketch already sets no longer locks it. The new dimension goes in **driven**: grey, it
+    shows the size and follows it, but holds nothing.
+  - Right-click a dimension to **Make driven** or **Make driving**.
+  - A driven dimension can't be typed into.
+  - A dimension that only repeats others no longer makes the sketch say "fully defined" while a size is still free.
+    The solver counted it as fixing one more freedom.
+
+  Thanks to Tanops and otaolafranc for reporting it.
 - **Angle dimensions measure the corner they're placed in** (#138) — between two lines there are two angles (say
   37° and 143°), and FreeShape always took the one between the lines' drawn directions, so typing the angle you
   meant was refused. Now it measures the corner where you put the dimension, as Onshape, and draws it as an arc

@@ -1178,6 +1178,14 @@
         <translation>Alle wählen</translation>
     </message>
     <message>
+        <source>Make driving</source>
+        <translation>Steuernd machen</translation>
+    </message>
+    <message>
+        <source>Make driven (reference)</source>
+        <translation>Getrieben machen (Referenz)</translation>
+    </message>
+    <message>
         <source>Normal to sketch</source>
         <translation>Senkrecht auf Skizze</translation>
     </message>
@@ -4833,6 +4841,18 @@
     <message>
         <source>Frames</source>
         <translation>Rahmen</translation>
+    </message>
+    <message>
+        <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
+        <translation>Als getriebene Bemaßung (Referenz) hinzugefügt: Die Skizze legt dieses Maß bereits fest. Rechtsklick, um sie steuernd zu machen</translation>
+    </message>
+    <message>
+        <source>Can&apos;t make it driving: the sketch already sets this size. Make another dimension driven first</source>
+        <translation>Kann nicht steuernd werden: Die Skizze legt dieses Maß bereits fest. Machen Sie zuerst eine andere Bemaßung getrieben</translation>
+    </message>
+    <message>
+        <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
+        <translation>Eine getriebene Bemaßung (Referenz) zeigt nur das Maß. Rechtsklick, um sie steuernd zu machen</translation>
     </message>
     <message>
         <source>Projected: follows the part edge it came from</source>

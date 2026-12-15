@@ -2324,7 +2324,7 @@ class Sketcher:
         self.selection = []
         if not getattr(self, "_flashing", False):
             vp.status_text = self.hint()
-        if c:
+        if c and not c.get("driven"):
             self.edit_dimension(vp, c)
         return True
 
@@ -2347,18 +2347,55 @@ class Sketcher:
                 if corner is not None:
                     c["sides"] = list(corner[0])
         if not self._solve_without_new_failures(bad0, keep={c["id"]}) or sk.status.get("dof", 0) >= dof_before:
-            # it would fight the other dimensions (or just repeat them): leave the sketch as it was and say so
+            # the sketch already sets this (it would only repeat or fight what's there): as Onshape, it goes in as a
+            # driven (reference) dimension — it shows the size and follows it, but holds nothing (#139)
             self._restore_geometry(saved)
-            sk.constraints.remove(c)
+            c["driven"] = True
+            c.pop("expr", None)
+            sk.solve(ignore=bad0)
+            if vp is not None:
+                self._flash(vp, tr("Added as a driven (reference) dimension: the sketch already sets this size. "
+                                   "Right-click it to make it driving"))
+            self._notify_change(True)
+            return c
+        self._notify_change(True)
+        return c
+
+    def set_driven(self, cid, on, vp=None) -> bool:
+        """Right-click on a dimension (#131): make it driven (reference: shows the size, holds nothing) or driving
+        again. Making it driving is refused, with a message, when the sketch already sets that size. True if it
+        changed."""
+        sk = self.sk
+        c = next((k for k in sk.constraints if k.get("id") == cid), None)
+        if c is None or c.get("type") not in DIMENSIONS or bool(c.get("driven")) == bool(on):
+            return False
+        bad0 = self._failing_now()
+        sk.solve(ignore=bad0)
+        dof_before = sk.status.get("dof", 0)
+        self.push_undo()
+        if on:
+            c["driven"] = True
+            c.pop("expr", None)
+            sk.solve(ignore=bad0)
+            self._notify_change(True)
+            return True
+        saved = sk.to_dict()
+        c.pop("driven", None)
+        v = sk.measure(c)
+        if v is not None:
+            c["value"] = float(v)
+        if not self._solve_without_new_failures(bad0, keep={c["id"]}) or sk.status.get("dof", 0) >= dof_before:
+            self._restore_geometry(saved)
+            c["driven"] = True
             sk.solve(ignore=bad0)
             self.undo_stack.pop()
             if vp is not None:
-                self._flash(vp, "Can't add that dimension — this is already set by other dimensions or "
-                                "constraints (it would over-define the sketch)")
+                self._flash(vp, tr("Can't make it driving: the sketch already sets this size. Make another "
+                                   "dimension driven first"))
             self._notify_change(True)
-            return None
+            return False
         self._notify_change(True)
-        return c
+        return True
 
     def _restore_geometry(self, saved):
         base = Sketch.from_dict(saved)
@@ -2977,6 +3014,10 @@ class Sketcher:
                 self._dim_rects[rid] = r
 
     def edit_dimension(self, vp, c):
+        if c.get("driven"):
+            self._flash(vp, tr("A driven (reference) dimension only shows the size. Right-click it to make it "
+                               "driving"))
+            return
         self._close_editor()
         ed = _ValueBox(vp)
         ed.setFixedWidth(110)
@@ -3818,8 +3859,8 @@ class Sketcher:
         R = c["refs"]
         sel = c["id"] in self.selection or c["id"] == self.hover
         bad = c["id"] in sk.status.get("bad", ())
-        col = QColor(theme.ERROR if bad else ("#d98a1e" if sel else "#1f2937"))
-        pen = QPen(col, 1)
+        col = QColor(theme.ERROR if bad else ("#d98a1e" if sel else ("#8a94a3" if c.get("driven") else "#1f2937")))
+        pen = QPen(col, 1)                       # (a driven dimension in grey: it only shows the size, #131)
         p.setPen(pen)
         S = lambda uv: QPointF(*self.scr(vp, uv))
         val = c["value"]
