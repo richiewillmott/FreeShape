@@ -16,6 +16,10 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Shell next to a fillet makes an open tray** (#142, #149) — removing a face that meets a rounded edge used to say
+  "Shell 1 created" and leave the part solid. Now the tray is made, with the round kept. Where it still can't be
+  shelled (e.g. two removed faces next to a round), it says so instead of pretending it worked. Thanks to Tanops for
+  the report and the fix.
 - **Dimension labels come along with their shapes** (#152) — move a circle, line or point in a sketch, or change its
   size, and the dimension's number moves with it, rather than staying where it was put and trailing a long line
   behind. A radius or diameter keeps its side of the circle and its gap from the edge. Thanks to otaolafranc for

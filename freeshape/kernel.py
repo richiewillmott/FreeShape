@@ -2062,12 +2062,18 @@ def shell(shape, remove_faces, thickness: float, outward=False):
             if None not in idx:
                 out = _thick_solid(sol, [mapping[i] for i in idx], off)
     # OpenCascade can report success yet return the original solid at a tangent rim.
-    if out is not None and not outward and len(remove_faces) == 1 and math.isclose(volume(out), volume(shape)):
+    unchanged = out is not None and math.isclose(volume(out), volume(shape))
+    if unchanged and not outward and len(remove_faces) == 1:
         try:
             out = _shell_at_fillet(shape, remove_faces[0], thickness)
         except KernelError:
             out = None
+    if out is not None and math.isclose(volume(out), volume(shape)):
+        out = None                       # (never right: a shell always takes material away, or adds it outward)
     if out is None:
+        if unchanged:
+            raise KernelError("Shell left the part unchanged — try a smaller thickness, or shelling before "
+                              "any fillets next to the removed faces")
         raise KernelError("Shell failed — try a smaller thickness")
     return out
 
