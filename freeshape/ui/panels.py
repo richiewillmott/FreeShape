@@ -342,10 +342,14 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             if f["type"] in ("sketch", "plane"):
                 it.setData(ROLE_EYE, "hidden" if f["id"] in doc.hidden_features else "shown")
             err = doc.errors.get(f["id"])
+            warn = getattr(doc, "warnings", {}).get(f["id"])
             if err:
                 it.setForeground(QColor("#d93025"))
                 it.setIcon(icon("error"))
                 it.setToolTip(err)
+            elif warn:                                   # it worked, but left something out (#111)
+                it.setForeground(QColor("#b45309"))
+                it.setToolTip("⚠ " + warn)
             elif f.get("suppressed"):
                 it.setForeground(QColor("#9aa3ae"))
                 font = QFont()

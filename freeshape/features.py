@@ -225,6 +225,8 @@ class ModelState:
     # Extrude cuts that missed everything the way they were set, so went the other way (run_extrude): feature ids.
     # The Extrude dialog turns its "Opposite direction" on for one, so its arrow shows where the cut goes (#143)
     turned: set = field(default_factory=set)
+    # features that worked but left something out: feature id -> what (#111: a fillet's edges that are gone)
+    warnings: dict = field(default_factory=dict)
     # Cut list feature id -> its table
     cut_lists: dict = field(default_factory=dict)
 
@@ -234,7 +236,7 @@ class ModelState:
                           dict(self.var_kinds), dict(self.connectors), dict(self.part_seq), self.legacy_map,
                           dict(self.blends), dict(self.names), frames=dict(self.frames),
                           profile_tags=dict(self.profile_tags), cut_lists=dict(self.cut_lists),
-                          turned=set(self.turned))
+                          turned=set(self.turned), warnings=dict(self.warnings))
 
     def new_part(self, shape, fid, color=DEFAULT_COLOR):
         self.part_counter += 1
@@ -1587,19 +1589,42 @@ def run_revolve(state, f):
     BO.apply(state, body, p, f["id"])
 
 
-def _group_by_part(state, refs, kind):
+def _group_by_part(state, refs, kind, lost=None):
+    """{part id: [faces / edges]} the references name. With `lost` (a list), a reference that can't be found any
+    more is noted there (its index) and left out, rather than failing the feature (#111)."""
     groups = {}
-    for r in refs:
-        for pid, sub in resolve_pieces(state, r, kind):
+    for i, r in enumerate(refs):
+        try:
+            pieces = resolve_pieces(state, r, kind)
+        except K.KernelError:
+            if lost is None:
+                raise
+            lost.append(i)
+            continue
+        for pid, sub in pieces:
             got = groups.setdefault(pid, [])
             if not any(sub.IsSame(x) for x in got):
                 got.append(sub)
     return groups
 
 
+def _note_lost(state, f, lost, total, what="edges"):
+    """A fillet or chamfer that left out picks it can't find any more (#111): it still rounds the rest, and says so
+    (orange in the feature list); with none of them left it fails."""
+    if not lost:
+        return
+    if len(lost) >= total:
+        raise K.KernelError(f"None of the {what} picked can be found any more (the part has changed) — edit it and "
+                            f"pick them again")
+    state.warnings[f["id"]] = (f"{len(lost)} of the {total} {what} picked can't be found any more (the part has "
+                               f"changed), so they were left out — edit it to pick them again or take them out")
+
+
 def run_fillet(state, f):
     p = f["params"]
-    groups = _group_by_part(state, p.get("edges", []), "edge")
+    lost = []
+    groups = _group_by_part(state, p.get("edges", []), "edge", lost)
+    _note_lost(state, f, lost, len(p.get("edges", [])))
     if not groups:
         raise K.KernelError("Select edges to fillet")
     for pid, es in groups.items():
@@ -1645,7 +1670,9 @@ def _fillet_into_corner(state, pid, es, r, r2):
 
 def run_chamfer(state, f):
     p = f["params"]
-    groups = _group_by_part(state, p.get("edges", []), "edge")
+    lost = []
+    groups = _group_by_part(state, p.get("edges", []), "edge", lost)
+    _note_lost(state, f, lost, len(p.get("edges", [])))
     if not groups:
         raise K.KernelError("Select edges to chamfer")
     for pid, es in groups.items():

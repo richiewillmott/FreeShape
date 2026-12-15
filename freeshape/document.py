@@ -87,6 +87,7 @@ class Document:
         self._redo: list[str] = []
         self._cache: dict[str, ModelState] = {}
         self.errors: dict[str, str] = {}
+        self.warnings: dict[str, str] = {}     # features that worked but left something out (#111)
         self.state = ModelState()
         self._counter = 0
         self.listeners = []
@@ -634,6 +635,7 @@ class Document:
         errors = {}
         self.state = self.compute(self.features, self.active_count(), errors).copy()
         self.errors = errors
+        self.warnings = {k: v for k, v in self.state.warnings.items() if k not in errors}
         self._apply_overrides(self.state)
         self.notify()
 

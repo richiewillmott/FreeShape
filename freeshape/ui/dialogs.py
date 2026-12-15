@@ -3849,6 +3849,11 @@ class FeatureDialog(_ResizableFrame):
             self.err.setText("⚠ " + err)
             self.err.setStyleSheet("")
             self.err.show()
+        elif getattr(self.main, "preview_warning", None):
+            # it works, but left something out: lost picks (#111) — they're the bold red rows in the box
+            self.err.setText("⚠ " + self.main.preview_warning)
+            self.err.setStyleSheet("color: #b45309;")
+            self.err.show()
         elif self.ftype == "measure_value":
             from .. import measure_value as MV
             p = self.feature["params"]

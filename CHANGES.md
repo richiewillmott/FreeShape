@@ -16,6 +16,11 @@
   drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
   it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
   rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **A fillet or chamfer whose edges are partly gone still works** (#111) — after an earlier change (a hole moved
+  or removed), a fillet with some picked edges that no longer exist failed as a whole ("Missing edge reference").
+  Now it rounds the edges it can find, and shows in orange in the feature list, saying how many it left out. Open
+  it and the lost picks are the bold red rows, ready to take out or pick again. It only fails when none of its
+  edges are left. Thanks to otaolafranc for reporting it.
 - **Driven (reference) dimensions** (#131, #139), as in Onshape:
   - Dimensioning a size the sketch already sets no longer locks it. The new dimension goes in **driven**: grey, it
     shows the size and follows it, but holds nothing.
