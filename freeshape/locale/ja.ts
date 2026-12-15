@@ -4834,5 +4834,13 @@
         <comment>zoom speed</comment>
         <translation>標準</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>投影：元のパーツのエッジに追従します</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>交差：元の面に追従します</translation>
+    </message>
 </context>
 </TS>

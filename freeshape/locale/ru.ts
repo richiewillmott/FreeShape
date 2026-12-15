@@ -4834,5 +4834,13 @@
         <source>Frames</source>
         <translation>Каркасы</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>Спроецировано: следует за ребром детали, из которого получено</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>Пересечение: следует за гранью, из которой получено</translation>
+    </message>
 </context>
 </TS>

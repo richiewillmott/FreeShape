@@ -4834,5 +4834,13 @@
         <source>Frames</source>
         <translation>Telai</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>Proiettato: segue lo spigolo della parte da cui proviene</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>Intersecato: segue la faccia da cui proviene</translation>
+    </message>
 </context>
 </TS>

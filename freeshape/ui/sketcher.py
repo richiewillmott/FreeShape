@@ -20,6 +20,7 @@ from .icons import CONSTRAINT_GLYPHS
 from .numparse import parse_number, fmt, has_vars
 from .. import sketch_ops as OPS
 from .. import sketch_links as LINKS
+from ..i18n import tr
 
 DRAW_TOOLS = {"line", "line_mid", "rect", "center_rect", "rect3", "hexagon", "polygon", "polygon_out", "circle", "arc3", "arc_center", "arc_tan", "conic", "point", "spline", "spline_cp", "ellipse", "ellipse_arc", "text"}
 
@@ -3122,8 +3123,21 @@ class Sketcher:
         if not found:
             self._flash(vp, "That face doesn't cross the sketch plane")
             return 0
+        # what it came from, so it follows when the part changes (#123)
+        try:
+            if pk.kind == "face":
+                from ..features import make_ref
+                ref = make_ref(pid, target, "face", shape)
+            else:
+                ref = {"part": pid, "whole": True}
+        except Exception:
+            ref = None
         self.push_undo()
-        n = sum(1 for edge in found if self._add_fixed_curve(edge, True) is not None)
+        n = 0
+        for i, edge in enumerate(found):
+            link = {"of": "intersect", "ref": ref, "piece": i} if ref is not None else None
+            if self._add_fixed_curve(edge, True, link) is not None:
+                n += 1
         if not n:
             self.undo_stack.pop()
             self._flash(vp, "Nothing usable where that face crosses the sketch plane")
@@ -3131,48 +3145,33 @@ class Sketcher:
         self.changed(True)
         return n
 
-    def _add_fixed_curve(self, edge, construction):
-        """A part edge lying in the sketch plane, as fixed sketch geometry. Returns the entity id or None."""
+    def _add_fixed_curve(self, edge, construction, link=None):
+        """A part edge lying in the sketch plane, as fixed sketch geometry. Returns the entity id or None. With
+        `link` ({"of", "ref", "piece"}), each fix remembers it, so the curve follows its face (#123)."""
         sk = self.sk
-        info = K.edge_info(edge)
-        poly = np.asarray(K.discretize_edge(edge), float)
-        if len(poly) < 2:
+        geo = LINKS.section_geo(edge, self.plane)
+        if geo is None:
             return None
-        uvs = np.array([self.plane.to_local(q) for q in poly])
-        closed = np.linalg.norm(uvs[0] - uvs[-1]) < 1e-6
-        n = np.asarray(self.plane.normal, float)
 
-        def fixed(q):
+        def tag(c, role):
+            if link is not None:
+                c["src"] = dict(link, kind=geo["kind"], role=role)
+            return c
+
+        def fixed(q, role):
             p_ = sk.add_point(*q)
-            sk.add_constraint("fix", p_, value=[float(q[0]), float(q[1])])
+            tag(sk.add_constraint("fix", p_, value=[float(q[0]), float(q[1])]), role)
             return p_
-        if "r" in info and abs(abs(np.asarray(info["axis"]) @ n) - 1) < 1e-6:
-            c = np.array(self.plane.to_local(info["center"]))
-            pc = fixed(c)
-            if closed:
-                out = sk.add_circle(pc, info["r"], construction)
-                sk.add_constraint("radius", out, value=info["r"])
-                return out
-            a, b = uvs[0], uvs[-1]
-            if not _ccw_contains(c, a, b, uvs[len(uvs) // 2]):
-                a, b = b, a
-            return sk.add_arc(pc, fixed(a), fixed(b), construction)
-        ctr = uvs.mean(axis=0)
-        _u, _sv, vt = np.linalg.svd(uvs - ctr)
-        d = vt[0]
-        off = np.abs((uvs - ctr) @ np.array([-d[1], d[0]]))
-        size = max(float(np.ptp(uvs, axis=0).max()), 1e-9)
-        if float(off.max()) <= 1e-4 * max(size, 1.0) + 1e-7:
-            t = (uvs - ctr) @ d
-            a, b = ctr + d * t.min(), ctr + d * t.max()
-            if np.linalg.norm(b - a) < 1e-7:
-                return None
-            return sk.add_line(fixed(a), fixed(b), construction)
-        pts = uvs[:-1] if closed else uvs                     # anything else: a spline through points along it
-        keep = pts[np.unique(np.linspace(0, len(pts) - 1, min(len(pts), 24)).round().astype(int))]
-        if len(keep) < (3 if closed else 2):
-            return None
-        return sk.add_spline([fixed(q) for q in keep], closed, construction)
+        kind = geo["kind"]
+        if kind == "circle":
+            out = sk.add_circle(fixed(geo["c"], "c"), geo["r"], construction)
+            tag(sk.add_constraint("radius", out, value=geo["r"]), "r")
+            return out
+        if kind == "arc":
+            return sk.add_arc(fixed(geo["c"], "c"), fixed(geo["p1"], "p1"), fixed(geo["p2"], "p2"), construction)
+        if kind == "line":
+            return sk.add_line(fixed(geo["a"], "a"), fixed(geo["b"], "b"), construction)
+        return sk.add_spline([fixed(q, f"s{i}") for i, q in enumerate(geo["pts"])], geo["closed"], construction)
 
     # ------------------------------------------------------------------ insert DXF / image
     def insert_dxf(self, path, scale=None):
@@ -3732,8 +3731,23 @@ class Sketcher:
                     p.setBrush(QColor("#fff4dc" if sel else "white"))
                     p.drawRoundedRect(r, 3, 3)
                     p.setPen(QColor(theme.ERROR if bad else "#374151"))
-                    p.drawText(r, Qt.AlignCenter, CONSTRAINT_GLYPHS.get(t, "?"))
+                    look = LINKS.glyph_kind(c)               # #123: projected / intersected, not fixed
+                    p.drawText(r, Qt.AlignCenter, CONSTRAINT_GLYPHS.get(look, "?"))
                     self._glyph_rects.append((r, c["id"]))
+                    if c["id"] == self.hover and look != t:
+                        tip = tr("Projected: follows the part edge it came from") if look == "projected" else \
+                            tr("Intersected: follows the face it came from")
+                        f_tip = QFont(f2)
+                        f_tip.setBold(False)
+                        p.setFont(f_tip)
+                        tw = QFontMetricsF(f_tip).horizontalAdvance(tip) + 10
+                        tr_ = QRectF(r.right() + 4, r.top(), tw, 16)
+                        p.setPen(QPen(QColor("#9aa4b1"), 1))
+                        p.setBrush(QColor(255, 255, 255, 235))
+                        p.drawRoundedRect(tr_, 3, 3)
+                        p.setPen(QColor("#374151"))
+                        p.drawText(tr_, Qt.AlignCenter, tip)
+                        p.setFont(f2)
         # ---- live length readout while drawing
         if self.cursor_uv is not None:
             txt = None

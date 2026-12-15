@@ -4834,5 +4834,13 @@
         <source>Frames</source>
         <translation>Ossatures</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>Projeté : suit l’arête de pièce dont il provient</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>Intersecté : suit la face dont il provient</translation>
+    </message>
 </context>
 </TS>

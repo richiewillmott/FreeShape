@@ -4834,5 +4834,13 @@
         <source>Frames</source>
         <translation>框架</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>投影：跟随其来源的零件边</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>相交：跟随其来源的面</translation>
+    </message>
 </context>
 </TS>

@@ -4834,5 +4834,13 @@
         <source>Frames</source>
         <translation>Rahmen</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>Projiziert: folgt der Bauteilkante, von der es stammt</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>Geschnitten: folgt der Fläche, von der es stammt</translation>
+    </message>
 </context>
 </TS>

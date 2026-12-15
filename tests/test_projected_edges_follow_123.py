@@ -169,3 +169,63 @@ def test_a_line_keeps_its_ends_in_order():
     g = project_edge(e, plane)
     start = np.asarray(K.discretize_edge(e), float)[0][:2]
     assert g["kind"] == "line" and np.allclose(g["a"], start)
+
+
+def _centred(half=5.0):
+    s = Sketch()
+    p = [s.add_point(-half, -half), s.add_point(half, -half), s.add_point(half, half), s.add_point(-half, half)]
+    for a, b in zip(p, p[1:] + p[:1]):
+        s.add_line(a, b)
+    s.solve()
+    return s
+
+
+def _intersect(w, vp, pick):
+    """A new sketch on Front (y = 0), with Intersect of `pick` (a face or a whole part), finished."""
+    vp.set_selection([Pick("plane", ("std", "Front"))])
+    w.start_sketch()
+    assert w.sketcher._intersect_face(vp, pick) > 0
+    w.finish_sketch()
+    return w.doc.features[-1]
+
+
+def _top_face(vp):
+    for pid, shape in vp.part_shapes.items():
+        for i, f in enumerate(K.faces(shape)):
+            if np.allclose(K.face_info(f)["c"], [0, 0, 10], atol=1e-6):
+                return pid, i
+    raise AssertionError("no top face")
+
+
+def _fixed_3d(doc, fid):
+    sr = doc.state.sketches[fid]
+    return sorted(tuple(np.round(sr.plane.to_world(*c["value"]), 6)) for c in sr.sketch.constraints
+                  if c["type"] == "fix")
+
+
+def test_an_intersected_face_follows_its_part():
+    app, w, vp, doc, f = _window(_centred)
+    sk2 = _intersect(w, vp, Pick("face", _top_face(vp)))      # the top face crosses Front along x -5..5 at z 10
+    assert _fixed_3d(doc, sk2["id"]) == [(-5, 0, 10), (5, 0, 10)]
+    _resize(doc, f, lambda: _centred(7.5))
+    assert not doc.errors
+    assert _fixed_3d(doc, sk2["id"]) == [(-7.5, 0, 10), (7.5, 0, 10)]
+
+
+def test_an_intersected_part_follows_it_piece_by_piece():
+    app, w, vp, doc, f = _window(_centred)
+    pid = next(iter(vp.part_shapes))
+    sk2 = _intersect(w, vp, Pick("part", (pid,)))             # the block's outline on Front: four lines
+    assert len(_fixed_3d(doc, sk2["id"])) == 8
+    _resize(doc, f, lambda: _centred(7.5))
+    pts = set(_fixed_3d(doc, sk2["id"]))
+    assert {(-7.5, 0, 0), (7.5, 0, 0), (-7.5, 0, 10), (7.5, 0, 10)} <= pts
+
+
+def test_projected_and_intersected_show_their_own_icons():
+    from freeshape.sketch_links import glyph_kind
+    from freeshape.ui.icons import CONSTRAINT_GLYPHS
+    assert glyph_kind({"type": "fix"}) == "fix"
+    assert glyph_kind({"type": "fix", "src": {"ref": {}, "role": "a"}}) == "projected"
+    assert glyph_kind({"type": "fix", "src": {"of": "intersect", "ref": {}, "role": "a"}}) == "intersected"
+    assert len({CONSTRAINT_GLYPHS[k] for k in ("fix", "projected", "intersected")}) == 3

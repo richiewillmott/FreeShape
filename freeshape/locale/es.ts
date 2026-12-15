@@ -4834,5 +4834,13 @@
         <source>Frames</source>
         <translation>Estructuras</translation>
     </message>
+    <message>
+        <source>Projected: follows the part edge it came from</source>
+        <translation>Proyectado: sigue a la arista de la pieza de la que procede</translation>
+    </message>
+    <message>
+        <source>Intersected: follows the face it came from</source>
+        <translation>Intersecado: sigue a la cara de la que procede</translation>
+    </message>
 </context>
 </TS>

@@ -46,6 +46,11 @@
     button to put the defaults back.
 
   Thanks to otaolafranc for asking.
+- **Intersect follows its face, and both show what they are** (#123) — what Intersect brings into a sketch (where a
+  face or part crosses the sketch plane) now follows the part when it changes, as Use already did. When a face
+  crosses in more or fewer curves after a change, each piece goes to the nearest new curve of its kind. Projected
+  and intersected geometry no longer shows the anchor ⚓ of fixed geometry: projected shows ⇩, intersected ∩, and
+  hovering the icon says what it follows. Thanks to otaolafranc for the nudge.
 - **Projected edges follow their part** (#123) — an edge brought into a sketch with Use now stays linked to the edge
   it came from: change the part (make the square 15 x 15, move it, resize a hole) and the projected line, circle or
   arc moves with it, along with anything attached to it, as in Onshape. Before, it stayed where it was first put.
