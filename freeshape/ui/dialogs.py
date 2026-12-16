@@ -2003,6 +2003,23 @@ class PreviewSlider(QWidget):
         return False
 
 
+class _OnResize(QObject):
+    """Calls `fn` when `widget` changes size; it goes when `owner` does."""
+
+    def __init__(self, widget, fn, owner):
+        super().__init__(owner)
+        self._fn = fn
+        widget.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Resize:
+            try:
+                self._fn()
+            except RuntimeError:                    # (the dialog has gone)
+                obj.removeEventFilter(self)
+        return False
+
+
 class _ResizableFrame(QFrame):
     """A floating panel over the viewport that can be resized by dragging its right edge, bottom edge or
     bottom-right corner. Extra height goes to the selection lists (see adjustSize); the width is remembered
@@ -2028,10 +2045,37 @@ class _ResizableFrame(QFrame):
 
     def _fit(self):
         lay = self.layout()
+        sc = getattr(self, "_scroll", None)
+        if sc is not None:
+            # the settings at their full height, unless that runs the dialog past the bottom of the view: then as
+            # much as fits, and they scroll (#166). (A scroll area's own idea of its height stops at about 24
+            # lines, so it's set here.)
+            bl = self._body.layout()
+            bl.invalidate()
+            bl.activate()
+            need = self._body.sizeHint().height()
+            sc.setFixedHeight(max(need, 1))
+            if lay is not None:
+                lay.invalidate()
+                lay.activate()
+            QFrame.adjustSize(self)
+            par = self.parentWidget()
+            if par is not None:
+                room = par.height() - max(self.y(), 0) - 12
+                over = self.height() - room
+                if over > 0:
+                    sc.setFixedHeight(max(60, need - over))
         if lay is not None:
             lay.invalidate()
             lay.activate()
         QFrame.adjustSize(self)
+
+    def _refit_on_resize(self):
+        """Fit to the view again when it changes size (a window made smaller: the settings start to scroll)."""
+        par = self.parentWidget()
+        if par is None or getattr(self, "_refitter", None) is not None:
+            return
+        self._refitter = _OnResize(par, self.adjustSize, self)
 
     def adjustSize(self):
         fields = getattr(self, "fields", {})
@@ -2191,8 +2235,9 @@ class FeatureDialog(_ResizableFrame):
             self.activate(first)
         self._sync_visibility()
         self.schedule_preview()
-        self.adjustSize()
         self.move(12, 12)
+        self.adjustSize()
+        self._refit_on_resize()
         self.show()
 
     # ------------------------------------------------------------------ ui
@@ -2222,6 +2267,21 @@ class FeatureDialog(_ResizableFrame):
         line.setStyleSheet("color:#e3e6ea;")
         lay.addWidget(line)
         p = self.feature["params"]
+        # the settings scroll when the dialog would run off the bottom of the view (#166: a plugin feature with
+        # twenty settings on a small screen); the title, the message and the Preview slider stay put
+        from PySide6.QtWidgets import QScrollArea
+        self._body = QWidget()
+        body = QVBoxLayout(self._body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(6)
+        self._scroll = QScrollArea()
+        self._scroll.setWidget(self._body)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setStyleSheet("QScrollArea { background: transparent; } "
+                                   "QScrollArea > QWidget > QWidget { background: transparent; }")
+        lay.addWidget(self._scroll)
         self._inline = []                                 # (flip spec, its arrow button) sitting in another row
         inline = {s["inline"]: s for s in self.schema if s["t"] == "flip" and s.get("inline")}
         for spec in self.schema:
@@ -2229,7 +2289,7 @@ class FeatureDialog(_ResizableFrame):
                 continue                                  # made with the row it sits in
             w = self._make_row(spec, p)
             if w is not None:
-                lay.addWidget(w)
+                body.addWidget(w)
                 self.rows.append((spec, w))
                 fs = inline.get(spec.get("key"))
                 if fs is not None and w.layout() is not None:

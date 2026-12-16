@@ -1047,6 +1047,15 @@ class Viewport(QOpenGLWidget):
         f = (m - d) / (1.0 - d)
         return 1.0 - f, self.PREVIEW_ALPHA + (1.0 - self.PREVIEW_ALPHA) * f
 
+    def pick_fill(self) -> float:
+        """How solidly a feature's picked faces are filled in (#166): with a feature open they fade as its Preview
+        slider goes towards After — solid at Before, half by default, little more than their outline at After — so
+        what the feature makes can be seen through them. (Their edges stay drawn in full.)"""
+        if self.pick_handler is None or self.sim_view is not None:
+            return 0.85
+        m = min(max(float(self.preview_mix), 0.0), 1.0)
+        return 0.85 - 0.75 * m
+
     def set_preview_mix(self, mix):
         self.preview_mix = min(max(float(mix), 0.0), 1.0)
         self.update()
@@ -1622,7 +1631,7 @@ class Viewport(QOpenGLWidget):
                 elif kind == "mesh":
                     GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
                     GL.glPolygonOffset(-1.0, -1.0)
-                    GL.glColor4f(*col, 0.85)
+                    GL.glColor4f(*col, 0.85 if hov else self.pick_fill())
                     self._draw_mesh(g)
                     GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
                     GL.glLineWidth(2.0)

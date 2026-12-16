@@ -3,6 +3,15 @@
 
 ## Unreleased
 
+- **Tall feature dialogs scroll, and picks fade while previewing** (#166):
+  - A feature dialog taller than the view, such as a plugin feature with twenty settings on a laptop screen,
+    couldn't be seen to the bottom. Now its settings scroll, and the title, ✓ / ✕, message and Preview slider stay
+    in place. It fits itself again when the window is resized, and dialogs that fit don't scroll.
+  - A feature's picked faces now fade as its Preview slider goes towards After (solid at Before, half by
+    default, little more than an outline at After), so what the feature makes can be seen through them. Their
+    edges stay drawn in full.
+
+  Thanks to thomaaz81 for asking.
 - **Sketch fixes** (#141, #167, #168, #170):
   - **Tangent** between a line and a circle did nothing when the circle was picked first. It works either way now,
     and sketches saved with one like that are put right when opened.
