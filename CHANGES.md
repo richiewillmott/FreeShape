@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **Collapsible groups for plugin settings** (#166): a plugin feature with many settings can put them in groups
+  with `api.group(label, fields, collapsed=False)`. Click a group's heading to fold its settings away or bring
+  them back, so a long dialog stays short. A group can start folded, and the dialog remembers how each was left.
+  A folded group's values still count, and a selection box folded away stops taking clicks. The plugin API is now
+  version 3 (see PLUGINS.md). Thanks to thomaaz81 for the idea.
 - **Small follow-ups in sketches and selection boxes** (#111, #123, #161, #169):
   - Hovering a constraint's badge now lights up its points as clearly as its curves: a Midpoint's point, for
     example.

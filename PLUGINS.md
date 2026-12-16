@@ -74,7 +74,7 @@ def register(api):
 | `api.on_ready(callback)`, `api.on_shutdown(callback)` | Run alongside the app (below). |
 | `api.host` | The running app: its open documents (below). |
 | `api.geom` | The geometry functions (`freeshape.api`, below). |
-| `api.version` | The plugin API version (2). |
+| `api.version` | The plugin API version (3). |
 
 ### Dialog fields
 
@@ -88,6 +88,14 @@ def register(api):
 | `api.text(key, label, default="")` | Text. |
 | `api.select(key, label, kinds, multi=True)` | Things to click. Kinds can be `face`, `edge`, `vertex`, `part`, `plane`, `axis` or `region` (sketch regions). |
 | `api.note(text)` | A line of help. |
+| `api.group(label, fields, collapsed=False)` | A heading that folds its fields away and back, for a feature with many settings. `collapsed=True` starts it folded; after that the dialog remembers how it was left. Fields outside a group are always shown. |
+
+```python
+api.add_feature("plate", "Stair plate", build, fields=[
+    api.number("w", "Width", 40),
+    api.group("Pins", [api.check("pins", "Add pins"), api.number("pin", "Pin size", 3)], collapsed=True),
+])
+```
 
 ### The feature context, `build(ctx)`
 

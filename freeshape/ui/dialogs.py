@@ -2212,6 +2212,7 @@ class FeatureDialog(_ResizableFrame):
         self._field_errors = {}          # param key -> why the number typed in its box can't be used
         self._info_rows = []
         self.rows = []
+        self._folded = set()             # the groups (#166) folded away
         self.active_field = None
         self._mc_hover = None                            # (the face / edge / vertex under the mouse, its places)
         self._mc_lock = False
@@ -2261,11 +2262,8 @@ class FeatureDialog(_ResizableFrame):
             # outlines in the curves box instead — the same geometry
             self._move_profiles_for("solid", self.feature["params"]["creation"])
             fields_to_params(self.ftype, {k: f.items for k, f in self.fields.items()}, self.feature["params"])
-        def shown(f):                      # only boxes the current choices show (not hidden "Up to" / feature ones)
-            spec = next((sp for sp, _w in self.rows if sp.get("key") == f.key), None)
-            vis = spec.get("visible") if spec else None
-            return vis is None or bool(vis(self.feature["params"]))
-        cands = [f for f in self.fields.values() if shown(f)]
+        # only boxes the current choices show (not hidden "Up to" / feature ones, nor ones in a folded group)
+        cands = [f for f in self.fields.values() if self._field_shown(f)]
         first = next((f for f in cands if not f.items), None) or next(iter(cands), None)
         if first:
             self.activate(first)
@@ -2356,6 +2354,7 @@ class FeatureDialog(_ResizableFrame):
         lay.addWidget(self.preview_slider)
 
     def _make_row(self, spec, p):
+        written = spec
         spec = _translated(spec)
         t = spec["t"]
         if t == "ops":
@@ -2381,6 +2380,8 @@ class FeatureDialog(_ResizableFrame):
             if spec["key"] != "op":
                 self.widgets[spec["key"]] = w
             return w
+        if t == "group":                                  # a heading that folds its settings away (#166)
+            return self._group_heading(spec, written["label"])
         if t == "split_tools":
             box = QWidget()
             v = QVBoxLayout(box)
@@ -2633,8 +2634,7 @@ class FeatureDialog(_ResizableFrame):
                 lab.setStyleSheet("color:#d93025; font-weight:600;" if txt.startswith("⚠")
                                   else "color:#2e9e44; font-weight:600;")
         for spec, w in self.rows + getattr(self, "_inline", []):
-            vis = spec.get("visible")
-            w.setVisible(True if vis is None else bool(vis(p)))
+            w.setVisible(self._row_shown(spec, p))
             if spec.get("live") and spec["t"] == "choice":
                 self._refresh_choice(spec)
         for spec, w in self.rows:                         # (after the live choices: they may have changed a setting)
@@ -2918,10 +2918,60 @@ class FeatureDialog(_ResizableFrame):
         fld.toggle(item)
 
     def _field_shown(self, f):
-        """Does the dialog show this selection box for the current choices?"""
+        """Does the dialog show this selection box for the current choices (and not folded away in a group)?"""
         spec = next((sp for sp, _w in self.rows if sp.get("key") == f.key), None)
-        vis = spec.get("visible") if spec else None
-        return vis is None or bool(vis(self.feature["params"]))
+        return spec is None or self._row_shown(spec, self.feature["params"])
+
+    def _row_shown(self, spec, p, folded=True):
+        """Is a row shown: its settings call for it, and the group it's in isn't folded. A group's heading shows
+        while any of its rows would."""
+        vis = spec.get("visible")
+        if vis is not None and not vis(p):
+            return False
+        if spec.get("t") == "group":
+            return any(self._row_shown(sp, p, folded=False) for sp, _w in self.rows
+                       if sp.get("group") == spec["key"])
+        g = spec.get("group")
+        return not (folded and g and g in self._folded)
+
+    def _group_key(self, spec):
+        return f"dialog_groups/{self.ftype}/{spec.get('written', spec['label'])}"
+
+    def _group_heading(self, spec, written):
+        """A group's heading: an arrow and its name, bold; a click folds its rows away or brings them back, and the
+        dialog remembers which way it was left for next time."""
+        from PySide6.QtCore import QSettings
+        spec = {**spec, "written": written}            # (remembered by the name as the plugin wrote it)
+        folded = QSettings("FreeShape", "FreeShape").value(self._group_key(spec), None)
+        folded = bool(spec.get("collapsed")) if folded is None else str(folded).lower() in ("true", "1")
+        if folded:
+            self._folded.add(spec["key"])
+        b = QToolButton()
+        b.setObjectName("dialogGroup")
+        b.setText(spec["label"])
+        b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        b.setArrowType(Qt.RightArrow if folded else Qt.DownArrow)
+        b.setAutoRaise(True)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        b.setStyleSheet("QToolButton#dialogGroup { font-weight: 700; border: none; border-top: 1px solid #e3e6ea; "
+                        "padding: 5px 0 1px 0; text-align: left; }")
+        b.clicked.connect(lambda _=False, sp=spec, btn=b: self._toggle_group(sp, btn))
+        self.widgets[spec["key"]] = b
+        return b
+
+    def _toggle_group(self, spec, btn):
+        from PySide6.QtCore import QSettings
+        k = spec["key"]
+        folded = k not in self._folded
+        (self._folded.add if folded else self._folded.discard)(k)
+        btn.setArrowType(Qt.RightArrow if folded else Qt.DownArrow)
+        QSettings("FreeShape", "FreeShape").setValue(self._group_key(spec), folded)
+        if folded and self.active_field is not None and not self._field_shown(self.active_field):
+            nxt = self._first_visible_field()     # the box taking clicks was folded away: the next one shown does
+            if nxt is not None:
+                self.activate(nxt)
+        self._sync_visibility()
 
     def _first_visible_field(self):
         return next((f for f in self.fields.values() if self._field_shown(f)), None)
