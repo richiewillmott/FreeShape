@@ -4843,6 +4843,10 @@
         <translation>框架</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>该点上没有可删除的内容 — 要删除直线或曲线，请选择它</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>已添加为从动（参考）尺寸：草图已确定此尺寸。右键单击可设为驱动尺寸</translation>
     </message>

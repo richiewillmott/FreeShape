@@ -4843,6 +4843,10 @@
         <translation>Telai</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>Non c’è nulla da eliminare su quel punto — per eliminare la linea o la curva, selezionala</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Aggiunta come quota condotta (di riferimento): lo schizzo fissa già questa misura. Clic destro per renderla guida</translation>
     </message>

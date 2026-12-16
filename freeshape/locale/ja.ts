@@ -4843,6 +4843,10 @@
         <translation>標準</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>その点には削除するものがありません — 線や曲線を削除するには、それを選択してください</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>従動（参照）寸法として追加しました：スケッチはすでにこの寸法を決めています。右クリックで駆動寸法にできます</translation>
     </message>

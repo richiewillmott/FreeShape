@@ -4843,6 +4843,10 @@
         <translation>Rahmen</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>Auf diesem Punkt gibt es nichts zu löschen — um die Linie oder Kurve zu löschen, wählen Sie sie aus</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Als getriebene Bemaßung (Referenz) hinzugefügt: Die Skizze legt dieses Maß bereits fest. Rechtsklick, um sie steuernd zu machen</translation>
     </message>

@@ -4843,6 +4843,10 @@
         <translation>Ossatures</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>Rien à supprimer sur ce point — pour supprimer la ligne ou la courbe, sélectionnez-la</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Ajoutée comme cote pilotée (de référence) : l’esquisse fixe déjà cette taille. Clic droit pour la rendre pilotante</translation>
     </message>

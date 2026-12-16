@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+- **Sketch fixes** (#141, #167, #168, #170):
+  - **Tangent** between a line and a circle did nothing when the circle was picked first. It works either way now,
+    and sketches saved with one like that are put right when opened.
+  - **Equal, Parallel, Perpendicular, Concentric and Tangent** change the second pick to suit the first, as in
+    Onshape: two circles of R5 and R10 made equal both become R5, not R7.83.
+  - **Delete on a curve's end or centre point** no longer deletes the curve. It removes the constraints on that
+    point, and where lines meet there, pulls them apart, so lines drawn joined can be separated again. To delete
+    the curve, select the curve.
+
+  Thanks to Tanops and otaolafranc for reporting these.
 - **Projected and intersected curves use the Use and Intersect icons** (#160) — their badge in a sketch is now the
   icon of the tool that made them, so there is one icon for each, and your own `use.png` / `use_intersect.png` from
   the icons folder are the badge too. Save the built-in icons no longer writes a separate `projected.png` and

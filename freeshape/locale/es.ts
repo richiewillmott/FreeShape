@@ -4843,6 +4843,10 @@
         <translation>Estructuras</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>No hay nada que borrar en ese punto: para borrar la línea o curva, selecciónela</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Añadida como cota conducida (de referencia): el croquis ya fija esta medida. Haga clic derecho para hacerla conductora</translation>
     </message>

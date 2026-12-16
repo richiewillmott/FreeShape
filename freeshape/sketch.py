@@ -203,6 +203,34 @@ class Sketch:
         self.constraints = [c for c in self.constraints
                             if c["id"] not in gone and not any(r in gone for r in c["refs"])]
 
+    def curves_at(self, pid) -> list:
+        """The curves (not point entities) that use point pid: as an end, a centre or a spline point."""
+        return [k for k, e in self.entities.items() if e["type"] != "point" and pid in self.entity_points(k)]
+
+    def release_point(self, pid) -> bool:
+        """Delete on a curve's end or centre point (#170, #168), as in Onshape: the curves stay. The constraints on
+        the point go, and where several curves meet there they come apart — each keeps its end where it is, on a
+        point of its own. True if anything changed."""
+        if pid == ORIGIN or pid not in self.points:
+            return False
+        users = self.curves_at(pid)
+        if not users:
+            return False
+        before = len(self.constraints)
+        self.constraints = [c for c in self.constraints if pid not in c.get("refs", ())]
+        changed = len(self.constraints) != before
+        at = list(self.points[pid])
+        for eid in users[1:]:                     # the first curve keeps the point; the others get their own
+            e = self.entities[eid]
+            q = self.add_point(*at)
+            for k in POINT_KEYS:
+                if e.get(k) == pid:
+                    e[k] = q
+            if "pts" in e:
+                e["pts"] = [q if x == pid else x for x in e["pts"]]
+            changed = True
+        return changed
+
     def merge_points(self, keep, drop):
         """Replace point `drop` with `keep` everywhere (used when snapping endpoints together)."""
         if keep == drop or drop == ORIGIN:
@@ -661,7 +689,7 @@ class Sketch:
             a, b = R
             if typ(0) != "line" and typ(1) == "line":
                 a, b = b, a
-            if typ(0) == "line":
+            if ents[a]["type"] == "line":      # (after the swap: the circle picked first was quietly ignored, #167)
                 l1, l2 = ents[a]["p1"], ents[a]["p2"]
                 cc = ents[b]["c"]
 

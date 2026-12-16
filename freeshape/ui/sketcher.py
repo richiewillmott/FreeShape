@@ -1566,8 +1566,25 @@ class Sketcher:
     def delete_selection(self):
         if not self.selection:
             return
+        sk = self.sk
+        # a curve's end or centre point on its own: Delete takes its constraints away and pulls apart the curves
+        # that meet there, but keeps the curves (#170, #168); deleting the curve is still a click on the curve
+        ends = [i for i in self.selection if i in sk.points and i != ORIGIN and sk.curves_at(i)
+                and not any(j in sk.entities and i in sk.entity_points(j) for j in self.selection)]
+        rest = [i for i in self.selection if i not in ends]
         self.push_undo()
-        self.sk.delete(self._with_whole_links(self.selection))
+        changed = False
+        for pid in ends:
+            changed |= sk.release_point(pid)
+        if rest:
+            sk.delete(self._with_whole_links(rest))
+            changed = True
+        if not changed:
+            self.undo_stack.pop()
+            vp = getattr(self, "_last_vp", None)
+            if vp is not None:
+                self._flash(vp, tr("Nothing on that point to delete — to delete the line or curve, select it"))
+            return
         self.selection = []
         self.changed(True)
 
@@ -1727,8 +1744,31 @@ class Sketcher:
                                   if not (c["type"] == other and self._hv_pair(c["refs"]) == pair)]
                 self._swing_to(pair, t)
             sk.add_constraint(t, *refs, value=val)
+        hold = self._first_pick_hold(made, picks)
+        if hold:
+            sk.solve(weights=hold)               # the first pick stays where it is (#141): the second comes to it
         self.changed(True)
         return True
+
+    HOLD_FIRST = ("equal", "parallel", "perpendicular", "concentric", "tangent")
+
+    def _first_pick_hold(self, made, picks) -> dict:
+        """As Onshape (#141): between two picked curves, Equal / Parallel / Perpendicular / Concentric / Tangent
+        change the second to suit the first — the first stays put (its points and size held hard while solving),
+        rather than both meeting half way (two circles of R5 and R10 made equal became R7.83)."""
+        if len(picks) != 2 or not any(t in self.HOLD_FIRST for t, _r, _v in made):
+            return {}
+        first = picks[0]
+        sk = self.sk
+        if first not in sk.entities:
+            return {}
+        keys = {}
+        for q in sk.entity_points(first):
+            if q != ORIGIN:
+                keys[(q, 0)] = keys[(q, 1)] = 1e4
+        if sk.entities[first]["type"] in ("circle", "ellipse", "ellipse_arc"):
+            keys[(first, "r")] = 1e4
+        return keys
 
     def _swing_to(self, pair, t):
         """Turn two points about their midpoint so they line up horizontally / vertically, keeping their distance.

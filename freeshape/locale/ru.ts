@@ -4843,6 +4843,10 @@
         <translation>Каркасы</translation>
     </message>
     <message>
+        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
+        <translation>На этой точке нечего удалять — чтобы удалить линию или кривую, выберите её</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Добавлен как справочный размер: эскиз уже задаёт эту величину. Щёлкните правой кнопкой, чтобы сделать его управляющим</translation>
     </message>
