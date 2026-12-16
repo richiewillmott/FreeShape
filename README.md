@@ -31,6 +31,8 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
   PNG pictures with a transparent background.
 - **Plugins and scripts** — Gridfinity bins, timing pulleys, gears, laser-cut boxes and more, or write your own in
   Python ([PLUGINS.md](PLUGINS.md)).
+- **In your language** — English, German, Spanish, French, Italian, Japanese, Russian or Simplified Chinese
+  (View ▸ Language).
 
 | Part Studio | Assemblies | Drawings |
 |:---:|:---:|:---:|
@@ -76,9 +78,10 @@ or installed, and *Help* turns it off.
 ## Know Onshape? You already know FreeShape
 
 Right-drag rotates, middle-drag pans, the wheel zooms. Select a plane and press `Shift+S` to sketch; `L`, `R`,
-`C`, `D` draw lines, rectangles, circles and dimensions. `S` opens your tools at the mouse, `Tab` picks what's
-behind, `P` hides the planes. Double-click any feature to edit it, and drag the rollback bar through history. Type
-`#name` in any box to use a variable.
+`C`, `D` draw lines, rectangles, circles and dimensions. `S` opens your tools at the mouse, `Tab` or `` ` ``
+(Select other…) picks what's behind, `P` hides the planes. `Enter` accepts a feature and `Shift+Enter` accepts it and
+starts another. Double-click any feature to edit it, and drag the rollback bar through history. Type `#name` in any
+box to use a variable.
 
 Everything else — every tool, key and option — is in the **[user guide](docs/USER_GUIDE.md)**. Option-by-option
 progress against Onshape is tracked in [FEATURE_PARITY.md](FEATURE_PARITY.md).
@@ -93,8 +96,8 @@ FreeShape is a capable tool for hobby, prototyping and small-business work, not 
 - faces and edges an Extrude or Revolve made are tracked by name, like Onshape's (after the sketch curve each came
   from), and sketch regions by the curves around them, so resizing, holes, notches or a line drawn into a sketch
   afterwards carry through. Faces other features made (fillet rounds, holes) are still re-found by geometry, so a
-  drastic change can occasionally make a feature on them need re-picking (it turns red rather than using the wrong
-  edge).
+  drastic change can occasionally make a feature on them need re-picking: a fillet or chamfer then keeps the edges
+  it can still find and turns orange, other features turn red, rather than using the wrong edge.
 
 The full list is in the [user guide](docs/USER_GUIDE.md#honest-limits).
 
