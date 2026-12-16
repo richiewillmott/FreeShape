@@ -184,6 +184,10 @@
         <translation>Bloquear: solo añadir</translation>
     </message>
     <message>
+        <source>Remove lost picks</source>
+        <translation>Quitar selecciones perdidas</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — no se encontró su referencia. Haga clic en × para quitarla</translation>
     </message>
@@ -4847,6 +4851,22 @@
         <translation>El extremo de una curva no se puede borrar solo: para quitar una restricción, seleccione su icono (pase el ratón por el punto para verlos); para borrar la curva, selecciónela</translation>
     </message>
     <message>
+        <source>a part</source>
+        <translation>una pieza</translation>
+    </message>
+    <message>
+        <source>Where {part} crosses the sketch — it moves with it</source>
+        <translation>Donde {part} cruza el croquis: se mueve con ella</translation>
+    </message>
+    <message>
+        <source>Where a face of {part} crosses the sketch — it moves with that face</source>
+        <translation>Donde una cara de {part} cruza el croquis: se mueve con esa cara</translation>
+    </message>
+    <message>
+        <source>Projected from an edge of {part} — it moves with that edge</source>
+        <translation>Proyectado desde una arista de {part}: se mueve con esa arista</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Añadida como cota conducida (de referencia): el croquis ya fija esta medida. Haga clic derecho para hacerla conductora</translation>
     </message>
@@ -4857,14 +4877,6 @@
     <message>
         <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
         <translation>Una cota conducida (de referencia) solo muestra la medida. Haga clic derecho para hacerla conductora</translation>
-    </message>
-    <message>
-        <source>Projected: follows the part edge it came from</source>
-        <translation>Proyectado: sigue a la arista de la pieza de la que procede</translation>
-    </message>
-    <message>
-        <source>Intersected: follows the face it came from</source>
-        <translation>Intersecado: sigue a la cara de la que procede</translation>
     </message>
 </context>
 </TS>

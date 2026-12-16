@@ -1986,6 +1986,22 @@ class MainWindow(QMainWindow):
         self.sketcher.variables = dict(ctx["base"].vars)
         self.sketcher.variable_kinds = dict(getattr(ctx["base"], "var_kinds", {}))
         self.sketcher.on_new_variable = self._sketch_new_variable
+        base = ctx["base"]
+
+        def source_name(pid, base=base):
+            part = base.parts.get(pid)
+            if part is None:
+                return None
+            made = self.doc.feature(pid.split(":")[0]) if ":" in pid else None
+            return f"{part.name} ({made['name']})" if made else part.name
+
+        def source_shape(ref, kind, base=base):
+            if kind == "part":
+                part = base.parts.get(ref.get("part"))
+                return part.shape if part else None
+            return F.resolve(base, ref, kind)[1]
+        self.sketcher.source_name = source_name          # what a projected / intersected badge names (#123)
+        self.sketcher.source_shape = source_shape
         self._sketch_display_toggles()
         vp = self.viewport
         vp.sketcher = self.sketcher
@@ -2116,6 +2132,7 @@ class MainWindow(QMainWindow):
         self.sketcher = None
         vp = self.viewport
         vp.sketcher = None
+        vp.overlay_focus = []                            # (a projected badge's source, lit while hovered: #123)
         if any(pk.kind in ("edge", "vertex", "face") for pk in vp.selection):
             # parts' edges / faces picked inside the sketch were for Use (U): they mustn't carry into the next
             # feature as its pre-picks (#121)

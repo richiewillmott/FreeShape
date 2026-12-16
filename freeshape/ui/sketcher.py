@@ -1376,6 +1376,7 @@ class Sketcher:
             self._move_paste(uv)
             return True
         self._mouse_move(vp, x, y, e)
+        self._show_source(vp)
         if self.tool in PATTERN_TOOLS and self.selection:
             return True                                      # (what to do next follows the mouse)
         if (self.tool in self.PASSIVE_TOOLS and not self._placing()) or self.tool in CONSTRAINT_TOOLS:
@@ -1596,8 +1597,18 @@ class Sketcher:
         """A projected / intersected curve's fixes share one badge (#161): what they have in common."""
         import json
         src = c.get("src") if isinstance(c, dict) else None
-        if c.get("type") != "fix" or not isinstance(src, dict):
+        if c.get("type") != "fix":
             return None
+        if not isinstance(src, dict):
+            # a curve fixed with the Fix tool (a fix on each of its points): one badge too, on the curve (#161)
+            ent = self._link_entity(c)
+            e = self.sk.entities.get(ent)
+            if e is None or e["type"] == "point":
+                return None
+            fixed = {k["refs"][0] for k in self.sk.constraints
+                     if k.get("type") == "fix" and k.get("refs") and not isinstance(k.get("src"), dict)}
+            pts = [q for q in self.sk.entity_points(ent) if q != ORIGIN]
+            return ("fix", ent) if pts and all(q in fixed for q in pts) else None
         return (src.get("of", "use"), json.dumps(src.get("ref"), sort_keys=True), src.get("piece"),
                 self._link_entity(c))
 
@@ -1613,6 +1624,58 @@ class Sketcher:
                     return k
                 best = best or k
         return best
+
+    # set by the main window when the sketch opens (#123): a part's name ("Part 1 (Extrude 1)"), and the model
+    # edge / face a reference names, in the model as it is before the sketch — None when they can't be found
+    source_name = None
+    source_shape = None
+
+    def _link_text(self, c) -> str:
+        """What a projected / intersected badge says under the mouse: where it comes from, and that it follows it."""
+        src = c.get("src") or {}
+        ref = src.get("ref") or {}
+        name = None
+        if callable(self.source_name) and ref.get("part"):
+            try:
+                name = self.source_name(ref["part"])
+            except Exception:
+                name = None
+        part = name or tr("a part")
+        if src.get("of") == "intersect":
+            if ref.get("whole"):
+                return tr("Where {part} crosses the sketch — it moves with it").format(part=part)
+            return tr("Where a face of {part} crosses the sketch — it moves with that face").format(part=part)
+        return tr("Projected from an edge of {part} — it moves with that edge").format(part=part)
+
+    def _show_source(self, vp):
+        """With the mouse on a projected / intersected badge, its edge (or face) lights up in the model (#123)."""
+        c = next((k for k in self.sk.constraints if k.get("id") == self.hover), None) \
+            if isinstance(self.hover, str) else None
+        src = c.get("src") if c is not None and c.get("type") == "fix" else None
+        want = None
+        if isinstance(src, dict) and callable(self.source_shape):
+            import json
+            want = json.dumps([src.get("of"), src.get("ref")], sort_keys=True)
+            if want != getattr(self, "_src_key", None):
+                geo = []
+                try:
+                    ref = src.get("ref") or {}
+                    kind = "part" if ref.get("whole") else ("face" if src.get("of") == "intersect" else "edge")
+                    shp = self.source_shape(ref, kind)
+                    if shp is not None:
+                        if kind == "edge":
+                            geo = [("poly", np.asarray(K.discretize_edge(shp), float))]
+                        else:
+                            geo = [("mesh", K.tessellate(shp))]
+                except Exception:
+                    geo = []
+                vp.overlay_focus = geo
+                self._src_key = want
+                vp.update()
+        elif getattr(self, "_src_key", None) is not None:
+            vp.overlay_focus = []
+            self._src_key = None
+            vp.update()
 
     def _with_whole_links(self, ids):
         """A projected / intersected curve's badge picked: all its fixes go, not just one end's (#161)."""
@@ -3636,12 +3699,13 @@ class Sketcher:
                     GL.glVertex3f(*pl.to_world(u - du, v - dv))
                     GL.glVertex3f(*pl.to_world(u + du, v + dv))
             GL.glEnd()
+        lit = self._hover_refs()                      # a hovered badge's points show as big as a hovered point (#169)
         for pid, p in sk.points.items():
             if pid in virtual:
                 continue
             col = self._color(pid)
             ent_pt = any(e["type"] == "point" and e["p"] == pid for e in sk.entities.values())
-            GL.glPointSize(9 if pid in (self.hover,) or pid in self.selection else (7 if ent_pt else 5))
+            GL.glPointSize(9 if pid in (self.hover,) or pid in self.selection or pid in lit else (7 if ent_pt else 5))
             GL.glColor3f(*col)
             GL.glBegin(GL.GL_POINTS)
             GL.glVertex3f(*pl.to_world(*p))
@@ -3917,8 +3981,7 @@ class Sketcher:
                         p.drawText(r, Qt.AlignCenter, CONSTRAINT_GLYPHS.get(look, "?"))
                     self._glyph_rects.append((r, c["id"]))
                     if c["id"] == self.hover and look != t:
-                        tip = tr("Projected: follows the part edge it came from") if look == "projected" else \
-                            tr("Intersected: follows the face it came from")
+                        tip = self._link_text(c)
                         f_tip = QFont(f2)
                         f_tip.setBold(False)
                         p.setFont(f_tip)

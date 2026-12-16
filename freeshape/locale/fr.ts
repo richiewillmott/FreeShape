@@ -184,6 +184,10 @@
         <translation>Verrouiller : ajouter seulement</translation>
     </message>
     <message>
+        <source>Remove lost picks</source>
+        <translation>Retirer les sélections perdues</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — référence introuvable. Cliquez sur × pour la retirer</translation>
     </message>
@@ -4847,6 +4851,22 @@
         <translation>L&apos;extrémité d&apos;une courbe ne peut pas être supprimée seule — pour retirer une contrainte, sélectionnez son badge (survolez le point pour les voir) ; pour supprimer la courbe, sélectionnez-la</translation>
     </message>
     <message>
+        <source>a part</source>
+        <translation>une pièce</translation>
+    </message>
+    <message>
+        <source>Where {part} crosses the sketch — it moves with it</source>
+        <translation>Là où {part} coupe l&apos;esquisse — suit ses changements</translation>
+    </message>
+    <message>
+        <source>Where a face of {part} crosses the sketch — it moves with that face</source>
+        <translation>Là où une face de {part} coupe l&apos;esquisse — suit cette face</translation>
+    </message>
+    <message>
+        <source>Projected from an edge of {part} — it moves with that edge</source>
+        <translation>Projeté depuis une arête de {part} — suit cette arête</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Ajoutée comme cote pilotée (de référence) : l’esquisse fixe déjà cette taille. Clic droit pour la rendre pilotante</translation>
     </message>
@@ -4857,14 +4877,6 @@
     <message>
         <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
         <translation>Une cote pilotée (de référence) affiche seulement la taille. Clic droit pour la rendre pilotante</translation>
-    </message>
-    <message>
-        <source>Projected: follows the part edge it came from</source>
-        <translation>Projeté : suit l’arête de pièce dont il provient</translation>
-    </message>
-    <message>
-        <source>Intersected: follows the face it came from</source>
-        <translation>Intersecté : suit la face dont il provient</translation>
     </message>
 </context>
 </TS>

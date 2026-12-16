@@ -184,6 +184,10 @@
         <translation>Blocca: solo aggiungere</translation>
     </message>
     <message>
+        <source>Remove lost picks</source>
+        <translation>Rimuovi selezioni perse</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — riferimento non trovato. Fare clic su × per rimuoverlo</translation>
     </message>
@@ -4847,6 +4851,22 @@
         <translation>L&apos;estremo di una curva non si può eliminare da solo — per togliere un vincolo, seleziona il suo simbolo (passa sul punto per vederli); per eliminare la curva, selezionala</translation>
     </message>
     <message>
+        <source>a part</source>
+        <translation>una parte</translation>
+    </message>
+    <message>
+        <source>Where {part} crosses the sketch — it moves with it</source>
+        <translation>Dove {part} attraversa lo schizzo — si muove con essa</translation>
+    </message>
+    <message>
+        <source>Where a face of {part} crosses the sketch — it moves with that face</source>
+        <translation>Dove una faccia di {part} attraversa lo schizzo — si muove con quella faccia</translation>
+    </message>
+    <message>
+        <source>Projected from an edge of {part} — it moves with that edge</source>
+        <translation>Proiettato da uno spigolo di {part} — si muove con quello spigolo</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Aggiunta come quota condotta (di riferimento): lo schizzo fissa già questa misura. Clic destro per renderla guida</translation>
     </message>
@@ -4857,14 +4877,6 @@
     <message>
         <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
         <translation>Una quota condotta (di riferimento) mostra solo la misura. Clic destro per renderla guida</translation>
-    </message>
-    <message>
-        <source>Projected: follows the part edge it came from</source>
-        <translation>Proiettato: segue lo spigolo della parte da cui proviene</translation>
-    </message>
-    <message>
-        <source>Intersected: follows the face it came from</source>
-        <translation>Intersecato: segue la faccia da cui proviene</translation>
     </message>
 </context>
 </TS>

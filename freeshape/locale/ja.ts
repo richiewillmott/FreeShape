@@ -4020,6 +4020,10 @@
         <translation>ロック：追加のみ</translation>
     </message>
     <message>
+        <source>Remove lost picks</source>
+        <translation>失われた選択を削除</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — 参照先が見つかりませんでした。× をクリックすると削除します</translation>
     </message>
@@ -4847,6 +4851,22 @@
         <translation>曲線の端点だけを削除することはできません — 拘束を外すにはそのバッジを選択します（点にマウスを置くと表示されます）。曲線を削除するには曲線を選択します</translation>
     </message>
     <message>
+        <source>a part</source>
+        <translation>パーツ</translation>
+    </message>
+    <message>
+        <source>Where {part} crosses the sketch — it moves with it</source>
+        <translation>{part} がスケッチと交わる位置 — それに合わせて動きます</translation>
+    </message>
+    <message>
+        <source>Where a face of {part} crosses the sketch — it moves with that face</source>
+        <translation>{part} の面がスケッチと交わる位置 — その面に合わせて動きます</translation>
+    </message>
+    <message>
+        <source>Projected from an edge of {part} — it moves with that edge</source>
+        <translation>{part} のエッジから投影 — そのエッジに合わせて動きます</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>従動（参照）寸法として追加しました：スケッチはすでにこの寸法を決めています。右クリックで駆動寸法にできます</translation>
     </message>
@@ -4857,14 +4877,6 @@
     <message>
         <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
         <translation>従動（参照）寸法は値を表示するだけです。右クリックで駆動寸法にできます</translation>
-    </message>
-    <message>
-        <source>Projected: follows the part edge it came from</source>
-        <translation>投影：元のパーツのエッジに追従します</translation>
-    </message>
-    <message>
-        <source>Intersected: follows the face it came from</source>
-        <translation>交差：元の面に追従します</translation>
     </message>
 </context>
 </TS>

@@ -184,6 +184,10 @@
         <translation>Sperren: nur hinzufügen</translation>
     </message>
     <message>
+        <source>Remove lost picks</source>
+        <translation>Verlorene Auswahlen entfernen</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — Referenz nicht gefunden. Zum Entfernen auf × klicken</translation>
     </message>
@@ -4847,6 +4851,22 @@
         <translation>Das Ende einer Kurve lässt sich nicht allein löschen — um eine Bedingung zu entfernen, wählen Sie ihr Symbol (zeigen Sie dazu auf den Punkt); um die Kurve zu löschen, wählen Sie die Kurve</translation>
     </message>
     <message>
+        <source>a part</source>
+        <translation>einem Bauteil</translation>
+    </message>
+    <message>
+        <source>Where {part} crosses the sketch — it moves with it</source>
+        <translation>Wo {part} die Skizze schneidet — es bewegt sich mit</translation>
+    </message>
+    <message>
+        <source>Where a face of {part} crosses the sketch — it moves with that face</source>
+        <translation>Wo eine Fläche von {part} die Skizze schneidet — es bewegt sich mit dieser Fläche</translation>
+    </message>
+    <message>
+        <source>Projected from an edge of {part} — it moves with that edge</source>
+        <translation>Von einer Kante von {part} projiziert — es bewegt sich mit dieser Kante</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Als getriebene Bemaßung (Referenz) hinzugefügt: Die Skizze legt dieses Maß bereits fest. Rechtsklick, um sie steuernd zu machen</translation>
     </message>
@@ -4857,14 +4877,6 @@
     <message>
         <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
         <translation>Eine getriebene Bemaßung (Referenz) zeigt nur das Maß. Rechtsklick, um sie steuernd zu machen</translation>
-    </message>
-    <message>
-        <source>Projected: follows the part edge it came from</source>
-        <translation>Projiziert: folgt der Bauteilkante, von der es stammt</translation>
-    </message>
-    <message>
-        <source>Intersected: follows the face it came from</source>
-        <translation>Geschnitten: folgt der Fläche, von der es stammt</translation>
     </message>
 </context>
 </TS>

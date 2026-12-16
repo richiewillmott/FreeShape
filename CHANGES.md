@@ -3,6 +3,16 @@
 
 ## Unreleased
 
+- **Small follow-ups in sketches and selection boxes** (#111, #123, #161, #169):
+  - Hovering a constraint's badge now lights up its points as clearly as its curves: a Midpoint's point, for
+    example.
+  - A curve fixed with the Fix tool has one badge on the curve, not one on each end. Deleting it frees the curve.
+  - Hovering a projected or intersected badge says where it comes from, such as "Projected from an edge of
+    Part 1 (Extrude 1)", and lights up that edge or face in the model.
+  - Right-click a selection box for **Remove lost picks**, which takes out every pick whose reference has gone, in
+    one go. A lost pick's row stays red when it's selected.
+
+  Thanks to otaolafranc for these.
 - **Tall feature dialogs scroll, and picks fade while previewing** (#166):
   - A feature dialog taller than the view, such as a plugin feature with twenty settings on a laptop screen,
     couldn't be seen to the bottom. Now its settings scroll, and the title, ✓ / ✕, message and Preview slider stay

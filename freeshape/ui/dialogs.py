@@ -482,6 +482,18 @@ class _PickList(QListWidget):
 class _PickRowDelegate(QStyledItemDelegate):
     def paint(self, p, opt, index):
         o = QStyleOptionViewItem(opt)
+        from PySide6.QtWidgets import QStyle
+        if index.data(Qt.ForegroundRole) is not None and opt.state & QStyle.State_Selected:
+            # a lost pick's red stays red when its row is selected (#111: it turned black). The app's stylesheet
+            # sets a selected row's text colour, over any palette, so the row's selected look is drawn here and the
+            # row itself as not selected, which keeps its own red.
+            p.save()
+            p.setRenderHint(p.RenderHint.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.SELECTED_ROW))
+            p.drawRoundedRect(opt.rect, 3, 3)
+            p.restore()
+            o.state &= ~QStyle.State_Selected
         view = self.parent()
         if index.data(Qt.UserRole) is not None:
             o.rect.setRight(min(opt.rect.right(), view._x_rect(index.row()).left() - 1))   # the name stops short of the ×
@@ -668,10 +680,34 @@ class SelectionField(QFrame):
         b.setChecked(self.locked)
         b.triggered.connect(lambda on: self.set_locked(on))
         m.addSeparator()
+        lost = self.lost_picks()
+        r = m.addAction(tr("Remove lost picks") + (f" ({len(lost)})" if lost else ""))
+        r.triggered.connect(self.remove_lost)
+        r.setEnabled(bool(lost))
         c = m.addAction(tr("Clear selections"))
         c.triggered.connect(self.clear)
         c.setEnabled(bool(self.items))
         m.exec(at)
+
+    def lost_picks(self) -> list:
+        """The picks whose references can't be found any more (the bold red rows)."""
+        if self.broken is None:
+            return []
+        out = []
+        for i in range(len(self.items)):
+            try:
+                if self.broken(i):
+                    out.append(i)
+            except Exception:
+                pass
+        return out
+
+    def remove_lost(self):
+        """Right-click ▸ Remove lost picks (#111): take out every pick that can't be found, in one go."""
+        lost = set(self.lost_picks())
+        if lost:
+            self.items = [it for i, it in enumerate(self.items) if i not in lost]
+            self.changed.emit()
 
     def _swatch(self, i):
         from PySide6.QtGui import QIcon, QPixmap

@@ -184,6 +184,10 @@
         <translation>锁定：仅添加</translation>
     </message>
     <message>
+        <source>Remove lost picks</source>
+        <translation>移除丢失的选择</translation>
+    </message>
+    <message>
         <source>{label} — its reference could not be found. Click × to remove it</source>
         <translation>{label} — 找不到其参考。单击 × 将其移除</translation>
     </message>
@@ -4847,6 +4851,22 @@
         <translation>不能单独删除曲线的端点 — 要移除约束，请选择其标记（将鼠标悬停在点上即可看到）；要删除曲线，请选择该曲线</translation>
     </message>
     <message>
+        <source>a part</source>
+        <translation>某个零件</translation>
+    </message>
+    <message>
+        <source>Where {part} crosses the sketch — it moves with it</source>
+        <translation>{part} 与草图相交处 — 随之移动</translation>
+    </message>
+    <message>
+        <source>Where a face of {part} crosses the sketch — it moves with that face</source>
+        <translation>{part} 的某个面与草图相交处 — 随该面移动</translation>
+    </message>
+    <message>
+        <source>Projected from an edge of {part} — it moves with that edge</source>
+        <translation>从 {part} 的一条边投影 — 随该边移动</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>已添加为从动（参考）尺寸：草图已确定此尺寸。右键单击可设为驱动尺寸</translation>
     </message>
@@ -4857,14 +4877,6 @@
     <message>
         <source>A driven (reference) dimension only shows the size. Right-click it to make it driving</source>
         <translation>从动（参考）尺寸仅显示大小。右键单击可设为驱动尺寸</translation>
-    </message>
-    <message>
-        <source>Projected: follows the part edge it came from</source>
-        <translation>投影：跟随其来源的零件边</translation>
-    </message>
-    <message>
-        <source>Intersected: follows the face it came from</source>
-        <translation>相交：跟随其来源的面</translation>
     </message>
 </context>
 </TS>
