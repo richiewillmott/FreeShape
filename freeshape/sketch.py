@@ -189,16 +189,18 @@ class Sketch:
         for eid, e in list(self.entities.items()):
             if any(p in pt_ids for p in self.entity_points(eid)):
                 ent_ids.add(eid)
+        their_pts = {p for eid in ent_ids if eid in self.entities for p in self.entity_points(eid)}
         for eid in ent_ids:
             self.entities.pop(eid, None)
-        # remove now-orphaned points
+        # remove the deleted curves' points that nothing else uses now — only theirs: a point standing on its own
+        # (a part's corner projected into the sketch) isn't swept away with them (#173)
         used = {ORIGIN}
         for eid in self.entities:
             used.update(self.entity_points(eid))
-        for pid in list(self.points):
+        for pid in pt_ids | their_pts:
             if pid not in used:
                 pt_ids.add(pid)
-                self.points.pop(pid)
+                self.points.pop(pid, None)
         gone = ent_ids | pt_ids | cons_ids
         self.constraints = [c for c in self.constraints
                             if c["id"] not in gone and not any(r in gone for r in c["refs"])]

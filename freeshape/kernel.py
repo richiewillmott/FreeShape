@@ -784,21 +784,11 @@ def sketch_regions(plane: Plane, curves) -> list:
     regions = []
     tol = 1e-4 * margin
     for f in faces(sp.Shape()):
-        flo, fhi = bbox(f)
-        corners = [plane.to_local(p) for p in (flo, fhi)]
-        fu = [c[0] for c in corners]
-        fv = [c[1] for c in corners]
-        # also project the other bbox corners: plane may be skewed in world space
-        if (min(fu) <= u0 + tol or max(fu) >= u1 - tol or min(fv) <= v0 + tol or max(fv) >= v1 - tol):
-            # verify against actual vertices to be safe
-            touches = False
-            for v in _vertices_np(f):
-                u, w = plane.to_local(v)
-                if abs(u - u0) < tol or abs(u - u1) < tol or abs(w - v0) < tol or abs(w - v1) < tol:
-                    touches = True
-                    break
-            if touches:
-                continue
+        # the piece outside every curve reaches the big face's edge: not a region. Tested on its corners in the
+        # plane — a world bounding box can't tell on a tilted plane (a 3-point plane, #174)
+        if any(abs(u - u0) < tol or abs(u - u1) < tol or abs(w - v0) < tol or abs(w - v1) < tol
+               for u, w in (plane.to_local(v) for v in _vertices_np(f))):
+            continue
         regions.append(_join_split_edges(f))
     glyphs = _text_glyph_faces(plane, curves)
     if glyphs:

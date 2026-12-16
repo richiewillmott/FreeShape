@@ -3,6 +3,14 @@
 
 ## Unreleased
 
+- **Deleting a projected corner deletes only that one** (#173): parts' corners projected into a sketch are points
+  on their own, and deleting one of them, or any curve, also deleted every other such point in the sketch. Now
+  only what was deleted goes, with the points of deleted curves that nothing else uses. Thanks to otaolafranc for
+  spotting it.
+- **No extra region around a sketch on a tilted plane** (#174): a sketch on a plane at an angle, such as a 3-point
+  plane, could show a large square region around its curves, which could be selected and used like any other.
+  It was the area outside all the curves, which isn't a region. Thanks to otaolafranc for spotting it.
+
 - **A point's badges can be reached** (#168): hovering a sketch point shows its Coincident, Point-on and join badges,
   but moving the mouse from the point to one of them crossed the point's curve on the way, so the badges vanished
   and the curve lit up instead. Now they stay while the mouse is between the point and its badges, and the curve
