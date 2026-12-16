@@ -1384,6 +1384,7 @@ class Sketcher:
         return True
 
     def _mouse_move(self, vp, x, y, e):
+        self._mouse_xy = (x, y)
         self._snap_disabled = bool(e is not None and e.modifiers() & Qt.ShiftModifier) and (
             self.tool in DRAW_TOOLS | {"slot"} or self._placing())
         anchor = None
@@ -1413,6 +1414,8 @@ class Sketcher:
                 ("point",) if self.tool in ("sk_fillet", "sk_chamfer") else
                 ("entity",) if self.tool in ("offset", "sk_split", "sk_extend") else ("point", "entity"))
             self.hover = self._id_of(self.hit(vp, x, y, kinds))
+            if self.tool == "select" and self.hover in self.sk.entities and self._in_badge_zone():
+                self.hover = None                 # on the way to a point's badge, not to its curve (#168)
         else:
             self.hover = None
         if self.tool == "select":
@@ -3576,10 +3579,18 @@ class Sketcher:
         if isinstance(h, str) and h in sk.points and h != ORIGIN:
             self._badge_pt = h
         elif not (isinstance(h, str) and h in getattr(self, "_shown_badges", ())) and \
-                not any(i in getattr(self, "_shown_badges", ()) for i in self.selection):
+                not any(i in getattr(self, "_shown_badges", ()) for i in self.selection) and \
+                not self._in_badge_zone():
             self._badge_pt = None
         pt = getattr(self, "_badge_pt", None)
         return pt if pt in sk.points else None
+
+    def _in_badge_zone(self):
+        """Is the mouse between the point whose badges show and those badges? On its way from the point to a badge
+        it crosses the point's curves: the badges stay rather than go as it does (#168: they vanished, and the
+        curve lit up instead)."""
+        z, m = getattr(self, "_badge_zone", None), getattr(self, "_mouse_xy", None)
+        return self.show_constraints and z is not None and m is not None and z.contains(QPointF(*m))
 
     def _color(self, i):
         st = self.sk.status
@@ -3993,6 +4004,16 @@ class Sketcher:
                         p.setPen(QColor("#374151"))
                         p.drawText(tr_, Qt.AlignCenter, tip)
                         p.setFont(f2)
+            # the point with its own badges, and those badges: the mouse can cross from one to the other (#168)
+            # (worked out after they're drawn: drawing them asks the last one)
+            self._badge_zone = None
+            pt_scr = self._anchor_screen(vp, shown) if shown is not None else None
+            rs = [r for r, cid in self._glyph_rects if cid in self._shown_badges]
+            if pt_scr is not None and rs:
+                zone = QRectF(pt_scr[0] - 8, pt_scr[1] - 8, 16, 16)
+                for r in rs:
+                    zone = zone.united(r)
+                self._badge_zone = zone.adjusted(-4, -4, 4, 4)
         # ---- live length readout while drawing
         if self.cursor_uv is not None:
             txt = None

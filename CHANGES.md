@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **A point's badges can be reached** (#168): hovering a sketch point shows its Coincident, Point-on and join badges,
+  but moving the mouse from the point to one of them crossed the point's curve on the way, so the badges vanished
+  and the curve lit up instead. Now they stay while the mouse is between the point and its badges, and the curve
+  doesn't light up there. Thanks to otaolafranc for spotting it.
 - **Collapsible groups for plugin settings** (#166): a plugin feature with many settings can put them in groups
   with `api.group(label, fields, collapsed=False)`. Click a group's heading to fold its settings away or bring
   them back, so a long dialog stays short. A group can start folded, and the dialog remembers how each was left.

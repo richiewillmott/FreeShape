@@ -183,3 +183,22 @@ def test_parallel_turns_the_second_line_not_the_first():
     d1 = s.sk.P(s.sk.entities[a]["p2"]) - s.sk.P(s.sk.entities[a]["p1"])
     d2 = s.sk.P(s.sk.entities[b]["p2"]) - s.sk.P(s.sk.entities[b]["p1"])
     assert abs(d1[0] * d2[1] - d1[1] * d2[0]) < 1e-6
+
+
+def test_a_points_badges_stay_while_the_mouse_crosses_its_curve_to_them():
+    """#168 follow-up: on its way from the corner to its join badge the mouse crosses a line; the badge stayed only
+    while the mouse was on the corner or the badge, so it vanished there and the line lit up instead."""
+    from freeshape.ui.sketcher import JOIN
+    s, lines, corner = _chain()
+    assert JOIN + corner in _badges(s, corner)                          # on the corner (at (500, 300) on screen)
+    s._mouse_xy = (506, 306)                                            # between it and its badge, on the line
+    assert JOIN + corner in _badges(s, lines[0])                        # the badge stays
+    s._mouse_xy = (450, 300)                                            # further along the line
+    assert JOIN + corner not in _badges(s, lines[0])                    # now it goes
+    _badges(s, corner)
+    vp = _DrawVP()
+    vp.sketches, vp.hover_pick = [], None
+    s._mouse_move(vp, 506, 306, None)
+    assert s.hover is None                                              # the line doesn't light up on the way …
+    s._mouse_move(vp, 450, 301, None)
+    assert s.hover in lines                                             # … but does further along
