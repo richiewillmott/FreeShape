@@ -4843,8 +4843,8 @@
         <translation>Estructuras</translation>
     </message>
     <message>
-        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
-        <translation>No hay nada que borrar en ese punto: para borrar la línea o curva, selecciónela</translation>
+        <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
+        <translation>El extremo de una curva no se puede borrar solo: para quitar una restricción, seleccione su icono (pase el ratón por el punto para verlos); para borrar la curva, selecciónela</translation>
     </message>
     <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>

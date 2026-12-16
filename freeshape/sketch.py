@@ -207,20 +207,17 @@ class Sketch:
         """The curves (not point entities) that use point pid: as an end, a centre or a spline point."""
         return [k for k, e in self.entities.items() if e["type"] != "point" and pid in self.entity_points(k)]
 
-    def release_point(self, pid) -> bool:
-        """Delete on a curve's end or centre point (#170, #168), as in Onshape: the curves stay. The constraints on
-        the point go, and where several curves meet there they come apart — each keeps its end where it is, on a
-        point of its own. True if anything changed."""
+    def split_join(self, pid) -> bool:
+        """Pull apart the curves that meet at point pid (#168: deleting their join, as deleting the Coincident in
+        Onshape): the first keeps the point — and every constraint on it — the others get a point of their own in the
+        same place. True if there was a join to split."""
         if pid == ORIGIN or pid not in self.points:
             return False
         users = self.curves_at(pid)
-        if not users:
+        if len(users) < 2:
             return False
-        before = len(self.constraints)
-        self.constraints = [c for c in self.constraints if pid not in c.get("refs", ())]
-        changed = len(self.constraints) != before
         at = list(self.points[pid])
-        for eid in users[1:]:                     # the first curve keeps the point; the others get their own
+        for eid in users[1:]:
             e = self.entities[eid]
             q = self.add_point(*at)
             for k in POINT_KEYS:
@@ -228,8 +225,7 @@ class Sketch:
                     e[k] = q
             if "pts" in e:
                 e["pts"] = [q if x == pid else x for x in e["pts"]]
-            changed = True
-        return changed
+        return True
 
     def merge_points(self, keep, drop):
         """Replace point `drop` with `keep` everywhere (used when snapping endpoints together)."""

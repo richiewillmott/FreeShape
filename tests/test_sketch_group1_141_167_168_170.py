@@ -49,7 +49,9 @@ def test_a_saved_circle_first_tangent_is_met_when_solved():
     assert _gap(sk, ln, circ) < 1e-6
 
 
-# ---- #170 / #168
+# ---- #170 / #168: as Onshape, Delete on a curve's end or centre point does nothing (no curve or constraint goes);
+# hovering the point shows its Coincident / Point-on badges and, where curves meet, a join badge — deleting that pulls
+# them apart, deleting a Coincident badge takes away just that one
 
 def _chain():
     """Two lines drawn with the line tool, joined at (10, 0): one shared point, H and V constraints."""
@@ -66,57 +68,94 @@ def _chain():
     return s, lines, corner
 
 
-def test_deleting_a_lines_end_point_keeps_the_line():
+def _badges(s, hover):
+    """Draw the sketch with the mouse over `hover`: the ids of the badges drawn."""
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    s.hover = hover
+    s._glyph_rects = []
+    img = QImage(800, 600, QImage.Format_ARGB32)
+    p = QPainter(img)
+    s.draw_overlay(_DrawVP(), p)
+    p.end()
+    return [cid for _r, cid in s._glyph_rects]
+
+
+class _DrawVP:
+    """Enough of a view to draw a sketch's overlay on (10 px per mm, origin at (400, 300))."""
+    from test_drag_point_snap_117 import _Cam as _C
+    cam = _C()
+    cam.scale = 0.1
+
+    def width(self):
+        return 800
+
+    def height(self):
+        return 600
+
+    def ray_plane(self, x, y, plane):
+        return ((x - 400) / 10, (300 - y) / 10, 0)
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def test_deleting_a_lines_end_point_does_nothing():
     sk = Sketch()
     a, b = sk.add_point(0, 0), sk.add_point(10, 0)
     ln = sk.add_line(a, b)
-    sk.add_constraint("coincident", a, ORIGIN)
-    s = _sketcher(sk)
-    s.selection = [a]
-    s.delete_selection()
-    assert ln in s.sk.entities and a in s.sk.points
-    assert not any(a in c["refs"] for c in s.sk.constraints)      # its tie to the origin went
-
-
-def test_deleting_the_corner_of_joined_lines_pulls_them_apart():
-    s, lines, corner = _chain()
-    s.selection = [corner]
-    s.delete_selection()
-    e0, e1 = (s.sk.entities[k] for k in lines)
-    assert e0["p2"] != e1["p1"]                                   # each has its own end now …
-    assert s.sk.P(e0["p2"]) == pytest.approx(s.sk.P(e1["p1"]))   # … still in the same place
-    assert sorted(c["type"] for c in s.sk.constraints) == ["horizontal", "vertical"]
-    far = np.array([30.0, 30.0])                                  # and one can be dragged away from the other
-    s.sk.points[e1["p1"]] = far.tolist()
-    s.sk.solve()
-    assert np.linalg.norm(s.sk.P(e0["p2"]) - far) > 5
-    s.undo()
-    assert s.sk.entities[lines[0]]["p2"] == s.sk.entities[lines[1]]["p1"]   # undo joins them again
-
-
-def test_deleting_a_circles_centre_keeps_the_circle():
-    sk = Sketch()
-    c = sk.add_point(0, 0)
-    circ = sk.add_circle(c, 5)
-    sk.add_constraint("coincident", c, ORIGIN)
-    s = _sketcher(sk)
-    s.selection = [c]
-    s.delete_selection()
-    assert circ in s.sk.entities and not any(c in k["refs"] for k in s.sk.constraints)
-
-
-def test_a_bare_end_point_says_how_to_delete_the_line():
-    sk = Sketch()
-    a, b = sk.add_point(0, 0), sk.add_point(10, 0)
-    ln = sk.add_line(a, b)
+    on_origin = sk.add_constraint("coincident", a, ORIGIN)
     s = _sketcher(sk)
     s._last_vp = VP
     s.selection = [a]
     s.delete_selection()
-    assert ln in s.sk.entities and s.flashed and not s.undo_stack
-    s.selection = [ln, a]                                         # (the line and its end: the line goes)
+    assert ln in s.sk.entities and on_origin in s.sk.constraints       # nothing went …
+    assert s.flashed and not s.undo_stack                               # … and it said how to
+    s.selection = [ln]
     s.delete_selection()
-    assert ln not in s.sk.entities
+    assert ln not in s.sk.entities                                      # (the line itself still goes)
+
+
+def test_deleting_a_circles_centre_does_nothing():
+    sk = Sketch()
+    c = sk.add_point(0, 0)
+    circ = sk.add_circle(c, 5)
+    k = sk.add_constraint("coincident", c, ORIGIN)
+    s = _sketcher(sk)
+    s.selection = [c]
+    s.delete_selection()
+    assert circ in s.sk.entities and k in s.sk.constraints
+
+
+def test_hovering_a_joined_corner_shows_its_join_and_deleting_that_pulls_the_lines_apart():
+    from freeshape.ui.sketcher import JOIN
+    s, lines, corner = _chain()
+    fix = s.sk.add_constraint("fix", corner, value=[10.0, 0.0])        # (a constraint on the corner: it stays)
+    assert JOIN + corner not in _badges(s, None)                        # not drawn at every corner …
+    assert JOIN + corner in _badges(s, corner)                          # … but for the corner under the mouse
+    assert JOIN + corner in _badges(s, JOIN + corner)                   # (and still once the mouse is on it)
+    s.selection = [JOIN + corner]
+    s.delete_selection()
+    e0, e1 = (s.sk.entities[k] for k in lines)
+    assert e0["p2"] != e1["p1"] and s.sk.P(e0["p2"]) == pytest.approx(s.sk.P(e1["p1"]))
+    assert fix in s.sk.constraints
+    assert sorted(c["type"] for c in s.sk.constraints) == ["fix", "horizontal", "vertical"]
+    s.undo()
+    assert s.sk.entities[lines[0]]["p2"] == s.sk.entities[lines[1]]["p1"]   # undo joins them again
+
+
+def test_a_coincident_badge_shows_on_hover_and_deletes_alone():
+    sk = Sketch()
+    a, b = sk.add_point(0, 0), sk.add_point(10, 0)
+    ln = sk.add_line(a, b)
+    k = sk.add_constraint("coincident", a, ORIGIN)
+    h = sk.add_constraint("horizontal", ln)
+    s = _sketcher(sk)
+    assert k["id"] not in _badges(s, None) and k["id"] in _badges(s, a)
+    s.selection = [k["id"]]
+    s.delete_selection()
+    assert k not in s.sk.constraints and h in s.sk.constraints and ln in s.sk.entities
 
 
 # ---- #141

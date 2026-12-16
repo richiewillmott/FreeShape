@@ -4843,8 +4843,8 @@
         <translation>Rahmen</translation>
     </message>
     <message>
-        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
-        <translation>Auf diesem Punkt gibt es nichts zu löschen — um die Linie oder Kurve zu löschen, wählen Sie sie aus</translation>
+        <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
+        <translation>Das Ende einer Kurve lässt sich nicht allein löschen — um eine Bedingung zu entfernen, wählen Sie ihr Symbol (zeigen Sie dazu auf den Punkt); um die Kurve zu löschen, wählen Sie die Kurve</translation>
     </message>
     <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>

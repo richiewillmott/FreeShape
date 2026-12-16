@@ -4843,8 +4843,8 @@
         <translation>Каркасы</translation>
     </message>
     <message>
-        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
-        <translation>На этой точке нечего удалять — чтобы удалить линию или кривую, выберите её</translation>
+        <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
+        <translation>Конец кривой нельзя удалить отдельно — чтобы убрать ограничение, выберите его значок (наведите на точку, чтобы их увидеть); чтобы удалить кривую, выберите кривую</translation>
     </message>
     <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>

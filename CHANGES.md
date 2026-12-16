@@ -17,9 +17,10 @@
     and sketches saved with one like that are put right when opened.
   - **Equal, Parallel, Perpendicular, Concentric and Tangent** change the second pick to suit the first, as in
     Onshape: two circles of R5 and R10 made equal both become R5, not R7.83.
-  - **Delete on a curve's end or centre point** no longer deletes the curve. It removes the constraints on that
-    point, and where lines meet there, pulls them apart, so lines drawn joined can be separated again. To delete
-    the curve, select the curve.
+  - **Delete on a curve's end or centre point** no longer deletes the curve. As in Onshape, it does nothing to the
+    point, and says so. Hover the point to see its badges, including Coincident ones and, where curves meet, the
+    join itself. Select a badge and press Delete to remove just that constraint; deleting the join pulls the lines
+    apart, so lines drawn joined can be separated again. To delete the curve, select the curve.
 
   Thanks to Tanops and otaolafranc for reporting these.
 - **Projected and intersected curves use the Use and Intersect icons** (#160) — their badge in a sketch is now the

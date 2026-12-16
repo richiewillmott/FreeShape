@@ -4843,8 +4843,8 @@
         <translation>框架</translation>
     </message>
     <message>
-        <source>Nothing on that point to delete — to delete the line or curve, select it</source>
-        <translation>该点上没有可删除的内容 — 要删除直线或曲线，请选择它</translation>
+        <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
+        <translation>不能单独删除曲线的端点 — 要移除约束，请选择其标记（将鼠标悬停在点上即可看到）；要删除曲线，请选择该曲线</translation>
     </message>
     <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>

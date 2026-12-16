@@ -22,6 +22,8 @@ from .. import sketch_ops as OPS
 from .. import sketch_links as LINKS
 from ..i18n import tr
 
+JOIN = "join:"          # a badge id for where curves meet at one point (deleting it pulls them apart, #168)
+
 DRAW_TOOLS = {"line", "line_mid", "rect", "center_rect", "rect3", "hexagon", "polygon", "polygon_out", "circle", "arc3", "arc_center", "arc_tan", "conic", "point", "spline", "spline_cp", "ellipse", "ellipse_arc", "text"}
 
 NORMAL_CURVES = ("circle", "arc", "ellipse", "ellipse_arc")    # what Normal (or Perpendicular) takes with a line
@@ -1567,15 +1569,16 @@ class Sketcher:
         if not self.selection:
             return
         sk = self.sk
-        # a curve's end or centre point on its own: Delete takes its constraints away and pulls apart the curves
-        # that meet there, but keeps the curves (#170, #168); deleting the curve is still a click on the curve
-        ends = [i for i in self.selection if i in sk.points and i != ORIGIN and sk.curves_at(i)
-                and not any(j in sk.entities and i in sk.entity_points(j) for j in self.selection)]
-        rest = [i for i in self.selection if i not in ends]
+        # as Onshape (#168, #170): a curve's end or centre point isn't deleted (nor the curve with it) — its
+        # constraints go one by one, by their badges (hover the point to see them); a join's badge pulls apart the
+        # curves that meet there. Points of their own (the Point tool) are deleted as before.
+        joins = [i[len(JOIN):] for i in self.selection if isinstance(i, str) and i.startswith(JOIN)]
+        ends = [i for i in self.selection if i in sk.points and i != ORIGIN and sk.curves_at(i)]
+        rest = [i for i in self.selection if i not in ends and not (isinstance(i, str) and i.startswith(JOIN))]
         self.push_undo()
         changed = False
-        for pid in ends:
-            changed |= sk.release_point(pid)
+        for pid in joins:
+            changed |= sk.split_join(pid)
         if rest:
             sk.delete(self._with_whole_links(rest))
             changed = True
@@ -1583,7 +1586,8 @@ class Sketcher:
             self.undo_stack.pop()
             vp = getattr(self, "_last_vp", None)
             if vp is not None:
-                self._flash(vp, tr("Nothing on that point to delete — to delete the line or curve, select it"))
+                self._flash(vp, tr("A curve's end can't be deleted on its own — to remove a constraint, select its "
+                                   "badge (hover the point to see them); to delete the curve, select the curve"))
             return
         self.selection = []
         self.changed(True)
@@ -3486,6 +3490,9 @@ class Sketcher:
         """What the constraint under the mouse (its badge) applies to, lit up as it is in Onshape (#162): its curves
         and points — for a projected / intersected badge, the whole curve."""
         h = self.hover
+        if isinstance(h, str) and h.startswith(JOIN):
+            pid = h[len(JOIN):]
+            return {pid, *self.sk.curves_at(pid)} if pid in self.sk.points else set()
         if not isinstance(h, str) or h in self.sk.entities or h in self.sk.points:
             return set()
         c = next((k for k in self.sk.constraints if k.get("id") == h), None)
@@ -3497,6 +3504,19 @@ class Sketcher:
             if ent is not None:
                 refs.add(ent)
         return refs
+
+    def _badge_point(self):
+        """The point whose Coincident / Point-on badges (and its join's) are shown: the one under the mouse, kept
+        while the mouse moves onto one of its badges or one of them is picked (#168)."""
+        sk = self.sk
+        h = self.hover
+        if isinstance(h, str) and h in sk.points and h != ORIGIN:
+            self._badge_pt = h
+        elif not (isinstance(h, str) and h in getattr(self, "_shown_badges", ())) and \
+                not any(i in getattr(self, "_shown_badges", ()) for i in self.selection):
+            self._badge_pt = None
+        pt = getattr(self, "_badge_pt", None)
+        return pt if pt in sk.points else None
 
     def _color(self, i):
         st = self.sk.status
@@ -3850,9 +3870,22 @@ class Sketcher:
             p.setFont(f2)
             slots = {}
             linked = set()
-            for c in sk.constraints:
+            shown = self._badge_point()                  # the point whose own badges show (#168)
+            extra = []
+            if shown is not None and len(sk.curves_at(shown)) >= 2:
+                extra.append({"id": JOIN + shown, "type": "coincident", "refs": [shown]})   # the join itself
+            self._shown_badges = {JOIN + shown} if extra else set()
+            for c in list(sk.constraints) + extra:
                 t = c["type"]
-                if t in DIMENSIONS or t in ("coincident", "point_on", "normal_at", "pattern", "cpattern"):
+                if t in ("coincident", "point_on"):
+                    # hidden as a rule (there'd be one at every corner): shown for the point under the mouse, or
+                    # while picked, so one can be taken away on its own
+                    if not (shown in c["refs"] or c["id"] in self.selection or c["id"] == self.hover):
+                        continue
+                    self._shown_badges.add(c["id"])
+                    if shown is not None and c["id"] != JOIN + shown:
+                        c = dict(c, refs=[shown])          # (its badge at that point)
+                elif t in DIMENSIONS or t in ("normal_at", "pattern", "cpattern"):
                     continue
                 at = c["refs"][:2]
                 key = self._link_key(c)
