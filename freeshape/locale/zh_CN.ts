@@ -4867,6 +4867,10 @@
         <translation>从 {part} 的一条边投影 — 随该边移动</translation>
     </message>
     <message>
+        <source>Already held in place: the sketch&apos;s constraints and dimensions fix it, so Fix adds nothing</source>
+        <translation>已被固定：草图的约束和尺寸已确定其位置，因此固定不会添加任何内容</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>已添加为从动（参考）尺寸：草图已确定此尺寸。右键单击可设为驱动尺寸</translation>
     </message>

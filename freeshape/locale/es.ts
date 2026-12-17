@@ -4867,6 +4867,10 @@
         <translation>Proyectado desde una arista de {part}: se mueve con esa arista</translation>
     </message>
     <message>
+        <source>Already held in place: the sketch&apos;s constraints and dimensions fix it, so Fix adds nothing</source>
+        <translation>Ya está sujeto: las restricciones y cotas del croquis lo fijan, así que Fijar no añade nada</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Añadida como cota conducida (de referencia): el croquis ya fija esta medida. Haga clic derecho para hacerla conductora</translation>
     </message>

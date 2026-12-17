@@ -4867,6 +4867,10 @@
         <translation>Спроецировано с ребра {part} — движется вместе с этим ребром</translation>
     </message>
     <message>
+        <source>Already held in place: the sketch&apos;s constraints and dimensions fix it, so Fix adds nothing</source>
+        <translation>Уже закреплено: ограничения и размеры эскиза задают его положение, поэтому Фиксация ничего не добавляет</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Добавлен как справочный размер: эскиз уже задаёт эту величину. Щёлкните правой кнопкой, чтобы сделать его управляющим</translation>
     </message>

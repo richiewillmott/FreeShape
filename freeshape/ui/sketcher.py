@@ -1801,6 +1801,8 @@ class Sketcher:
                     made.append(("symmetric", [ea["p2"], q2, axis], None))
         if not made:
             return False
+        if tool == "fix":
+            return self._apply_fix(made)
         self.push_undo()
         for t, refs, val in made:
             if t in ("horizontal", "vertical"):
@@ -1817,6 +1819,37 @@ class Sketcher:
         hold = self._first_pick_hold(made, picks)
         if hold:
             sk.solve(weights=hold)               # the first pick stays where it is (#141): the second comes to it
+        self.changed(True)
+        return True
+
+    def _apply_fix(self, made) -> bool:
+        """Fix (#175): each fix, and a circle's radius, goes in only if it holds something the sketch doesn't already
+        hold — a circle with a diameter isn't given a radius too, and a sketch that's fully defined gets nothing (with
+        a word why). True either way: the picks have been dealt with."""
+        sk = self.sk
+        bad0 = self._failing_now()
+        sk.solve(ignore=bad0)
+        saved = sk.to_dict()
+        self.push_undo()
+        added = 0
+        for t, refs, val in made:
+            free = sk.status.get("dof", 0)
+            c = sk.add_constraint(t, *refs, value=val)
+            if self._solve_without_new_failures(bad0, keep={c["id"]}) and sk.status.get("dof", 0) < free:
+                added += 1
+                continue
+            sk.constraints.remove(c)               # (it would only repeat what's there)
+            sk.solve(ignore=bad0)
+        if not added:
+            self.undo_stack.pop()
+            self._restore_geometry(saved)
+            sk.solve(ignore=bad0)
+            vp = getattr(self, "_last_vp", None)
+            if vp is not None:
+                self._flash(vp, tr("Already held in place: the sketch's constraints and dimensions fix it, so Fix "
+                                   "adds nothing"))
+                vp.update()                        # (the picks are let go: drawn so at once, not at the next move)
+            return True
         self.changed(True)
         return True
 

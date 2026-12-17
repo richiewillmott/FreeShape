@@ -4867,6 +4867,10 @@
         <translation>Projeté depuis une arête de {part} — suit cette arête</translation>
     </message>
     <message>
+        <source>Already held in place: the sketch&apos;s constraints and dimensions fix it, so Fix adds nothing</source>
+        <translation>Déjà maintenu en place : les contraintes et cotes de l&apos;esquisse le fixent, donc Fixer n&apos;ajoute rien</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Ajoutée comme cote pilotée (de référence) : l’esquisse fixe déjà cette taille. Clic droit pour la rendre pilotante</translation>
     </message>

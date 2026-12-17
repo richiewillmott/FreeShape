@@ -4867,6 +4867,10 @@
         <translation>Von einer Kante von {part} projiziert — es bewegt sich mit dieser Kante</translation>
     </message>
     <message>
+        <source>Already held in place: the sketch&apos;s constraints and dimensions fix it, so Fix adds nothing</source>
+        <translation>Bereits festgelegt: Die Bedingungen und Bemaßungen der Skizze halten es fest, daher fügt Fixieren nichts hinzu</translation>
+    </message>
+    <message>
         <source>Added as a driven (reference) dimension: the sketch already sets this size. Right-click it to make it driving</source>
         <translation>Als getriebene Bemaßung (Referenz) hinzugefügt: Die Skizze legt dieses Maß bereits fest. Rechtsklick, um sie steuernd zu machen</translation>
     </message>

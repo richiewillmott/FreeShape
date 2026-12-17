@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **Fix adds only what isn't held already** (#175): fixing a circle that had a diameter also gave it a radius,
+  and Fix on something already fully defined still added a fix and a radius, with no warning. Now Fix adds a fix
+  or a radius only where it holds something more: a circle with a diameter just has its centre fixed. When
+  nothing would be added, it says the sketch already holds it in place and adds nothing. Thanks to otaolafranc for
+  spotting it.
 - **Deleting a projected corner deletes only that one** (#173): parts' corners projected into a sketch are points
   on their own, and deleting one of them, or any curve, also deleted every other such point in the sketch. Now
   only what was deleted goes, with the points of deleted curves that nothing else uses. Thanks to otaolafranc for
