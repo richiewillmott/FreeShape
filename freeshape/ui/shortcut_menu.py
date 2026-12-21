@@ -14,9 +14,11 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QVBoxLayout, QHBoxLayout, QT
                                QListWidget, QListWidgetItem, QPushButton, QComboBox, QDialogButtonBox,
                                QAbstractItemView)
 
+from ..i18n import N_, tr
+
 # (key, name shown, toolbar page)
-CONTEXTS = [("sketch", "Sketch", 1), ("studio", "Part Studio", 0), ("assembly", "Assembly", 2),
-            ("drawing", "Drawing", 3)]
+CONTEXTS = [("sketch", N_("Sketch"), 1), ("studio", N_("Part Studio"), 0), ("assembly", N_("Assembly"), 2),
+            ("drawing", N_("Drawing"), 3)]
 PAGE = {k: page for k, _n, page in CONTEXTS}
 NAMES = {k: n for k, n, _p in CONTEXTS}
 
@@ -65,13 +67,12 @@ def commands(win, ctx: str) -> list[dict]:
                 cid = a.property("icon_name") or names.get(id(a))
                 add(cid, _label(a.text()), a.icon(), a.trigger, a.isEnabled, _key(a.toolTip() or a.text()))
             continue
-        cid = b.property("icon_name")
+        cid = b.property("command_id") or b.property("icon_name")
         if cid == "__arrow":
             cid = "select"
         label = _label(b.toolTip()) or b.text().replace("✓", "").strip()
         ic = b.icon()
-        if not cid and b.text():                       # a text button, like "✓ Finish sketch"
-            cid = "_".join(b.text().replace("✓", "").lower().split())
+        if cid and ic.isNull():                        # a button with words only, like "✓ Finish sketch"
             from .icons import icon
             ic = icon(cid)
         add(cid, label, ic, b.click, b.isEnabled, _key(b.toolTip()))
@@ -132,11 +133,11 @@ class ShortcutPopup(QFrame):
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setSpacing(4)
         head = QHBoxLayout()
-        title = QLabel(f"<b>{NAMES[ctx]}</b>")
+        title = QLabel(f"<b>{tr(NAMES[ctx])}</b>")
         head.addWidget(title)
         head.addStretch(1)
         cust = QToolButton()
-        cust.setText("Customize…")
+        cust.setText(tr("Customize…"))
         cust.setAutoRaise(True)
         cust.clicked.connect(self._customize)
         head.addWidget(cust)
@@ -145,7 +146,7 @@ class ShortcutPopup(QFrame):
         self.items = [cmds[i] for i in chosen(win, ctx, list(cmds.values()))]
         self.buttons = []
         if not self.items:
-            lay.addWidget(QLabel("Nothing here yet: click Customize… to choose your tools."))
+            lay.addWidget(QLabel(tr("Nothing here yet: click Customize… to choose your tools.")))
         grid = QGridLayout()
         grid.setSpacing(2)
         for k, c in enumerate(self.items):
@@ -154,7 +155,7 @@ class ShortcutPopup(QFrame):
             b.setIconSize(QSize(26, 26))
             b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             text = c["label"]
-            b.setText(text if len(text) <= 14 else text[:13] + "…")
+            b.setText(b.fontMetrics().elidedText(text, Qt.ElideRight, 86))      # (by width: some scripts are wide)
             keys = [x for x in (str(k + 1) if k < 9 else "", c.get("key", "")) if x]
             b.setToolTip(c["label"] + (f"  ({', '.join(keys)})" if keys else ""))
             b.setFixedSize(92, 62)
@@ -206,45 +207,45 @@ class CustomizeDialog(QDialog):
     def __init__(self, win, ctx="sketch"):
         super().__init__(win)
         self.win = win
-        self.setWindowTitle("Customize the S menu")
+        self.setWindowTitle(tr("Customize the S menu"))
         self.resize(640, 460)
         self.pending = {}                                # ctx -> ids (edited, not saved yet)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Menu for:"))
+        top.addWidget(QLabel(tr("Menu for:")))
         self.ctx_box = QComboBox()
         for k, n, _p in CONTEXTS:
-            self.ctx_box.addItem(n, k)
+            self.ctx_box.addItem(tr(n), k)
         top.addWidget(self.ctx_box)
         top.addStretch(1)
         lay.addLayout(top)
-        hint = QLabel("Press S over the model to open it. Double-click a tool to add or remove it; drag (or use "
-                      "the arrows) to change the order.")
+        hint = QLabel(tr("Press S over the model to open it. Double-click a tool to add or remove it; drag (or use "
+                      "the arrows) to change the order."))
         hint.setWordWrap(True)
         lay.addWidget(hint)
         mid = QHBoxLayout()
         left = QVBoxLayout()
-        left.addWidget(QLabel("Tools"))
+        left.addWidget(QLabel(tr("Tools")))
         self.avail = QListWidget()
         left.addWidget(self.avail)
         mid.addLayout(left, 1)
         btns = QVBoxLayout()
         btns.addStretch(1)
-        self.b_add, self.b_rem = QPushButton("Add →"), QPushButton("← Remove")
-        self.b_up, self.b_down = QPushButton("Up"), QPushButton("Down")
+        self.b_add, self.b_rem = QPushButton(tr("Add →")), QPushButton(tr("← Remove"))
+        self.b_up, self.b_down = QPushButton(tr("Up")), QPushButton(tr("Down"))
         for b in (self.b_add, self.b_rem, self.b_up, self.b_down):
             btns.addWidget(b)
         btns.addStretch(1)
         mid.addLayout(btns)
         right = QVBoxLayout()
-        right.addWidget(QLabel("In the S menu"))
+        right.addWidget(QLabel(tr("In the S menu")))
         self.mine = QListWidget()
         self.mine.setDragDropMode(QAbstractItemView.InternalMove)
         right.addWidget(self.mine)
         mid.addLayout(right, 1)
         lay.addLayout(mid, 1)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.Reset)
-        bb.button(QDialogButtonBox.Reset).setText("Reset to default")
+        bb.button(QDialogButtonBox.Reset).setText(tr("Reset to default"))
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         bb.button(QDialogButtonBox.Reset).clicked.connect(self.reset_current)

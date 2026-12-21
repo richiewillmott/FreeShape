@@ -302,14 +302,14 @@ def _pocket_with_fillet():
 def test_fillet_on_a_deleted_pocket_edge_errors():
     doc, _sk2, cut, fi = _pocket_with_fillet()
     doc.delete_features({cut["id"]})
-    assert "Missing edge reference" in doc.errors.get(fi["id"], "")
+    assert "can be found any more" in doc.errors.get(fi["id"], "")       # (its only edge: #111 still an error)
     assert not _round_centres(next(iter(doc.state.parts.values())).shape, 2.0)
 
 
 def test_fillet_moved_above_its_pocket_errors():
     doc, _sk2, cut, fi = _pocket_with_fillet()
     doc.move_feature(fi["id"], doc.feature_index(cut["id"]))
-    assert "Missing edge reference" in doc.errors.get(fi["id"], "")
+    assert "can be found any more" in doc.errors.get(fi["id"], "")
 
 
 def test_fillet_follows_its_pocket_corner_when_the_pocket_is_resized():

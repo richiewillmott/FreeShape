@@ -189,19 +189,45 @@ class Sketch:
         for eid, e in list(self.entities.items()):
             if any(p in pt_ids for p in self.entity_points(eid)):
                 ent_ids.add(eid)
+        their_pts = {p for eid in ent_ids if eid in self.entities for p in self.entity_points(eid)}
         for eid in ent_ids:
             self.entities.pop(eid, None)
-        # remove now-orphaned points
+        # remove the deleted curves' points that nothing else uses now — only theirs: a point standing on its own
+        # (a part's corner projected into the sketch) isn't swept away with them (#173)
         used = {ORIGIN}
         for eid in self.entities:
             used.update(self.entity_points(eid))
-        for pid in list(self.points):
+        for pid in pt_ids | their_pts:
             if pid not in used:
                 pt_ids.add(pid)
-                self.points.pop(pid)
+                self.points.pop(pid, None)
         gone = ent_ids | pt_ids | cons_ids
         self.constraints = [c for c in self.constraints
                             if c["id"] not in gone and not any(r in gone for r in c["refs"])]
+
+    def curves_at(self, pid) -> list:
+        """The curves (not point entities) that use point pid: as an end, a centre or a spline point."""
+        return [k for k, e in self.entities.items() if e["type"] != "point" and pid in self.entity_points(k)]
+
+    def split_join(self, pid) -> bool:
+        """Pull apart the curves that meet at point pid (#168: deleting their join, as deleting the Coincident in
+        Onshape): the first keeps the point — and every constraint on it — the others get a point of their own in the
+        same place. True if there was a join to split."""
+        if pid == ORIGIN or pid not in self.points:
+            return False
+        users = self.curves_at(pid)
+        if len(users) < 2:
+            return False
+        at = list(self.points[pid])
+        for eid in users[1:]:
+            e = self.entities[eid]
+            q = self.add_point(*at)
+            for k in POINT_KEYS:
+                if e.get(k) == pid:
+                    e[k] = q
+            if "pts" in e:
+                e["pts"] = [q if x == pid else x for x in e["pts"]]
+        return True
 
     def merge_points(self, keep, drop):
         """Replace point `drop` with `keep` everywhere (used when snapping endpoints together)."""
@@ -223,6 +249,49 @@ class Sketch:
     # ------------------------------------------------------------------ geometry queries
     def P(self, pid):
         return np.array(self.points[pid], float)
+
+    def angle_corner(self, l1, l2, pos):
+        """For an angle dimension between lines l1 and l2 placed at `pos` (u, v): ((s1, s2), degrees) — which way
+        along each line (+1: from its p1 to p2, -1: back) bounds the corner `pos` is in, and that corner's angle
+        (#138, as Onshape). None if the lines are parallel."""
+        e1, e2 = self.entities[l1], self.entities[l2]
+        a1, a2 = self.P(e1["p1"]), self.P(e2["p1"])
+        d1, d2 = self.P(e1["p2"]) - a1, self.P(e2["p2"]) - a2
+        n1, n2 = float(np.linalg.norm(d1)), float(np.linalg.norm(d2))
+        if n1 < 1e-12 or n2 < 1e-12:
+            return None
+        d1, d2 = d1 / n1, d2 / n2
+        den = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(den) < 1e-9:
+            return None
+        w = a2 - a1
+        t = (w[0] * d2[1] - w[1] * d2[0]) / den
+        X = a1 + t * d1                                  # where the lines (as drawn on and on) cross
+        v = np.asarray(pos, float) - X
+        best = None
+        for s1 in (1, -1):
+            for s2 in (1, -1):
+                u1, u2 = s1 * d1, s2 * d2
+                det = u1[0] * u2[1] - u1[1] * u2[0]
+                a = (v[0] * u2[1] - v[1] * u2[0]) / det       # v = a·u1 + b·u2: inside the corner when both >= 0
+                b = (u1[0] * v[1] - u1[1] * v[0]) / det
+                score = min(a, b)
+                if best is None or score > best[0]:
+                    best = (score, (s1, s2), u1, u2)
+        _sc, sides, u1, u2 = best
+        cr = u1[0] * u2[1] - u1[1] * u2[0]
+        return sides, math.degrees(math.atan2(abs(cr), float(u1 @ u2)))
+
+    def angle_vertex(self, l1, l2):
+        """Where lines l1 and l2, drawn on and on, cross (u, v); None if they are parallel."""
+        e1, e2 = self.entities[l1], self.entities[l2]
+        a1, a2 = self.P(e1["p1"]), self.P(e2["p1"])
+        d1, d2 = self.P(e1["p2"]) - a1, self.P(e2["p2"]) - a2
+        den = d1[0] * d2[1] - d1[1] * d2[0]
+        if abs(den) < 1e-12 * max(1.0, float(np.linalg.norm(d1) * np.linalg.norm(d2))):
+            return None
+        w = a2 - a1
+        return a1 + (w[0] * d2[1] - w[1] * d2[0]) / den * d1
 
     def radius(self, eid):
         e = self.entities[eid]
@@ -475,10 +544,12 @@ class Sketch:
                     eqs.append((None, f, keys))
 
         for c in self.constraints:
+            if c.get("driven"):
+                continue                 # a driven (reference) dimension only shows a size: it holds nothing (#131)
             t, R = c["type"], c["refs"]
             v = c.get("value", 0.0)
             try:
-                f, keys = self._make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0)
+                f, keys = self._make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0, c.get("sides"))
             except (KeyError, IndexError):
                 continue
             if f is not None:
@@ -486,7 +557,7 @@ class Sketch:
         return eqs
 
     @staticmethod
-    def _make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0=None):
+    def _make_eq(t, R, v, pt, rad, line_dir, pkeys, ekeys, ents, len0=None, sides=None):
         def typ(i):
             return ents[R[i]]["type"] if R[i] in ents else "pointref"
 
@@ -616,7 +687,7 @@ class Sketch:
             a, b = R
             if typ(0) != "line" and typ(1) == "line":
                 a, b = b, a
-            if typ(0) == "line":
+            if ents[a]["type"] == "line":      # (after the swap: the circle picked first was quietly ignored, #167)
                 l1, l2 = ents[a]["p1"], ents[a]["p2"]
                 cc = ents[b]["c"]
 
@@ -712,10 +783,14 @@ class Sketch:
         if t == "angle":
             l1, l2 = R
             th = math.radians(v)
+            # which way along each line the angle is measured (#138: the corner the dimension was placed in);
+            # without "sides" (older files, patterns) each line's own direction, as before
+            s1, s2 = (float(sides[0]), float(sides[1])) if isinstance(sides, (list, tuple)) and len(sides) == 2 \
+                else (1.0, 1.0)
 
             def f(g):
-                d1 = line_dir(g, l1)
-                d2 = line_dir(g, l2)
+                d1 = s1 * line_dir(g, l1)
+                d2 = s2 * line_dir(g, l2)
                 n = (np.linalg.norm(d1) * np.linalg.norm(d2)) + 1e-12
                 cr = (d1[0] * d2[1] - d1[1] * d2[0]) / n
                 dt = (d1 @ d2) / n
@@ -725,6 +800,115 @@ class Sketch:
         return None, []
 
     def solve(self, weights: dict | None = None, iters=60, tol=1e-9, ignore=None) -> bool:
+        """Solve all constraints in place (see _solve_all), then bring each dimension's label along with what it
+        measures (#152)."""
+        for c in self.constraints:                       # a label placed since the last solve: where it is now
+            if c.get("pos") and "at" not in c:
+                a = self._dim_anchor(c)
+                if a is not None:
+                    c["at"] = a
+        try:
+            return self._solve_all(weights, iters, tol, ignore)
+        finally:
+            self.update_driven()
+            self.follow_labels()
+
+    def measure(self, c):
+        """What a dimension measures in the sketch as it is now (the value a driving one would hold): mm, or degrees
+        for an angle. None if it can't be worked out."""
+        probe = dict(c, value=0.0, driven=False)
+        saved = self.constraints
+        self.constraints = [probe]
+        try:
+            eqs = self._equations()
+            idx, n = self._layout()
+            x = self._get_x(idx, n)
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+        finally:
+            self.constraints = saved
+        get = lambda k: 0.0 if k[0] == ORIGIN else x[idx[k]]
+        for cid, f, _keys in eqs:
+            if cid == c.get("id"):
+                try:
+                    r = float(np.atleast_1d(f(get))[0])
+                except (KeyError, IndexError, TypeError, ValueError):
+                    return None
+                if not math.isfinite(r):
+                    return None
+                return math.degrees(r) if c["type"] == "angle" else r
+        return None
+
+    def update_driven(self):
+        """Driven (reference) dimensions show what the geometry measures now (#131)."""
+        for c in self.constraints:
+            if c.get("driven") and c.get("type") in DIMENSIONS:
+                v = self.measure(c)
+                if v is not None:
+                    c["value"] = float(v)
+
+    def _dim_anchor(self, c):
+        """Where a dimension's shape is, to carry its label along: [x, y] (the middle of what it measures), or
+        [x, y, r] for a radius / diameter (its circle's centre and size). None if it can't be worked out."""
+        try:
+            R = c.get("refs") or []
+            if c["type"] in ("radius", "diameter"):
+                e = self.entities[R[0]]
+                C = self.P(e["c"])
+                return [float(C[0]), float(C[1]), float(self.radius(R[0]))]
+            if c["type"] not in DIMENSIONS:
+                return None
+            pts = []
+            for r in R:
+                if r in self.points:
+                    pts.append(self.P(r))
+                else:
+                    e = self.entities[r]
+                    if "c" in e:
+                        pts.append(self.P(e["c"]))
+                    elif "p1" in e and "p2" in e:
+                        pts.append((self.P(e["p1"]) + self.P(e["p2"])) / 2)
+                    elif "p" in e:
+                        pts.append(self.P(e["p"]))
+            if not pts:
+                return None
+            m = np.mean(pts, axis=0)
+            return [float(m[0]), float(m[1])]
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+
+    def follow_labels(self):
+        """Move each placed dimension label by as much as its shape moved since it was last put right (its "at"):
+        a radius or diameter label keeps its side of the circle and its gap from the edge, others move with the
+        middle of what they measure."""
+        for c in self.constraints:
+            if not c.get("pos"):
+                continue
+            new = self._dim_anchor(c)
+            old = c.get("at")
+            if new is None:
+                continue
+            try:
+                pos = np.array(c["pos"], float)
+                if old is not None and len(old) == len(new):
+                    o, n = np.array(old[:2], float), np.array(new[:2], float)
+                    if len(new) == 3:
+                        r0, r1 = float(old[2]), float(new[2])
+                        v = pos - o
+                        d = float(np.linalg.norm(v))
+                        if d >= r0 and d > 1e-12:
+                            pos = n + v / d * (d - r0 + r1)        # same side, same gap outside the edge
+                        else:
+                            pos = n + v * (r1 / r0 if r0 > 1e-12 else 1.0)   # inside: in step with the size
+                    else:
+                        pos = pos + (n - o)
+                    if np.all(np.isfinite(pos)):
+                        c["pos"] = [float(pos[0]), float(pos[1])]
+            except (TypeError, ValueError):
+                continue
+            c["at"] = new
+
+    def _solve_all(self, weights: dict | None = None, iters=60, tol=1e-9, ignore=None) -> bool:
         """Solve all constraints in place. `weights` raises the cost of moving specific
         variables (e.g. the point being dragged). Returns True if every constraint is met.
         `ignore`: ids of constraints to leave out of the solve (ones that already can't be met, so a drag elsewhere
@@ -934,7 +1118,9 @@ class Sketch:
         dof = n
         if J.size:
             _, s, vt = np.linalg.svd(J, full_matrices=True)
-            rank = int(np.sum(s > 1e-8 * max(1.0, s[0] if len(s) else 1)))
+            # (the Jacobian is by finite differences, good to about 1e-7: a constraint that only repeats others leaves
+            # a singular value about that size, which must not count as one more fixed freedom — #139)
+            rank = int(np.sum(s > 1e-6 * max(1.0, s[0] if len(s) else 1)))
             dof = n - rank
             null = vt[rank:]
             if len(null):

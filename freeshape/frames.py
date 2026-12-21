@@ -39,6 +39,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
 from . import api as fs
+from .i18n import N_, filled
 
 NODE_TOL = 1e-3                                   # mm: two ends this close are the same node
 COS_TANGENT = math.cos(math.radians(0.5))         # two ends with directions this close count as tangent
@@ -1895,11 +1896,11 @@ def align_options(state, params, corners=None):
     options, tag_points = list(ALIGNMENTS), []
     if params.get("source", "library") == "sketch":
         tag = getattr(state, "profile_tags", {}).get(profile_sketch(params)) or {}
-        tag_points = [(f"tag:{k}", f"Profile point {k + 1}") for k in range(len(tag.get("points") or []))]
+        tag_points = [(f"tag:{k}", filled(N_("Profile point {n}"), n=k + 1)) for k in range(len(tag.get("points") or []))]
         if tag and not tag.get("default_points", True):          # the tag wants only its own points
             return [o for o in options if o[0] in ("origin", "centroid")] + tag_points
     corners = _corners_of(state, params) if corners is None else corners
-    return options + tag_points + [(f"corner:{k}", f"Corner {k + 1} ({U.num(x, 2)}, {U.num(y, 2)})")
+    return options + tag_points + [(f"corner:{k}", filled(N_("Corner {n} ({x}, {y})"), n=k + 1, x=U.num(x, 2), y=U.num(y, 2)))
                                    for k, (x, y) in enumerate(corners)]
 
 

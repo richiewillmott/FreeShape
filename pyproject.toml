@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freeshape"
-version = "3.2.0"
+version = "3.3.0"
 description = "Free, offline, Onshape-style parametric CAD: parts, assemblies, drawings and sheet metal"
 license = { text = "GPL-3.0-or-later" }
 authors = [{ name = "Richard Willmott" }]
@@ -20,4 +20,4 @@ freeshape = "freeshape.__main__:main"
 include = ["freeshape*"]
 
 [tool.setuptools.package-data]
-freeshape = ["assets/*", "plugin_examples/*.py"]
+freeshape = ["assets/*", "plugin_examples/*.py", "locale/*.qm"]

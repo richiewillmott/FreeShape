@@ -104,7 +104,7 @@ The table follows the sketch toolbar from left to right; tools that share a ▾ 
 | Text | | click where it starts and type; choose font, size, bold / italic and angle. Letters are real outlines you can extrude, cut or engrave |
 | Construction toggle | `Q` | toggles selected geometry, or the mode for new geometry |
 | Dimension | `D` | click a line (length), circle (Ø), arc (R), two points (distance — horizontal/vertical depending on where you place it), point + line, or two lines (distance or angle). You can also click a **part's edge or corner** to dimension to it, like Onshape. Type the value; expressions and units work: `25/2`, `1 in`, `10 cm` |
-| Constraints | `I` `H` `V` `E` `T` `B` … | coincident (`I`), horizontal (`H`), vertical (`V`), equal (`E`), tangent (`T`), parallel (`B`), perpendicular (`Shift+L`; a line and a circle, arc or ellipse → **normal**: the line meets the curve at right angles), midpoint (`Shift+M`), concentric (`Shift+O`), symmetric (`Shift+Q`), fix (`Shift+J`). Select geometry then click the constraint, or click the constraint then the geometry |
+| Constraints | `I` `H` `V` `E` `T` `B` … | coincident (`I`), horizontal (`H`), vertical (`V`), equal (`E`), tangent (`T`), parallel (`B`), perpendicular (`Shift+L`; a line and a circle, arc or ellipse → **normal**: the line meets the curve at right angles), midpoint (`Shift+M`), concentric (`Shift+O`), symmetric (`Shift+Q`), fix (`Shift+J`; it holds only what isn't held already, so a circle with a diameter gets no radius, and something fully defined gets nothing). Select geometry then click the constraint, or click the constraint then the geometry |
 | Sketch fillet / chamfer | `Shift+F` (fillet) | click a corner where two lines meet, type the radius (or, for a chamfer, the distance back along each line) — the shape keeps its dimensions |
 | Offset / slot | `O` (offset) | offset: click a line, arc or circle to offset its whole connected outline; type the distance (negative = inside). Slot: click the two end centres, type the width |
 | Mirror | | select geometry, then click the line to mirror about — the copy stays linked to the original |
@@ -398,7 +398,7 @@ coloured; the colours stay on those faces after later features like fillets and 
 **Autosave and recovery** — open documents are saved in the background every minute. If FreeShape closes
 unexpectedly, the next start offers to bring back your unsaved work. (Running two FreeShape windows at once is fine.)
 
-**Dark mode** — View → Theme. **Shiny surfaces** (Onshape-style highlights) — View → Shiny surfaces. **Recent files** — Document → Open recent.
+**Dark mode** — View → Theme. **Language** — View → Language (from the next start; anything not translated yet shows in English). **Shiny surfaces** (Onshape-style highlights) — View → Shiny surfaces. **Recent files** — Document → Open recent.
 
 ## Assemblies
 

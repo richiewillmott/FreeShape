@@ -16,6 +16,7 @@ import math
 import numpy as np
 
 from . import kernel as K
+from .i18n import N_, filled
 
 
 def _unit(v):
@@ -50,7 +51,7 @@ def candidates(state, item):
     kind, ref = item.get("kind"), item.get("ref")
     if kind == "vertex":
         q = F.resolve_point(state, ref)
-        return [{"name": "The vertex", "o": q, "z": np.array([0, 0, 1.0]), "x": np.array([1.0, 0, 0])}]
+        return [{"name": N_("The vertex"), "o": q, "z": np.array([0, 0, 1.0]), "x": np.array([1.0, 0, 0])}]
     if kind not in ("face", "edge"):
         raise K.KernelError("Pick a face, edge or vertex for the mate connector")
     pid, sub = F.resolve(state, ref, kind)
@@ -78,7 +79,7 @@ def candidates(state, item):
             # a cylinder or cone: its axis at the middle, then at each end (the centres of its round edges),
             # pointing out of that end
             mid = np.asarray(base["o"], float)
-            add("Axis, middle", mid)
+            add(N_("Axis, middle"), mid)
             ends = []
             for e in K.edges(sub):
                 info = K.edge_info(e)
@@ -86,31 +87,31 @@ def candidates(state, item):
                     ends.append(np.asarray(info["center"], float))
             for k, c in enumerate(sorted(ends, key=lambda c: float((c - mid) @ z0))):
                 way = 1.0 if float((c - mid) @ z0) >= 0 else -1.0
-                add(f"Axis, end {k + 1}", c, z0 * way)
+                add(filled(N_("Axis, end {n}"), n=k + 1), c, z0 * way)
         else:
-            add("Middle of the face", base["o"])
+            add(N_("Middle of the face"), base["o"])
             for k, e in enumerate(K.edges(sub)):
                 info = K.edge_info(e)
                 if "center" in info and "axis" in info:
-                    add(f"Centre of round edge {k + 1}", info["center"])
+                    add(filled(N_("Centre of round edge {n}"), n=k + 1), info["center"])
             for k, e in enumerate(K.edges(sub)):
                 info = K.edge_info(e)
                 if "p0" in info and "p1" in info and "center" not in info:
-                    add(f"Middle of edge {k + 1}", (np.asarray(info["p0"]) + np.asarray(info["p1"])) / 2)
+                    add(filled(N_("Middle of edge {n}"), n=k + 1), (np.asarray(info["p0"]) + np.asarray(info["p1"])) / 2)
             for k, v in enumerate(K._vertices_np(sub)):
-                add(f"Corner {k + 1}", v)
+                add(filled(N_("Corner {n}"), n=k + 1), v)
         return out
     # an edge
     info = K.edge_info(sub)
     if "center" in info and "axis" in info:
-        add("Centre of the round edge", info["center"])
+        add(N_("Centre of the round edge"), info["center"])
     elif "p0" in info and "p1" in info:
         a, b = np.asarray(info["p0"], float), np.asarray(info["p1"], float)
-        add("Middle of the edge", (a + b) / 2)
-        add("Start of the edge", a)
-        add("End of the edge", b)
+        add(N_("Middle of the edge"), (a + b) / 2)
+        add(N_("Start of the edge"), a)
+        add(N_("End of the edge"), b)
     else:
-        add("On the edge", base["o"])
+        add(N_("On the edge"), base["o"])
     return out
 
 

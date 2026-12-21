@@ -1,6 +1,195 @@
 # FreeShape revisions
 
 
+## Unreleased
+
+- **Fix adds only what isn't held already** (#175): fixing a circle that had a diameter also gave it a radius,
+  and Fix on something already fully defined still added a fix and a radius, with no warning. Now Fix adds a fix
+  or a radius only where it holds something more: a circle with a diameter just has its centre fixed. When
+  nothing would be added, it says the sketch already holds it in place and adds nothing. Thanks to otaolafranc for
+  spotting it.
+- **Deleting a projected corner deletes only that one** (#173): parts' corners projected into a sketch are points
+  on their own, and deleting one of them, or any curve, also deleted every other such point in the sketch. Now
+  only what was deleted goes, with the points of deleted curves that nothing else uses. Thanks to otaolafranc for
+  spotting it.
+- **No extra region around a sketch on a tilted plane** (#174): a sketch on a plane at an angle, such as a 3-point
+  plane, could show a large square region around its curves, which could be selected and used like any other.
+  It was the area outside all the curves, which isn't a region. Thanks to otaolafranc for spotting it.
+
+- **A point's badges can be reached** (#168): hovering a sketch point shows its Coincident, Point-on and join badges,
+  but moving the mouse from the point to one of them crossed the point's curve on the way, so the badges vanished
+  and the curve lit up instead. Now they stay while the mouse is between the point and its badges, and the curve
+  doesn't light up there. Thanks to otaolafranc for spotting it.
+- **Collapsible groups for plugin settings** (#166): a plugin feature with many settings can put them in groups
+  with `api.group(label, fields, collapsed=False)`. Click a group's heading to fold its settings away or bring
+  them back, so a long dialog stays short. A group can start folded, and the dialog remembers how each was left.
+  A folded group's values still count, and a selection box folded away stops taking clicks. The plugin API is now
+  version 3 (see PLUGINS.md). Thanks to thomaaz81 for the idea.
+- **Small follow-ups in sketches and selection boxes** (#111, #123, #161, #169):
+  - Hovering a constraint's badge now lights up its points as clearly as its curves: a Midpoint's point, for
+    example.
+  - A curve fixed with the Fix tool has one badge on the curve, not one on each end. Deleting it frees the curve.
+  - Hovering a projected or intersected badge says where it comes from, such as "Projected from an edge of
+    Part 1 (Extrude 1)", and lights up that edge or face in the model.
+  - Right-click a selection box for **Remove lost picks**, which takes out every pick whose reference has gone, in
+    one go. A lost pick's row stays red when it's selected.
+
+  Thanks to otaolafranc for these.
+- **Tall feature dialogs scroll, and picks fade while previewing** (#166):
+  - A feature dialog taller than the view, such as a plugin feature with twenty settings on a laptop screen,
+    couldn't be seen to the bottom. Now its settings scroll, and the title, ✓ / ✕, message and Preview slider stay
+    in place. It fits itself again when the window is resized, and dialogs that fit don't scroll.
+  - A feature's picked faces now fade as its Preview slider goes towards After (solid at Before, half by
+    default, little more than an outline at After), so what the feature makes can be seen through them. Their
+    edges stay drawn in full.
+
+  Thanks to thomaaz81 for asking.
+- **Sketch fixes** (#141, #167, #168, #170):
+  - **Tangent** between a line and a circle did nothing when the circle was picked first. It works either way now,
+    and sketches saved with one like that are put right when opened.
+  - **Equal, Parallel, Perpendicular, Concentric and Tangent** change the second pick to suit the first, as in
+    Onshape: two circles of R5 and R10 made equal both become R5, not R7.83.
+  - **Delete on a curve's end or centre point** no longer deletes the curve. As in Onshape, it does nothing to the
+    point, and says so. Hover the point to see its badges, including Coincident ones and, where curves meet, the
+    join itself. Select a badge and press Delete to remove just that constraint; deleting the join pulls the lines
+    apart, so lines drawn joined can be separated again. To delete the curve, select the curve.
+
+  Thanks to Tanops and otaolafranc for reporting these.
+- **Projected and intersected curves use the Use and Intersect icons** (#160) — their badge in a sketch is now the
+  icon of the tool that made them, so there is one icon for each, and your own `use.png` / `use_intersect.png` from
+  the icons folder are the badge too. Save the built-in icons no longer writes a separate `projected.png` and
+  `intersected.png`. Thanks to otaolafranc for spotting it.
+
+## 3.3.0
+
+**FreeShape 3.3: seven languages, and sketches that keep up with the model.** The interface in German, Spanish,
+French, Italian, Japanese, Russian and Simplified Chinese; projected and intersected edges that follow their part;
+driven dimensions, angles measured in the corner they're placed in, and copy and paste inside a sketch; better
+picking where parts touch; Shift+Enter for another of the same feature; and many fillet, shell, draft and mirror
+cases that failed quietly now work or say why. Thanks to Tanops, otaolafranc and asa4321 for the reports and files.
+
+- **Seven more languages** (#148) — View ▸ Language chooses the language FreeShape starts in: German, Spanish, French,
+  Italian, Japanese, Russian or Simplified Chinese, as well as English. Translated so far: the menus, home screen,
+  side panels, tool search, every toolbar, all the feature dialogs, the S menu and Customize toolbar. Messages and the
+  Assembly, Drawing and Simulation panels are still in English. Every language says "(unchecked)" until a native
+  speaker has been through it: corrections are very welcome, see [docs/TRANSLATING.md](docs/TRANSLATING.md). Thanks to
+  asa4321 for asking and offering to check the Japanese, and to mirivlad, whose PR #58 showed the way.
+- **Long labels in dialogs are no longer cut off** — they wrap, and a dialog opens wider when a tick box needs it
+  ("Tangent propagation…" in Fillet and Chamfer, "Keep orientation…" in Curve pattern).
+- **A sketch point dragged onto a yellow guide stays there** (#151) — let go of a point or a circle's centre on a
+  horizontal or vertical guide and the Horizontal / Vertical constraint is added, as it already was for a point being
+  drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
+  it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
+  rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
+- **Clearer constraint badges in sketches** (#160, #161, #162):
+  - Hovering a constraint's badge lights up the curves and points it applies to, as in Onshape.
+  - A projected or intersected curve has one badge, on the curve, rather than one on each fixed end. Deleting
+    that badge removes the whole link.
+  - Badges are drawn with the constraint's icon, the same as its tool in the toolbar, instead of a letter. Your
+    own icons from the icons folder are used there too.
+
+  Thanks to otaolafranc for asking.
+- **A fillet on smooth edges says so, and shells thicker than the corner rounds work** (#150, cases 9 and 11):
+  - Smooth joins (where an earlier round meets a flat face) have no corner to round. A Fillet or Chamfer picking
+    them did nothing and said it worked. Now they're left out with a warning, or, if only those were picked, it's
+    an error saying to edit the earlier fillet instead.
+  - A fillet that changes nothing at all is an error too.
+  - A Shell thicker than the part's corner rounds (a 2.15 mm wall on R2 corners) failed. Now it's made with sharp
+    inside corners there, as Onshape does.
+
+  Thanks to Tanops for the cases and files.
+- **No more silently broken drafts and mirror joins** (#150, cases 4–7):
+  - A Draft next to a chamfer gave an invalid solid. It's now repaired, and the drafted face is right.
+  - A Draft where the face meets mirrored fillets gave a wrong or broken solid with no error. It now says so: "The
+    draft made a broken solid here… Try the draft before the fillet / chamfer". The part is left as it was;
+    before, the failed draft could even damage it.
+  - A part joined to its mirror image had a broken face at the seam. Joins like that are now repaired.
+
+  Thanks to Tanops for the cases and files.
+- **Enter and Shift+Enter accept a feature, and fillets remember their size** (#140, #163, #164):
+  - Enter accepts the open feature even after a click in the 3D view (it only worked once you'd clicked in the
+    dialog).
+  - Shift+Enter accepts it and starts another of the same type with the same settings (sizes, options) and
+    nothing picked yet.
+  - A new Fillet or Chamfer starts with the sizes of the last one you made, as do sketch fillets and chamfers.
+    That's handy when the same radius or chamfer is used everywhere, as for CNC.
+
+  Thanks to Tanops and otaolafranc for asking.
+- **Tests no longer touch your own FreeShape settings** — they read and write a settings file of their own.
+- **A fillet or chamfer whose edges are partly gone still works** (#111) — after an earlier change (a hole moved
+  or removed), a fillet with some picked edges that no longer exist failed as a whole ("Missing edge reference").
+  Now it rounds the edges it can find, and shows in orange in the feature list, saying how many it left out. Open
+  it and the lost picks are the bold red rows, ready to take out or pick again. It only fails when none of its
+  edges are left. Thanks to otaolafranc for reporting it.
+- **Driven (reference) dimensions** (#131, #139), as in Onshape:
+  - Dimensioning a size the sketch already sets no longer locks it. The new dimension goes in **driven**: grey, it
+    shows the size and follows it, but holds nothing.
+  - Right-click a dimension to **Make driven** or **Make driving**.
+  - A driven dimension can't be typed into.
+  - A dimension that only repeats others no longer makes the sketch say "fully defined" while a size is still free.
+    The solver counted it as fixing one more freedom.
+
+  Thanks to Tanops and otaolafranc for reporting it.
+- **Angle dimensions measure the corner they're placed in** (#138) — between two lines there are two angles (say
+  37° and 143°), and FreeShape always took the one between the lines' drawn directions, so typing the angle you
+  meant was refused. Now it measures the corner where you put the dimension, as Onshape, and draws it as an arc
+  there. Drag its label into another corner to dimension that angle instead. Angles in saved files keep their
+  meaning. Thanks to Tanops for reporting it.
+- **Ctrl+C / Ctrl+V in a sketch** (#145) — select sketch curves or points, Ctrl+C, then Ctrl+V: a copy appears
+  under the mouse and follows it until a click puts it down, as in Onshape. Esc takes it away. The copy keeps the
+  constraints and dimensions between its own pieces, but not those tying it to the rest of the sketch. It can be
+  pasted into another sketch too. Outside a sketch, Ctrl+C / Ctrl+V still copy features. Thanks to Tanops for
+  reporting it and otaolafranc for asking.
+- **Select other… while a feature is open** (#112) — right-click in the view (or press `) with a feature's dialog
+  open to list everything under the mouse that its active box can take, such as the same edge on each of two
+  touching parts. Choosing one puts it in the box, and the ones already in the box are ticked. Before, the menu only
+  worked with nothing open. Thanks to otaolafranc for asking.
+- **Extrude Remove's arrow points where it cuts** (#143) — Remove from a sketch on a part's face cut down into
+  the part, as it should, but the arrow kept pointing out and the preview showed nothing cut. Now, when a cut would
+  miss everything the way it's set, the dialog turns "Opposite direction" on, so the arrow, the preview and what's
+  saved all go into the part. Thanks to Tanops for reporting it.
+- **Picking with touching parts, and choosing highlight colours** (#112):
+  - Clicking an edge where two parts touch picks that part's edge, rather than taking out the other part's edge from
+    the box.
+  - A padlock beside a selection box's ✕ (grey and open, or black and shut when locked): locked, clicks in the
+    view only add. A click on a picked edge's
+    highlight then picks the next part's edge under it. The row's ✕, Delete and Clear still take picks out.
+  - Right-click a selection box for **Colour each pick**: every pick gets its own colour, in its row and in the
+    view.
+  - A pick whose reference has been lost shows in bold red in its box.
+  - Graphics preferences (the view cube's menu) has **Selected colour** and **Under the mouse colour**, with a
+    button to put the defaults back. A pick whose row in a box is under the mouse lights up in that same colour
+    (it was red), so there is one hover colour everywhere.
+
+  Thanks to otaolafranc for asking.
+- **Intersect follows its face, and both show what they are** (#123) — what Intersect brings into a sketch (where a
+  face or part crosses the sketch plane) now follows the part when it changes, as Use already did. When a face
+  crosses in more or fewer curves after a change, each piece goes to the nearest new curve of its kind. Projected
+  and intersected geometry no longer shows the anchor ⚓ of fixed geometry: projected shows ⇩, intersected ∩, and
+  hovering the icon says what it follows. Thanks to otaolafranc for the nudge.
+- **Projected edges follow their part** (#123) — an edge brought into a sketch with Use now stays linked to the edge
+  it came from: change the part (make the square 15 x 15, move it, resize a hole) and the projected line, circle or
+  arc moves with it, along with anything attached to it, as in Onshape. Before, it stayed where it was first put.
+  Sketches made before this keep their projections where they are; use the edges again to link them. Thanks to
+  otaolafranc for reporting it.
+- **Shell next to a fillet makes an open tray** (#142, #149) — removing a face that meets a rounded edge used to say
+  "Shell 1 created" and leave the part solid. Now the tray is made, with the round kept. Where it still can't be
+  shelled (e.g. two removed faces next to a round), it says so instead of pretending it worked. Thanks to Tanops for
+  the report and the fix.
+- **Dimension labels come along with their shapes** (#152) — move a circle, line or point in a sketch, or change its
+  size, and the dimension's number moves with it, rather than staying where it was put and trailing a long line
+  behind. A radius or diameter keeps its side of the circle and its gap from the edge. Thanks to otaolafranc for
+  reporting it.
+- **Resizing a sketch no longer loses half a slot** (#150) — areas bounded by the same curves, such as the two halves of
+  a slot's round end, could be mixed up when a dimension or variable changed, so one half was cut twice and the other
+  not at all. They are now matched up together. Files made before this are put right when opened.
+- **Overlapping sketch shapes extrude and revolve as one** (#150) — circles and rectangles drawn over one another, all
+  picked, could give an extra part of nonsense size or "Feature produced no solid", also with Up to face.
+- **Move face works on mirrored parts** (#150) — it did nothing on the flat faces of the mirrored half.
+- **Sketches and extrudes on a mirrored part's faces go outwards** (#150) — like those on any other face, and so do
+  planes and directions picked from one; they went into the part. What you have already made stays as it was: pick
+  the face again to turn it round. Thanks to Tanops for the list of cases, with files, behind these four.
+
 ## 3.2.0
 
 **FreeShape 3.2: frames, and the community's first big round.** Structural frames after Onshape's (members along

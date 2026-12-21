@@ -11,6 +11,8 @@ belongs to the sketch.
 """
 from __future__ import annotations
 
+from ..i18n import N_
+
 from PySide6.QtCore import Qt
 
 STYLES = {
@@ -34,7 +36,7 @@ STYLES = {
         ("L", "", "orbit"), ("R", "", "pan"), ("M", "", "zoom"), ("R", "shift", "zoom")]},
 }
 DEFAULT = "onshape"
-ZOOM_SPEEDS = [("slow", "Slow", 0.5), ("normal", "Normal", 1.0), ("fast", "Fast", 1.8)]
+ZOOM_SPEEDS = [("slow", "Slow", 0.5), ("normal", N_("Normal", "zoom speed"), 1.0), ("fast", "Fast", 1.8)]
 
 _BTN = {"L": Qt.LeftButton, "M": Qt.MiddleButton, "R": Qt.RightButton}
 

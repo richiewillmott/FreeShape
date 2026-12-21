@@ -1520,9 +1520,13 @@ def _constraint_icon(name, p: QPainter):
 
 CONSTRAINT_GLYPHS = {
     "coincident": "●", "horizontal": "H", "vertical": "V", "parallel": "∥", "perpendicular": "⊥",
-    "tangent": "◡", "equal": "=", "midpoint": "M", "arc_midpoint": "M", "concentric": "◎", "fix": "⚓", "point_on": "●",
+    "tangent": "◡", "equal": "=", "midpoint": "M", "arc_midpoint": "M", "concentric": "◎", "fix": "⚓", "projected": "⇩", "intersected": "∩", "point_on": "●",
     "symmetric": "⋈", "normal": "⊾",
 }
+
+# Projected and intersected geometry is badged with the icon of the tool that made it (#160), so there is one
+# icon for each, and yours from the icons folder (use.png, use_intersect.png) is the badge too.
+BADGE_ICONS = {"projected": "use", "intersected": "use_intersect"}
 
 
 # Every icon draw() makes (tests/test_user_icons.py checks this list is complete), so "Save the built-in icons"
@@ -1553,7 +1557,7 @@ BUILTIN_NAMES = (
 
 def builtin_names():
     """Every built-in icon name: the drawings and the sketch constraint glyphs."""
-    return set(BUILTIN_NAMES) | set(CONSTRAINT_GLYPHS)
+    return set(BUILTIN_NAMES) | (set(CONSTRAINT_GLYPHS) - set(BADGE_ICONS))
 
 
 def draw_constraint(name, p: QPainter, rect: QRectF):
@@ -1623,6 +1627,22 @@ def icon(name: str, size: int = 32) -> QIcon:
         if not ic.isNull():
             return ic
     return builtin_icon(name, size)
+
+
+def constraint_badge(name: str, px: int = 14):
+    """A sketch constraint's badge in the sketch (#160): its icon — yours, if the icons folder has one — as a pixmap
+    px across; None if there is nothing to draw it from (it is then written as its glyph)."""
+    if not name:
+        return None
+    name = BADGE_ICONS.get(name, name)
+    try:
+        ic = icon(name)
+    except Exception:
+        return None
+    if ic.isNull():
+        return None
+    pm = ic.pixmap(px, px)
+    return None if pm.isNull() else pm
 
 
 def export_builtin(names, folder, size=64) -> int:

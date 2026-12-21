@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from . import api as geom
 from . import kernel as K
 
-API_VERSION = 2            # 2: on_ready / on_shutdown and api.host
+API_VERSION = 3            # 2: on_ready / on_shutdown and api.host; 3: api.group
 PREFIX = "plugin:"
 
 FEATURES: dict = {}        # feature type ("plugin:<id>") -> FeatureSpec
@@ -181,6 +181,15 @@ class Api:
         """A line of help text in the dialog."""
         return {"t": "info", "key": "_note_%x" % (hash(text) & 0xffffff), "text": (lambda p, s=text: s)}
 
+    @staticmethod
+    def group(label, fields, collapsed=False):
+        """A heading in the dialog that folds its fields away and back (#166), for a feature with many settings.
+        collapsed=True starts it folded; the dialog then remembers how it was last left."""
+        fields = list(fields)
+        if any(isinstance(f, dict) and f.get("t") == "group" for f in fields):
+            raise ValueError("A group can't hold another group")
+        return {"t": "group", "label": str(label), "collapsed": bool(collapsed), "fields": fields}
+
     # -- registering
     def add_feature(self, id, label, build, fields=(), boolean=True, help=""):
         """A parametric feature. build(ctx) returns a solid (or a list of them); with boolean=True the dialog
@@ -189,7 +198,7 @@ class Api:
         ftype = PREFIX + str(id)
         if ftype in FEATURES and FEATURES[ftype].plugin != self._info.name:
             raise ValueError(f"Another plugin ({FEATURES[ftype].plugin}) already adds a feature called '{id}'")
-        spec = FeatureSpec(ftype, str(label), build, list(fields), self._info.name, bool(boolean), help)
+        spec = FeatureSpec(ftype, str(label), build, _flatten(fields), self._info.name, bool(boolean), help)
         FEATURES[ftype] = spec
         self._info.features.append(ftype)
         _register_feature_type(spec)
@@ -218,6 +227,20 @@ class Api:
     def host(self) -> "Host":
         """The running app: its open documents (see Host). Only useful once on_ready has been called."""
         return Host()
+
+
+def _flatten(fields) -> list:
+    """A feature's fields as one list: a group (api.group) becomes its heading, then its fields, each marked with
+    the heading's key."""
+    out = []
+    for f in fields:
+        if isinstance(f, dict) and f.get("t") == "group":
+            key = "_group_%d" % sum(1 for g in out if g["t"] == "group")
+            out.append({"t": "group", "key": key, "label": f["label"], "collapsed": f.get("collapsed", False)})
+            out += [{**g, "group": key} for g in f["fields"]]
+        else:
+            out.append(f)
+    return out
 
 
 def _register_feature_type(spec: FeatureSpec):

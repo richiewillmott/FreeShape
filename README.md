@@ -5,7 +5,7 @@ account, no public-by-default designs.
 
 ![FreeShape demo: change a number and the part rebuilds, sketch lines that become surfaces and then a solid, a gear train that turns and explodes, stress and heat simulation, and a 2D drawing](docs/images/freeshape_demo.gif)
 
-**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.2](docs/releases/3.2.0.md)
+**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.3](docs/releases/3.3.0.md)
 
 ## Why
 
@@ -31,6 +31,8 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
   PNG pictures with a transparent background.
 - **Plugins and scripts** — Gridfinity bins, timing pulleys, gears, laser-cut boxes and more, or write your own in
   Python ([PLUGINS.md](PLUGINS.md)).
+- **In your language** — English, German, Spanish, French, Italian, Japanese, Russian or Simplified Chinese
+  (View ▸ Language).
 
 | Part Studio | Assemblies | Drawings |
 |:---:|:---:|:---:|
@@ -38,18 +40,19 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |    **Sheet metal** | **Stress simulation** | **Heat simulation** |
 | ![A sheet metal part and its flat pattern](docs/images/sheet_metal.png) | ![Stress simulation: an aluminium bracket held by its bolt hole, 400 N on its base, coloured by von Mises stress with a safety factor of 2.1](docs/images/simulation_stress.png) | ![Heat simulation: a finned aluminium heatsink with 15 W into its pad, in still air, coloured by temperature, 3.71 °C/W](docs/images/simulation_heat.png) |
 
-## New in 3.2
+## New in 3.3
 
-- **Frames** — structural members along sketches, curves and edges: square, rectangular and round tube, angles,
-  channels, IPE / HEA / HEB beams, bars, or your own sketch profile, with miter, butt or coped corners. Trim them
-  against each other, add gussets and end caps, and get a cut list with lengths and end angles to copy or export.
-- **Your own toolbar** — right-click a toolbar to put its tools in your own order, group them under ▾ buttons and
-  add dividers; each toolbar keeps its layout.
-- **Tab groups** — keep related Part Studios, Assemblies and Drawings together under one button on the tab strip.
-- **Onshape habits** — a Preview slider in every feature; in a sketch, pick areas, a Revolve axis or a Sweep path
-  first and then press the tool; a click in a number box selects its value; dragged sketch points snap and join.
+- **Seven more languages** — German, Spanish, French, Italian, Japanese, Russian and Simplified Chinese, from
+  View ▸ Language. Native speakers' corrections are welcome ([TRANSLATING.md](docs/TRANSLATING.md)).
+- **Sketches that follow the model** — edges brought in with Use or Intersect move with their part when it changes.
+- **Dimensions as in Onshape** — driven (reference) dimensions, angles measured in the corner you place them in,
+  and labels that move with their shapes; Ctrl+C / Ctrl+V inside a sketch.
+- **Picking and speed** — clean picks where parts touch, Select other… with a feature open, Shift+Enter to accept
+  and start another of the same feature, and fillets that remember their size.
+- **Fewer silent failures** — fillets with lost edges, shells next to rounds, drafts and mirrored parts now work or
+  say why.
 
-[Release notes](docs/releases/3.2.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
+[Release notes](docs/releases/3.3.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 
@@ -75,9 +78,10 @@ or installed, and *Help* turns it off.
 ## Know Onshape? You already know FreeShape
 
 Right-drag rotates, middle-drag pans, the wheel zooms. Select a plane and press `Shift+S` to sketch; `L`, `R`,
-`C`, `D` draw lines, rectangles, circles and dimensions. `S` opens your tools at the mouse, `Tab` picks what's
-behind, `P` hides the planes. Double-click any feature to edit it, and drag the rollback bar through history. Type
-`#name` in any box to use a variable.
+`C`, `D` draw lines, rectangles, circles and dimensions. `S` opens your tools at the mouse, `Tab` or `` ` ``
+(Select other…) picks what's behind, `P` hides the planes. `Enter` accepts a feature and `Shift+Enter` accepts it and
+starts another. Double-click any feature to edit it, and drag the rollback bar through history. Type `#name` in any
+box to use a variable.
 
 Everything else — every tool, key and option — is in the **[user guide](docs/USER_GUIDE.md)**. Option-by-option
 progress against Onshape is tracked in [FEATURE_PARITY.md](FEATURE_PARITY.md).
@@ -92,8 +96,8 @@ FreeShape is a capable tool for hobby, prototyping and small-business work, not 
 - faces and edges an Extrude or Revolve made are tracked by name, like Onshape's (after the sketch curve each came
   from), and sketch regions by the curves around them, so resizing, holes, notches or a line drawn into a sketch
   afterwards carry through. Faces other features made (fillet rounds, holes) are still re-found by geometry, so a
-  drastic change can occasionally make a feature on them need re-picking (it turns red rather than using the wrong
-  edge).
+  drastic change can occasionally make a feature on them need re-picking: a fillet or chamfer then keeps the edges
+  it can still find and turns orange, other features turn red, rather than using the wrong edge.
 
 The full list is in the [user guide](docs/USER_GUIDE.md#honest-limits).
 

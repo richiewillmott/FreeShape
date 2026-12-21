@@ -19,10 +19,12 @@ from .. import kernel as K
 from .. import units as U
 from .. import features as F
 from .. import frames as FR
+from .. import i18n
+from ..i18n import N_, filled, tr
 from ..document import Document
 from ..assembly import AssemblyDoc
 from ..drawing import DrawingDoc
-from ..sketch import Sketch
+from ..sketch import Sketch, DIMENSIONS
 from . import theme
 from . import filedlg
 from .icons import icon
@@ -36,6 +38,9 @@ from .numparse import fmt
 from .assembly_ui import AssemblyController
 
 APP_NAME = "FreeShape"
+# the standard views, by the names the viewport knows them by (Shift+1 to 7 for the first seven)
+VIEWS = (N_("Front"), N_("Back"), N_("Left"), N_("Right"), N_("Top"), N_("Bottom"), N_("Isometric"), N_("Dimetric"),
+         N_("Trimetric"))
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 
 
@@ -285,18 +290,18 @@ class MainWindow(QMainWindow):
         tl.setSpacing(0)
         plus = QToolButton()
         plus.setText("+")
-        plus.setToolTip("Create a Part Studio, an Assembly, a Drawing or a Group of tabs")
+        plus.setToolTip(tr("Create a Part Studio, an Assembly, a Drawing or a Group of tabs"))
         plus.setFixedSize(40, 32)
         plus.setStyleSheet("QToolButton { font-size: 20px; color: #3b4250; border: none; border-right: 1px solid #d5d9de;"
                            " border-radius: 0; background: #eef0f3; }"
                            "QToolButton:hover { background: #e3e8ef; }")
         plus.setPopupMode(QToolButton.InstantPopup)
         pm = QMenu(plus)
-        pm.addAction(icon("part", 16), "Create Part Studio", self.new_doc)
-        pm.addAction(icon("assembly", 16), "Create Assembly", self.new_assembly)
-        pm.addAction(icon("drawing", 16), "Create Drawing…", lambda: self.new_drawing())
+        pm.addAction(icon("part", 16), tr("Create Part Studio"), self.new_doc)
+        pm.addAction(icon("assembly", 16), tr("Create Assembly"), self.new_assembly)
+        pm.addAction(icon("drawing", 16), tr("Create Drawing…"), lambda: self.new_drawing())
         pm.addSeparator()
-        pm.addAction(icon("new_folder", 16), "Create Group…", lambda: self.tab_groups.new_group())
+        pm.addAction(icon("new_folder", 16), tr("Create Group…"), lambda: self.tab_groups.new_group())
         plus.setMenu(pm)
         self._plus_menu = pm
         tl.addWidget(plus)
@@ -307,9 +312,9 @@ class MainWindow(QMainWindow):
         tl.addStretch(0)
         self.units_label = QToolButton()               # Units: millimetre ▾ — this document's length unit
         self.units_label.setObjectName("unitsButton")
-        self.units_label.setText("Units: millimetre ▾")
-        self.units_label.setToolTip("The unit lengths are shown and typed in, for this document. A bare number you "
-                                    "type is in this unit; '25 mm' or '1 in' always work.")
+        self.units_label.setText(tr("Units: {unit} ▾").format(unit=tr("millimetre")))
+        self.units_label.setToolTip(tr("The unit lengths are shown and typed in, for this document. A bare number you "
+                                    "type is in this unit; '25 mm' or '1 in' always work."))
         self.units_label.setPopupMode(QToolButton.InstantPopup)
         um = QMenu(self.units_label)
         um.aboutToShow.connect(lambda m=um: self._fill_units_menu(m))
@@ -390,14 +395,14 @@ class MainWindow(QMainWindow):
         h.addSpacing(10)
         home_btn = QToolButton()
         home_btn.setObjectName("menuButton")
-        home_btn.setText("⌂  Home")
-        home_btn.setToolTip("Home — new projects and recent files")
+        home_btn.setText(tr("⌂  Home"))
+        home_btn.setToolTip(tr("Home — new projects and recent files"))
         home_btn.clicked.connect(lambda: self.show_home() if self.main_stack.currentIndex() == 0 else self.show_workspace())
         self.home_btn = home_btn
         h.addWidget(home_btn)
         menu_btn = QToolButton()
         menu_btn.setObjectName("menuButton")
-        menu_btn.setText("☰  Document")
+        menu_btn.setText(tr("☰  Document"))
         menu_btn.setPopupMode(QToolButton.InstantPopup)
         m = QMenu(menu_btn)
         self._add_action(m, "New Part Studio", self.new_doc, "Ctrl+N")
@@ -433,12 +438,12 @@ class MainWindow(QMainWindow):
         h.addWidget(menu_btn)
         view_btn = QToolButton()
         view_btn.setObjectName("menuButton")
-        view_btn.setText("View")
+        view_btn.setText(tr("View"))
         view_btn.setPopupMode(QToolButton.InstantPopup)
         vm = QMenu(view_btn)
-        for i, name in enumerate(("Front", "Back", "Left", "Right", "Top", "Bottom", "Isometric"), 1):
+        for i, name in enumerate(VIEWS[:7], 1):
             self._add_action(vm, name, lambda _=False, n=name: self.viewport.set_standard_view(n), f"Shift+{i}")
-        for name in ("Dimetric", "Trimetric"):
+        for name in VIEWS[7:]:
             self._add_action(vm, name, lambda _=False, n=name: self.viewport.set_standard_view(n))
         vm.addSeparator()
         self.act_prev_view = self._add_action(vm, "Previous view", lambda: self.viewport.previous_view(), "Alt+Left")
@@ -461,9 +466,9 @@ class MainWindow(QMainWindow):
         from PySide6.QtGui import QActionGroup as _AG
         rgrp = _AG(self)
         self.orbit_actions = {}
-        for mode, label in (("cursor", "The point under the mouse (model centre over empty space)"),
-                            ("centre", "The centre of the model"), ("origin", "The origin")):
-            a = QAction(label, self)
+        for mode, label in (("cursor", N_("The point under the mouse (model centre over empty space)")),
+                            ("centre", N_("The centre of the model")), ("origin", N_("The origin"))):
+            a = QAction(tr(label), self)
             a.setCheckable(True)
             a.triggered.connect(lambda _=False, md=mode: self.set_orbit_mode(md))
             rgrp.addAction(a)
@@ -477,7 +482,7 @@ class MainWindow(QMainWindow):
         mgrp = _AG(self)
         self.nav_actions = {}
         for key, st in NS.STYLES.items():
-            a = QAction(st["label"], self)
+            a = QAction(tr(st["label"]), self)
             a.setCheckable(True)
             a.triggered.connect(lambda _=False, k=key: self.set_nav_style(k))
             mgrp.addAction(a)
@@ -487,7 +492,7 @@ class MainWindow(QMainWindow):
         zgrp = _AG(self)
         self.zoom_actions = {}
         for key, label, _v in NS.ZOOM_SPEEDS:
-            a = QAction(label, self)
+            a = QAction(tr(label), self)
             a.setCheckable(True)
             a.triggered.connect(lambda _=False, k=key: self.set_zoom_speed(k))
             zgrp.addAction(a)
@@ -498,35 +503,46 @@ class MainWindow(QMainWindow):
         from PySide6.QtGui import QActionGroup
         grp = QActionGroup(self)
         self.theme_actions = {}
-        for mode, label in (("light", "Light"), ("dark", "Dark")):
-            a = QAction(label, self)
+        for mode, label in (("light", N_("Light")), ("dark", N_("Dark"))):
+            a = QAction(tr(label), self)
             a.setCheckable(True)
             a.triggered.connect(lambda _=False, md=mode: self.set_theme(md))
             grp.addAction(a)
             tm.addAction(a)
             self.theme_actions[mode] = a
+        lm = submenu(vm, "Language")
+        lgrp = QActionGroup(self)
+        self.language_actions = {}
+        for code in i18n.languages():
+            a = QAction(i18n.menu_name(code), self)
+            a.setCheckable(True)
+            a.setChecked(code == i18n.chosen(self.settings))
+            a.triggered.connect(lambda _=False, c=code: self.set_language(c))
+            lgrp.addAction(a)
+            lm.addAction(a)
+            self.language_actions[code] = a
         vm.addSeparator()
         self._add_action(vm, "Customize toolbar…", self.customize_toolbar)
         self._add_action(vm, "Customize the S menu…", self.customize_s_menu)
         im = submenu(vm, "Icons")
-        im.addAction("Open my icons folder…", self.open_icons_folder)
-        im.addAction("Save the built-in icons there (to start from)", self.export_icons)
-        im.addAction("Reload icons", self.reload_icons)
+        im.addAction(tr("Open my icons folder…"), self.open_icons_folder)
+        im.addAction(tr("Save the built-in icons there (to start from)"), self.export_icons)
+        im.addAction(tr("Reload icons"), self.reload_icons)
         view_btn.setMenu(vm)
         h.addWidget(view_btn)
         # ---- what a click / box selection may pick: vertices, edges, faces, solids, sketches, planes
         self.sel_btn = QToolButton()
         self.sel_btn.setObjectName("menuButton")
-        self.sel_btn.setText("Select")
-        self.sel_btn.setToolTip("Choose which kinds of things can be selected (vertices, edges, faces …)")
+        self.sel_btn.setText(tr("Select"))
+        self.sel_btn.setToolTip(tr("Choose which kinds of things can be selected (vertices, edges, faces …)"))
         self.sel_btn.setPopupMode(QToolButton.InstantPopup)
         selm = QMenu(self.sel_btn)
         self.sel_actions = {}
         for key, label, kinds, on in (
-                ("vertex", "Vertices", ("vertex", "sketch_point"), True), ("edge", "Edges", ("edge",), True),
-                ("face", "Faces", ("face",), True), ("part", "Solids (whole parts)", ("part",), False),
-                ("sketch", "Sketches", ("sketch_line", "region"), True), ("plane", "Planes", ("plane",), True)):
-            a = QAction(label, self)
+                ("vertex", N_("Vertices"), ("vertex", "sketch_point"), True), ("edge", N_("Edges"), ("edge",), True),
+                ("face", N_("Faces"), ("face",), True), ("part", N_("Solids (whole parts)"), ("part",), False),
+                ("sketch", N_("Sketches"), ("sketch_line", "region"), True), ("plane", N_("Planes"), ("plane",), True)):
+            a = QAction(tr(label), self)
             a.setCheckable(True)
             a.setChecked(on)
             a.setData(kinds)
@@ -534,14 +550,14 @@ class MainWindow(QMainWindow):
             selm.addAction(a)
             self.sel_actions[key] = a
         selm.addSeparator()
-        ra = QAction("Reset to default", self)
+        ra = QAction(tr("Reset to default"), self)
         ra.triggered.connect(self._reset_selection_filter)
         selm.addAction(ra)
         self.sel_btn.setMenu(selm)
         h.addWidget(self.sel_btn)
         self.help_btn = QToolButton()
         self.help_btn.setObjectName("menuButton")
-        self.help_btn.setText("Help")
+        self.help_btn.setText(tr("Help"))
         self.help_btn.setPopupMode(QToolButton.InstantPopup)
         hm = QMenu(self.help_btn)
         self._add_action(hm, "Keyboard shortcuts", self.show_shortcuts)
@@ -556,27 +572,30 @@ class MainWindow(QMainWindow):
         h.addWidget(self.help_btn)
         search_btn = QToolButton()
         search_btn.setObjectName("menuButton")
-        search_btn.setText("Search tools…")
+        search_btn.setText(tr("Search tools…"))
         search_btn.setIcon(icon("search"))
-        search_btn.setToolTip("Find a tool by name (Alt+C or Ctrl+Space)")
+        search_btn.setToolTip(tr("Find a tool by name (Alt+C or Ctrl+Space)"))
         search_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         search_btn.clicked.connect(self.open_command_search)
         h.addWidget(search_btn)
         h.addSpacing(16)
-        self.doc_label = QLabel("Untitled document")
+        self.doc_label = QLabel(tr("Untitled document"))
         self.doc_label.setObjectName("docname")
         h.addWidget(self.doc_label)
-        h.addStretch(1)
-        hint = QLabel("Right-drag: rotate · Middle-drag: pan · Wheel: zoom")
+        hint = QLabel(tr("Right-drag: rotate · Middle-drag: pan · Wheel: zoom"))
         hint.setObjectName("muted")
-        h.addWidget(hint)
+        hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # (gives way first when the window is narrow)
+        h.addWidget(hint, 1)
         return bar
 
     # ------------------------------------------------------------------ command search
     def _palette_commands(self):
         from .palette import Command
         F_ = self.start_feature
-        C = lambda key, name, desc, fn, kw="", grp="Feature": Command(key, name, desc, fn, kw, grp)
+        # (translated here; the English name still finds the tool)
+        C = lambda key, name, desc, fn, kw="", grp="Feature": Command(      # noqa: E731
+            key, tr(name), tr(desc), fn, kw if tr(name) == name else f"{kw} {name}", tr(grp))
         cmds = [
             C("sketch", "Sketch", "Draw 2D profiles on a plane or a flat face. With vertices, edges or faces selected "
               "that define a plane, the plane is made for you.", lambda: self.start_sketch(), "draw 2d profile"),
@@ -695,11 +714,13 @@ class MainWindow(QMainWindow):
             C("iso", "Isometric view", "Look at the model from the isometric corner (Shift+7).",
               lambda: self.viewport.set_standard_view("Isometric"), "", "View"),
         ]
-        for i, name in enumerate(("Front", "Back", "Left", "Right", "Top", "Bottom"), 1):
-            cmds.append(C("iso", f"{name} view", f"Look at the model from the {name.lower()} (Shift+{i}).",
+        for i, name in enumerate(VIEWS[:6], 1):
+            cmds.append(C("iso", filled(N_("{name} view"), name=tr(name)),
+                          filled(N_("Look at the model from the {name} (Shift+{i})."), name=tr(name).lower(), i=i),
                           lambda n=name: self.viewport.set_standard_view(n), "", "View"))
-        for name in ("Dimetric", "Trimetric"):
-            cmds.append(C("iso", f"{name} view", f"Look at the model from the {name.lower()} corner.",
+        for name in VIEWS[7:]:
+            cmds.append(C("iso", filled(N_("{name} view"), name=tr(name)),
+                          filled(N_("Look at the model from the {name} corner."), name=tr(name).lower()),
                           lambda n=name: self.viewport.set_standard_view(n), "", "View"))
         cmds += [
             C("iso", "Previous view", "Go back to the view before (Alt+Left).", lambda: self.viewport.previous_view(),
@@ -714,7 +735,7 @@ class MainWindow(QMainWindow):
               self.graphics_preferences, "display settings render", "View"),
         ]
         for key, label in RENDER_MODES:
-            cmds.append(C("iso", label, f"Draw the parts {label.lower()}.",
+            cmds.append(C("iso", label, filled(N_("Draw the parts {mode}."), mode=tr(label).lower()),
                           lambda k=key: self.set_display("render_mode", k), "render display mode", "View"))
         return cmds
 
@@ -756,7 +777,7 @@ class MainWindow(QMainWindow):
         vp = self.viewport
         is_default = all(a.isChecked() == self.SELECT_DEFAULTS[k] for k, a in self.sel_actions.items())
         vp.user_filter = None if is_default else kinds
-        self.sel_btn.setText("Select" if is_default else "Select •")
+        self.sel_btn.setText(tr("Select") + ("" if is_default else " •"))
         # drop anything already selected that can no longer be selected
         managed = {k for a in self.sel_actions.values() for k in a.data()}
         keep = [pk for pk in vp.selection if pk.kind not in managed or vp._allowed(pk.kind)]
@@ -773,7 +794,8 @@ class MainWindow(QMainWindow):
         self._selection_filter_changed()
 
     def _add_action(self, menu, text, slot, shortcut=None):
-        a = QAction(text, self)
+        """A menu entry; its text is translated here."""
+        a = QAction(tr(text), self)
         if shortcut:
             a.setShortcut(QKeySequence(shortcut))
             a.setShortcutContext(Qt.WindowShortcut)
@@ -783,6 +805,8 @@ class MainWindow(QMainWindow):
         return a
 
     def _tb(self, layout, name, tip, slot, checkable=False):
+        """A toolbar button; its tip is translated here."""
+        tip = tr(tip)
         b = QToolButton()
         b.setIcon(icon(name))
         b.setProperty("icon_name", name)
@@ -798,6 +822,7 @@ class MainWindow(QMainWindow):
     def _tb_group(self, layout, items):
         """A toolbar button with a ▾ menu, like Onshape's: the arrow lists the tools, and the button shows and runs
         the one picked from it last (at first, the first one). items: (icon name, tooltip, slot). Returns it."""
+        items = [(n, tr(tip), slot) for n, tip, slot in items]
         name0, tip0, slot0 = items[0]
         current = {"slot": slot0}
         b = self._tb(layout, name0, tip0, lambda: current["slot"]())
@@ -839,7 +864,8 @@ class MainWindow(QMainWindow):
         h.addWidget(_sep())
         sk = self._tb(h, "sketch", "Sketch (Shift+S) — select a plane or flat face first, or pick one after",
                       lambda: self.start_sketch())
-        sk.setText("Sketch")
+        sk.setText(tr("Sketch"))
+        sk.setProperty("command_id", "sketch")
         sk.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         sk.setObjectName("sketchButton")
         h.addWidget(_sep())
@@ -947,7 +973,7 @@ class MainWindow(QMainWindow):
         pm.aboutToShow.connect(lambda m=pm: plugin_ui.fill_menu(m, self))
         self.plugin_btn.setMenu(pm)
         self.config_box = QComboBox()
-        self.config_box.setToolTip("The configuration shown")
+        self.config_box.setToolTip(tr("The configuration shown"))
         self.config_box.setMinimumWidth(110)
         self.config_box.activated.connect(lambda i: self.doc.set_active_config(i) if self.doc is not None and
                                           hasattr(self.doc, "set_active_config") else None)
@@ -977,7 +1003,7 @@ class MainWindow(QMainWindow):
         from ..assembly import MATE_TYPES
         for t, (label, tip) in MATE_TYPES.items():
             key = {"fastened": " (Shift+F)", "revolute": " (Shift+R)", "slider": " (Shift+L)"}.get(t, "")
-            self._tb(h, "m_" + t, f"{label} mate{key} — {tip}", lambda _=False, tt=t: a.start_mate(tt))
+            self._tb(h, "m_" + t, tr("{name} mate").format(name=tr(label)) + f"{key} — {tr(tip)}", lambda _=False, tt=t: a.start_mate(tt))
         h.addWidget(_sep())
         self._tb(h, "move", "Move / rotate the selected parts by exact amounts", lambda: a.start_move())
         self._tb(h, "fix", "Fix / unfix the selected parts", self._asm_toggle_fix)
@@ -1101,7 +1127,7 @@ class MainWindow(QMainWindow):
             keys = {"coincident": " (I)", "horizontal": " (H)", "vertical": " (V)", "equal": " (E)", "tangent": " (T)",
                     "parallel": " (B)", "perpendicular": " (Shift+L)", "concentric": " (Shift+O)",
                     "midpoint": " (Shift+M)", "symmetric": " (Shift+Q)", "fix": " (Shift+J)"}
-            b = self._tb(h, name, label + keys.get(name, "") + " — " + CONSTRAINT_TOOLS[name],
+            b = self._tb(h, name, tr(label) + keys.get(name, "") + " — " + tr(CONSTRAINT_TOOLS[name]),
                          lambda _=False, n=name: self._sk_tool(n), checkable=True)
             self._sketch_buttons[name] = b
         h.addWidget(_sep())
@@ -1133,7 +1159,8 @@ class MainWindow(QMainWindow):
             ("revolve", "Revolve this sketch (Shift+W) — a straight line picked first is the axis"),
             ("sweep", "Sweep this sketch — curves picked first (joined end to end) are the path"))])
         done = QToolButton()
-        done.setText("✓  Finish sketch")
+        done.setText(tr("✓  Finish sketch"))
+        done.setProperty("command_id", "finish_sketch")
         done.setStyleSheet("QToolButton { background:%s; color:white; font-weight:600; padding:5px 12px; border-radius:4px; }"
                            "QToolButton:hover { background:%s; }" % (theme.ACCENT, theme.ACCENT_DARK))
         done.clicked.connect(self.finish_sketch)
@@ -1175,6 +1202,7 @@ class MainWindow(QMainWindow):
     def _sk_group(self, layout, items):
         """Sketch tools that share one button (rectangle / centre rectangle / hexagon …): the button shows the
         variant used last and clicking it starts that one again; ▾ lists them all."""
+        items = [(n, tr(tip)) for n, tip in items]
         icon_of = {"text": "sk_text"}
         b = self._tb(layout, icon_of.get(items[0][0], items[0][0]), items[0][1],
                      lambda: self._sk_tool(b.property("current")), checkable=True)
@@ -1346,10 +1374,11 @@ class MainWindow(QMainWindow):
                 shape = vp.part_shapes.get(pk.key[0])
                 where = part_name(pk.key[0])
                 if pk.kind == "face":
-                    info = K.face_info(K.faces(shape)[pk.key[1]])
+                    face = K.faces(shape)[pk.key[1]]
+                    info = K.face_info(face)
                     kind = {0: "flat", 1: f"cylinder Ø{U.num(2 * info.get('r', 0))}", 2: "cone", 3: "sphere",
                             4: "torus"}.get(info.get("type"), "curved")
-                    n = info.get("n")
+                    n = K.outward_normal(face)
                     if n is not None:                    # which way a flat face looks, to tell them apart
                         n = np.asarray(n, float)
                         i = int(np.argmax(np.abs(n)))
@@ -1379,16 +1408,25 @@ class MainWindow(QMainWindow):
 
     def _select_other_menu(self, x, y, parent=None):
         """The menu of everything under (x, y); hovering an entry highlights it, choosing it adds it to the
-        selection. None if there is nothing (or only one thing) there."""
+        selection — or, with a feature open, does what a click on it would: into (or, if it's there, out of) the
+        box being picked for (#112). None if there is nothing (or only one thing) there."""
         vp = self.viewport
-        items = vp.pick_all(x, y)
+        dlg = self.dialog if self.mode == "dialog" and self.dialog is not None else None
+        kinds = set(vp.select_filter) if dlg is not None and vp.select_filter else None
+        items = vp.pick_all(x, y, kinds)                 # (with kinds given, the boxes' own highlights are left out)
         if not items:
             return None
         m = QMenu(parent or self)
-        m.setTitle("Select other…")
+        m.setTitle(tr("Select other…"))
         acts = {}
+        box = getattr(dlg, "active_field", None) if dlg is not None else None
         for pk in items:
-            a = m.addAction(self._pick_label(pk))
+            label = self._pick_label(pk)
+            if box is not None:
+                item = pick_to_item(vp, pk, box.want)
+                if item is not None and box.has(item):
+                    label = "✓ " + label                 # already in the box (choosing it takes it out, as a click)
+            a = m.addAction(label)
             acts[id(a)] = pk
 
         def hovered(a):
@@ -1401,7 +1439,14 @@ class MainWindow(QMainWindow):
 
         def chosen(a):
             pk = acts.get(id(a))
-            if pk is not None and pk not in vp.selection:
+            if pk is None:
+                return
+            if dlg is not None:
+                if self.dialog is dlg and vp.pick_handler is not None:
+                    vp.last_click = (float(x), float(y))
+                    vp.pick_handler(pk)
+                return
+            if pk not in vp.selection:
                 vp.set_selection(list(vp.selection) + [pk])
         m.hovered.connect(hovered)
         m.triggered.connect(chosen)
@@ -1411,6 +1456,8 @@ class MainWindow(QMainWindow):
     def select_other_at_cursor(self):
         """` (back quote), as Onshape: list everything selectable under the mouse."""
         if self.mode == "sketch" or self.is_dwg:
+            return
+        if self.mode not in ("idle", "dialog"):
             return
         xy = getattr(self.viewport, "_cursor_xy", None)
         if xy is None:
@@ -1436,14 +1483,14 @@ class MainWindow(QMainWindow):
                     sel.append(q)
             vp.set_selection(sel)
         if pk.kind == "face":
-            m.addAction("Select tangent-connected faces", lambda: add("face", ST.tangent_faces(shape, i)))
-            m.addAction("Select adjacent faces", lambda: add("face", ST.connected_faces(shape, i)))
-            m.addAction("Select faces of the same size", lambda: add("face", ST.same_faces(shape, i)))
-            m.addAction("Select edges of this face", lambda: add("edge", ST.face_edges(shape, i)))
+            m.addAction(tr("Select tangent-connected faces"), lambda: add("face", ST.tangent_faces(shape, i)))
+            m.addAction(tr("Select adjacent faces"), lambda: add("face", ST.connected_faces(shape, i)))
+            m.addAction(tr("Select faces of the same size"), lambda: add("face", ST.same_faces(shape, i)))
+            m.addAction(tr("Select edges of this face"), lambda: add("edge", ST.face_edges(shape, i)))
         elif pk.kind == "edge":
-            m.addAction("Select tangent-connected edges", lambda: add("edge", ST.tangent_edges(shape, i)))
-            m.addAction("Select loop", lambda: add("edge", ST.edge_loop(shape, i)))
-            m.addAction("Select edges of the same size", lambda: add("edge", ST.same_edges(shape, i)))
+            m.addAction(tr("Select tangent-connected edges"), lambda: add("edge", ST.tangent_edges(shape, i)))
+            m.addAction(tr("Select loop"), lambda: add("edge", ST.edge_loop(shape, i)))
+            m.addAction(tr("Select edges of the same size"), lambda: add("edge", ST.same_edges(shape, i)))
 
     # ================================================================== doc → view
     def _on_doc_changed(self):
@@ -1488,10 +1535,10 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{name} — {APP_NAME}")
         self._refresh_tab_title(self.doc)
         n = len(self.doc.state.parts)
-        self.left.parts_header.setText(f"Parts ({n})")
+        self.left.parts_header.setText(tr("Parts ({n})").format(n=n))
         self.left.set_parts_eye(n, n > 0 and set(self.doc.state.parts) <= set(self.doc.hidden_parts))
         self._refresh_config_box()
-        self.left.feat_header.setText(f"Features ({len(self.doc.features)})")
+        self.left.feat_header.setText(tr("Features ({n})").format(n=len(self.doc.features)))
         errs = len(self.doc.errors)
         if errs:
             self.status.showMessage(f"{errs} feature(s) failed to regenerate — hover them in the feature list for details")
@@ -1517,7 +1564,7 @@ class MainWindow(QMainWindow):
         self.left.features.populate(self.doc, editing, pending)
         state, made = getattr(self, "_preview_parts", None) or (None, ())
         self.left.parts.populate(self.doc, state, made)
-        self.left.parts_header.setText(f"Parts ({len((state or self.doc.state).parts)})")
+        self.left.parts_header.setText(tr("Parts ({n})").format(n=len((state or self.doc.state).parts)))
         self._sync_planes_action()
 
     def _planes_for(self, state):
@@ -1571,7 +1618,17 @@ class MainWindow(QMainWindow):
                                 if fid not in self.doc.hidden_features]
 
     # ================================================================== feature dialogs
-    def start_feature(self, ftype, edit_fid=None):
+    REMEMBERED = ("fillet", "chamfer")             # #164: new ones start with the last one's sizes
+
+    def _remembered(self, ftype) -> dict:
+        import json
+        try:
+            got = json.loads(str(self.settings.value("last/" + ftype, "") or "{}"))
+        except (TypeError, ValueError):
+            return {}
+        return got if isinstance(got, dict) else {}
+
+    def start_feature(self, ftype, edit_fid=None, settings=None):
         if self.is_asm or self.is_dwg:
             return
         if self.mode == "simulation":
@@ -1592,6 +1649,11 @@ class MainWindow(QMainWindow):
             pre = []
         else:
             feat = self.doc.make_feature(ftype)
+            if settings is None and ftype in self.REMEMBERED:
+                settings = self._remembered(ftype)
+            for k, v in (settings or {}).items():
+                if k in feat["params"]:                      # (only settings this feature type has)
+                    feat["params"][k] = copy.deepcopy(v)
             index = self.doc.insert_index()
             is_new = True
             pre = list(self.viewport.selection)
@@ -1607,6 +1669,8 @@ class MainWindow(QMainWindow):
 
     def show_preview(self, feature, index, overlays):
         st, err = self.doc.preview(feature, index)
+        self.preview_turned = feature.get("id") in st.turned      # a cut that went the other way (#143)
+        self.preview_warning = None if err else st.warnings.get(feature.get("id"))     # (#111)
         # what the feature makes or changes is drawn see-through while it's open, over the parts as they were before
         # it, which are what a click lands on (#109): a fillet's own round, or a copy a pattern has just made, can't
         # be picked into that feature
@@ -1624,7 +1688,7 @@ class MainWindow(QMainWindow):
             made = {pid for pid in st.parts if base is None or pid not in base.parts}
             self._preview_parts = (st, made)
             self.left.parts.populate(self.doc, st, made)
-            self.left.parts_header.setText(f"Parts ({len(st.parts)})")
+            self.left.parts_header.setText(tr("Parts ({n})").format(n=len(st.parts)))
             self.left.features.set_pending_name(feature.get("name"))
         # sketches a feature uses stay visible while it is open (one whose picks have all been taken out too, so
         # they can be picked again), and are seen and clicked through the parts in front of them: a cut's circle on
@@ -1660,6 +1724,10 @@ class MainWindow(QMainWindow):
                     used.add(r["sketch"])
             self.doc.hidden_features |= used
             self.doc.add_feature(f, d.index)
+            if f["type"] in self.REMEMBERED and not self.doc.errors.get(f["id"]):
+                import json
+                from .dialogs import settings_only
+                self.settings.setValue("last/" + f["type"], json.dumps(settings_only(f["params"])))
         else:
             self.doc.replace_feature(f)
         err = self.doc.errors.get(f["id"])
@@ -1705,6 +1773,7 @@ class MainWindow(QMainWindow):
         vp.pick_handler = None
         vp.select_filter = None
         vp.overlays = []
+        vp.overlay_item_colors = {}
         vp.overlay_focus = []
         vp.xray_sketches = set()
         vp.xray_pick = set()
@@ -1907,10 +1976,32 @@ class MainWindow(QMainWindow):
             self.dialog.set_status(f"Can't use that plane: {e}")
             return
         sk = Sketch.from_dict(feat["params"]["sketch"])
+        from ..sketch_links import follow_links
+        try:
+            if follow_links(sk, ctx["base"], plane):      # projected edges where their part's edges are now (#123)
+                sk.solve()
+        except K.KernelError:
+            pass
         self.sketcher = Sketcher(plane, sk, feat["id"], self._sketch_changed, self._sketch_tool_changed)
         self.sketcher.variables = dict(ctx["base"].vars)
         self.sketcher.variable_kinds = dict(getattr(ctx["base"], "var_kinds", {}))
         self.sketcher.on_new_variable = self._sketch_new_variable
+        base = ctx["base"]
+
+        def source_name(pid, base=base):
+            part = base.parts.get(pid)
+            if part is None:
+                return None
+            made = self.doc.feature(pid.split(":")[0]) if ":" in pid else None
+            return f"{part.name} ({made['name']})" if made else part.name
+
+        def source_shape(ref, kind, base=base):
+            if kind == "part":
+                part = base.parts.get(ref.get("part"))
+                return part.shape if part else None
+            return F.resolve(base, ref, kind)[1]
+        self.sketcher.source_name = source_name          # what a projected / intersected badge names (#123)
+        self.sketcher.source_shape = source_shape
         self._sketch_display_toggles()
         vp = self.viewport
         vp.sketcher = self.sketcher
@@ -2041,6 +2132,7 @@ class MainWindow(QMainWindow):
         self.sketcher = None
         vp = self.viewport
         vp.sketcher = None
+        vp.overlay_focus = []                            # (a projected badge's source, lit while hovered: #123)
         if any(pk.kind in ("edge", "vertex", "face") for pk in vp.selection):
             # parts' edges / faces picked inside the sketch were for Use (U): they mustn't carry into the next
             # feature as its pre-picks (#121)
@@ -2131,7 +2223,7 @@ class MainWindow(QMainWindow):
             if shape is None:
                 return None
             face = K.faces(shape)[pk.key[1]]
-            pl = K.planar_face_plane(face)
+            pl = K.planar_face_plane(face, outward=True)
             if pl is None:
                 return None
             # the face's straight edges, longest first: the view lines up with them
@@ -2170,7 +2262,9 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ display options (view cube menu)
     DISPLAY_DEFAULTS = {"render_mode": "shaded_edges", "hidden_edges": "removed", "tangent_edges": "visible",
                         "highlight_boundary": False, "high_quality": False, "perspective": False,
-                        "orient_on_sketch": True, "translucency": 0.3}
+                        "orient_on_sketch": True, "translucency": 0.3,
+                        "select_color": theme.rgb_hex(theme.DEFAULT_SELECT),
+                        "hover_color": theme.rgb_hex(theme.DEFAULT_HOVER)}
 
     def _load_display_settings(self):
         self.orient_on_sketch = True
@@ -2205,6 +2299,9 @@ class MainWindow(QMainWindow):
         elif key == "translucency":
             vp.translucency = float(min(max(value, 0.05), 0.95))
             vp.update()
+        elif key in ("select_color", "hover_color"):
+            theme.set_highlight(**{key[:-6]: value})
+            vp.update()
         else:
             old = getattr(vp, key)
             setattr(vp, key, value)
@@ -2222,22 +2319,22 @@ class MainWindow(QMainWindow):
         """The view cube's menu, as Onshape's: views, preferences, named / previous views, zoom, projection,
         render mode, hidden and tangent edges, quality, boundary edges and the section view."""
         vp = self.viewport
-        for name in ("Isometric", "Dimetric", "Trimetric"):
-            m.addAction(name, lambda _=False, n=name: vp.set_standard_view(n))
+        for name in VIEWS[6:]:
+            m.addAction(tr(name), lambda _=False, n=name: vp.set_standard_view(n))
         m.addSeparator()
-        m.addAction("Graphics preferences…", self.graphics_preferences)
+        m.addAction(tr("Graphics preferences…"), self.graphics_preferences)
         m.addSeparator()
-        m.addAction("Named views…", self.named_views_dialog)
-        a = m.addAction("Previous view", lambda: vp.previous_view())
+        m.addAction(tr("Named views…"), self.named_views_dialog)
+        a = m.addAction(tr("Previous view"), lambda: vp.previous_view())
         a.setEnabled(vp.has_previous_view())
         m.addSeparator()
-        m.addAction("Zoom to fit", lambda: vp.fit())
-        m.addAction("Zoom to window", lambda: vp.start_zoom_window())
+        m.addAction(tr("Zoom to fit"), lambda: vp.fit())
+        m.addAction(tr("Zoom to window"), lambda: vp.start_zoom_window())
         m.addSeparator()
         self._fill_display_menu(m, clear=False)
         if not self.is_asm and not self.is_dwg:
             m.addSeparator()
-            m.addAction(icon("section"), "Section view…", self.toggle_section)
+            m.addAction(icon("section"), tr("Section view…"), self.toggle_section)
 
     def _fill_display_menu(self, m, clear=True):
         """Projection, sketch orientation, render mode, hidden / tangent edges, quality and boundary edges."""
@@ -2248,7 +2345,7 @@ class MainWindow(QMainWindow):
                 old.deleteLater()          # submenus from the last fill (they're owned by m, so clear() keeps them)
 
         def check(menu, text, on, slot):
-            a = menu.addAction(text)
+            a = menu.addAction(tr(text))
             a.setCheckable(True)
             a.setChecked(bool(on))
             a.triggered.connect(lambda _=False: slot())
@@ -2335,38 +2432,67 @@ class MainWindow(QMainWindow):
         """Display settings in one place: render mode, edges, translucency, quality, projection, shine."""
         vp = self.viewport
         dlg = QDialog(self)
-        dlg.setWindowTitle("Graphics preferences")
+        dlg.setWindowTitle(tr("Graphics preferences"))
         from PySide6.QtWidgets import QCheckBox, QFormLayout, QSlider
         form = QFormLayout(dlg)
 
         def combo(options, current, key):
             cb = QComboBox()
             for k, label in options:
-                cb.addItem(label, k)
+                cb.addItem(tr(label), k)
             cb.setCurrentIndex(max(0, cb.findData(current)))
             cb.currentIndexChanged.connect(lambda _i: self.set_display(key, cb.currentData()))
             return cb
-        form.addRow("Render mode", combo(RENDER_MODES, vp.render_mode, "render_mode"))
-        form.addRow("Hidden edges", combo(HIDDEN_EDGES, vp.hidden_edges, "hidden_edges"))
-        form.addRow("Tangent edges", combo(TANGENT_EDGES, vp.tangent_edges, "tangent_edges"))
+        form.addRow(tr("Render mode"), combo(RENDER_MODES, vp.render_mode, "render_mode"))
+        form.addRow(tr("Hidden edges"), combo(HIDDEN_EDGES, vp.hidden_edges, "hidden_edges"))
+        form.addRow(tr("Tangent edges"), combo(TANGENT_EDGES, vp.tangent_edges, "tangent_edges"))
         sl = QSlider(Qt.Horizontal)
         sl.setRange(5, 95)
         sl.setValue(int(round(vp.translucency * 100)))
         sl.valueChanged.connect(lambda v: self.set_display("translucency", v / 100.0))
-        form.addRow("Translucent opacity", sl)
-        for label, key, cur in (("View in high quality", "high_quality", vp.high_quality),
-                                ("Highlight boundary edges", "highlight_boundary", vp.highlight_boundary),
-                                ("Perspective view", "perspective", vp.cam.perspective),
-                                ("Orient normal to sketch on edit", "orient_on_sketch", self.orient_on_sketch)):
-            c = QCheckBox(label)
+        form.addRow(tr("Translucent opacity"), sl)
+        for label, key, cur in ((N_("View in high quality"), "high_quality", vp.high_quality),
+                                (N_("Highlight boundary edges"), "highlight_boundary", vp.highlight_boundary),
+                                (N_("Perspective view"), "perspective", vp.cam.perspective),
+                                (N_("Orient normal to sketch on edit"), "orient_on_sketch", self.orient_on_sketch)):
+            c = QCheckBox(tr(label))
             c.setChecked(bool(cur))
             c.toggled.connect(lambda on, k=key: self.set_display(k, bool(on)))
             form.addRow("", c)
-        sh = QCheckBox("Shiny surfaces")
+        sh = QCheckBox(tr("Shiny surfaces"))
         sh.setChecked(vp.shiny)
         sh.toggled.connect(lambda on: self.set_shiny(on))
         form.addRow("", sh)
-        close = QPushButton("Close")
+        # #112: the highlight colours, for more contrast (Onshape's yellow and orange are hard to tell apart)
+        from PySide6.QtWidgets import QColorDialog
+        swatches = {}
+
+        def show(key):
+            c = theme.rgb_hex(theme.SELECT if key == "select_color" else theme.HOVER)
+            swatches[key].setStyleSheet(f"QPushButton {{ background: {c}; min-width: 60px; border: 1px solid #888; }}")
+            swatches[key].setToolTip(c)
+
+        def choose(key, title):
+            cur = QColor(theme.rgb_hex(theme.SELECT if key == "select_color" else theme.HOVER))
+            c = QColorDialog.getColor(cur, dlg, title)
+            if c.isValid():
+                self.set_display(key, c.name())
+                show(key)
+        for key, label in (("select_color", N_("Selected colour")), ("hover_color", N_("Under the mouse colour"))):
+            b = QPushButton()
+            b.clicked.connect(lambda _=False, k=key, t=tr(label): choose(k, t))
+            swatches[key] = b
+            show(key)
+            form.addRow(tr(label), b)
+
+        def reset():
+            for k in swatches:
+                self.set_display(k, self.DISPLAY_DEFAULTS[k])
+                show(k)
+        rb = QPushButton(tr("Default highlight colours"))
+        rb.clicked.connect(reset)
+        form.addRow("", rb)
+        close = QPushButton(tr("Close"))
         close.clicked.connect(dlg.accept)
         form.addRow("", close)
         dlg.exec()
@@ -2495,6 +2621,13 @@ class MainWindow(QMainWindow):
         if save:
             self.settings.setValue("theme", theme.MODE)
 
+    def set_language(self, code):
+        """View ▸ Language: kept for the next start (the windows already open stay as they are)."""
+        i18n.choose(self.settings, code)
+        if code != i18n.language():
+            QMessageBox.information(self, APP_NAME, tr("FreeShape will be in {language} the next time you start it.")
+                                    .format(language=i18n.language_name(code)))
+
     def _adapt_tree(self, root, include_root=True):
         """Re-colour inline widget styles (written with light colours) for the current theme."""
         widgets = ([root] if include_root else []) + root.findChildren(QWidget)
@@ -2564,7 +2697,7 @@ class MainWindow(QMainWindow):
             self._update_thumbnail()
         self._refresh_home()
         self.main_stack.setCurrentIndex(1)
-        self.doc_label.setText("Home")
+        self.doc_label.setText(tr("Home"))
         self.setWindowTitle(APP_NAME)
 
     def show_workspace(self):
@@ -2633,14 +2766,14 @@ class MainWindow(QMainWindow):
         m.clear()
         lst = [x for x in self._recent() if os.path.exists(x)]
         if not lst:
-            a = m.addAction("No recent documents")
+            a = m.addAction(tr("No recent documents"))
             a.setEnabled(False)
             return
         for path in lst:
             a = m.addAction(os.path.basename(path), lambda p=path: self.open_any(p))
             a.setToolTip(path)
         m.addSeparator()
-        m.addAction("Clear list", self._clear_recent)
+        m.addAction(tr("Clear list"), self._clear_recent)
 
     # ================================================================== autosave & recovery
     @staticmethod
@@ -2786,7 +2919,7 @@ class MainWindow(QMainWindow):
                 if pk.kind == "face":
                     shp = self.viewport.part_shapes.get(pk.key[0])
                     if shp is not None:
-                        chosen = K.planar_face_plane(K.faces(shp)[pk.key[1]])
+                        chosen = K.planar_face_plane(K.faces(shp)[pk.key[1]], outward=True)
                         if chosen is not None:
                             break
             for pk in self.viewport.selection if not self.is_asm else ():
@@ -3079,15 +3212,15 @@ class MainWindow(QMainWindow):
             return
         members = self.doc.folder_members(fo)
         m = QMenu(self)
-        m.addAction("Collapse" if info.get("open", True) else "Expand", lambda: self._toggle_folder(fo))
-        m.addAction("Rename…", lambda: self._rename_folder(fo))
+        m.addAction(tr("Collapse") if info.get("open", True) else tr("Expand"), lambda: self._toggle_folder(fo))
+        m.addAction(tr("Rename…"), lambda: self._rename_folder(fo))
         m.addSeparator()
         all_sup = all((self.doc.feature(i) or {}).get("suppressed") for i in members)
-        m.addAction("Unsuppress all" if all_sup else "Suppress all",
+        m.addAction(tr("Unsuppress all") if all_sup else tr("Suppress all"),
                     lambda: self.doc.set_folder_suppressed(fo, not all_sup))
-        m.addAction("Ungroup (keep the features)", lambda: self.doc.ungroup_folder(fo))
+        m.addAction(tr("Ungroup (keep the features)"), lambda: self.doc.ungroup_folder(fo))
         m.addSeparator()
-        m.addAction(f"Delete folder and its {len(members)} feature(s)", lambda: self._delete_features(members))
+        m.addAction(tr("Delete folder and its {n} feature(s)").format(n=len(members)), lambda: self._delete_features(members))
         m.exec(gpos)
 
     # ------------------------------------------------------------------ feature-list highlighting (like Onshape)
@@ -3391,54 +3524,59 @@ class MainWindow(QMainWindow):
             return
         m = QMenu(self)
         if kind == "std_plane":
-            m.addAction("New sketch", lambda: (self.viewport.set_selection([Pick("plane", ("std", fid))]),
+            m.addAction(tr("New sketch"), lambda: (self.viewport.set_selection([Pick("plane", ("std", fid))]),
                                                self.start_sketch()))
-            m.addAction("Normal to", lambda: self.viewport.normal_to(K.std_plane(fid)))
-            m.addAction("Show" if fid in self.doc.hidden_features else "Hide",
+            m.addAction(tr("Normal to"), lambda: self.viewport.normal_to(K.std_plane(fid)))
+            m.addAction(tr("Show") if fid in self.doc.hidden_features else tr("Hide"),
                         lambda: self.doc.toggle_feature_hidden(fid))
             m.exec(gpos)
             return
         f = self.doc.feature(fid)
         if f is None or self.mode != "idle":
             return
-        m.addAction("Edit…", lambda: self.edit_feature(fid))
+        m.addAction(tr("Edit…"), lambda: self.edit_feature(fid))
         if f["type"] == "cut_list":
-            m.addAction("Open table", lambda: self.show_cut_list(fid))
-        m.addAction("Rename…", lambda: self._rename_feature(fid))
+            m.addAction(tr("Open table"), lambda: self.show_cut_list(fid))
+        m.addAction(tr("Rename…"), lambda: self._rename_feature(fid))
         sel_ids = self.left.features.selected_feature_ids()
         copy_ids = sel_ids if fid in sel_ids else [fid]
-        m.addAction(f"Copy{' ' + str(len(copy_ids)) + ' features' if len(copy_ids) > 1 else ''}\tCtrl+C",
+        m.addAction((tr("Copy {n} features").format(n=len(copy_ids)) if len(copy_ids) > 1 else tr("Copy")) + "\tCtrl+C",
                     lambda: self.copy_features(copy_ids))
         if self._clipboard_features() is not None:
             idx_after = self.doc.feature_index(fid) + 1
-            m.addAction("Paste after this\tCtrl+V", lambda: self.paste_features(index=idx_after))
+            m.addAction(tr("Paste after this") + "\tCtrl+V", lambda: self.paste_features(index=idx_after))
         if f["type"] in ("sketch", "plane"):
             sel = [i for i in self.left.features.selected_feature_ids()
                    if (self.doc.feature(i) or {}).get("type") in ("sketch", "plane")]
             vis = sel if fid in sel and len(sel) > 1 else [fid]
             hide = any(i not in self.doc.hidden_features for i in vis)
-            n = f" {len(vis)} items" if len(vis) > 1 else ""
-            m.addAction(("Hide" if hide else "Show") + n, lambda: self.doc.set_features_hidden(vis, hide))
+            if len(vis) > 1:
+                text = (tr("Hide {n} items") if hide else tr("Show {n} items")).format(n=len(vis))
+            else:
+                text = tr("Hide") if hide else tr("Show")
+            m.addAction(text, lambda: self.doc.set_features_hidden(vis, hide))
         if f["type"] == "plane":
-            m.addAction("New sketch on plane", lambda: (self.viewport.set_selection([Pick("plane", ("plane", fid))]),
+            m.addAction(tr("New sketch on plane"), lambda: (self.viewport.set_selection([Pick("plane", ("plane", fid))]),
                                                         self.start_sketch()))
         m.addSeparator()
-        m.addAction("Unsuppress" if f.get("suppressed") else "Suppress",
+        m.addAction(tr("Unsuppress") if f.get("suppressed") else tr("Suppress"),
                     lambda: self.doc.set_suppressed(fid, not f.get("suppressed")))
         idx = self.doc.feature_index(fid)
-        m.addAction("Roll to here", lambda: (self.doc.checkpoint(), self.doc.set_rollback(idx + 1)))
+        m.addAction(tr("Roll to here"), lambda: (self.doc.checkpoint(), self.doc.set_rollback(idx + 1)))
         if self.doc.rollback is not None:
-            m.addAction("Roll to end", lambda: (self.doc.checkpoint(), self.doc.set_rollback(None)))
+            m.addAction(tr("Roll to end"), lambda: (self.doc.checkpoint(), self.doc.set_rollback(None)))
         m.addSeparator()
         ids = self.left.features.selected_feature_ids() or [fid]
         if fid not in ids:
             ids = [fid]
-        n = f" {len(ids)} features" if len(ids) > 1 else ""
-        m.addAction(icon("new_folder", 16), f"Add{n} to new folder", lambda: self._new_folder(ids))
+        many = len(ids) > 1
+        m.addAction(icon("new_folder", 16), tr("Add {n} features to new folder").format(n=len(ids)) if many
+                    else tr("Add to new folder"), lambda: self._new_folder(ids))
         if any((self.doc.feature(i) or {}).get("folder") for i in ids):
-            m.addAction(f"Remove{n} from folder", lambda: self._remove_from_folder(ids))
+            m.addAction(tr("Remove {n} features from folder").format(n=len(ids)) if many
+                        else tr("Remove from folder"), lambda: self._remove_from_folder(ids))
         m.addSeparator()
-        m.addAction("Delete", lambda: self._delete_features(ids))
+        m.addAction(tr("Delete"), lambda: self._delete_features(ids))
         err = self.doc.errors.get(fid)
         if err:
             m.addSeparator()
@@ -3493,34 +3631,34 @@ class MainWindow(QMainWindow):
         if len(ids) > 1:
             # several parts selected and one of them right-clicked: the menu acts on all of them, like Onshape
             self._add_hide_actions(m, ids)
-            m.addAction(f"Isolate {len(ids)} parts", lambda: self._isolate(ids))
-            m.addAction(f"Auto colour {len(ids)} parts", lambda: self._auto_color(ids))
-            m.addAction("Check interference", lambda: self.check_interference(ids))
+            m.addAction(tr("Isolate {n} parts").format(n=len(ids)), lambda: self._isolate(ids))
+            m.addAction(tr("Auto colour {n} parts").format(n=len(ids)), lambda: self._auto_color(ids))
+            m.addAction(tr("Check interference"), lambda: self.check_interference(ids))
             m.addSeparator()
-            m.addAction(f"Export {len(ids)} parts as STEP…", lambda: self.export(ids, "step"))
-            m.addAction(f"Export {len(ids)} parts as STL…", lambda: self.export(ids, "stl"))
-            m.addAction(f"Export {len(ids)} parts as BREP…", lambda: self.export(ids, "brep"))
+            m.addAction(tr("Export {n} parts as STEP…").format(n=len(ids)), lambda: self.export(ids, "step"))
+            m.addAction(tr("Export {n} parts as STL…").format(n=len(ids)), lambda: self.export(ids, "stl"))
+            m.addAction(tr("Export {n} parts as BREP…").format(n=len(ids)), lambda: self.export(ids, "brep"))
             m.exec(gpos)
             return
-        m.addAction("Rename…", lambda: self._rename_part(pid))
-        m.addAction("Change colour…", lambda: self._recolor_part(pid))
-        m.addAction("Show" if pid in self.doc.hidden_parts else "Hide", lambda: self.doc.toggle_part_hidden(pid))
-        m.addAction("Isolate", lambda: self._isolate(pid))
+        m.addAction(tr("Rename…"), lambda: self._rename_part(pid))
+        m.addAction(tr("Change colour…"), lambda: self._recolor_part(pid))
+        m.addAction(tr("Show") if pid in self.doc.hidden_parts else tr("Hide"), lambda: self.doc.toggle_part_hidden(pid))
+        m.addAction(tr("Isolate"), lambda: self._isolate(pid))
         m.addSeparator()
-        m.addAction("Mass properties", lambda: self._mass_props(pid))
-        m.addAction("Shape info…", lambda: self._shape_info(pid))
+        m.addAction(tr("Mass properties"), lambda: self._mass_props(pid))
+        m.addAction(tr("Shape info…"), lambda: self._shape_info(pid))
         if F.is_compound_part(self.doc.state.parts.get(pid)):
-            m.addAction(icon("explode_part", 16), "Explode into solids", lambda: self._explode_part(pid))
-        m.addAction(icon("drawing", 16), "Create drawing…", lambda: self.new_drawing(
+            m.addAction(icon("explode_part", 16), tr("Explode into solids"), lambda: self._explode_part(pid))
+        m.addAction(icon("drawing", 16), tr("Create drawing…"), lambda: self.new_drawing(
             {"kind": "studio", "uid": self.doc.uid, "part": pid}))
         if pid in getattr(self.doc.state, "sheet", {}):
-            m.addAction(icon("flat_dxf", 16), "Export flat pattern (DXF)…", lambda: self.export_flat_dxf(pid))
-            m.addAction(icon("nest", 16), "Nest for cutting…", self.nest_for_cutting)
-            m.addAction(icon("drawing", 16), "Create drawing of the flat pattern…", lambda: self.new_drawing(
+            m.addAction(icon("flat_dxf", 16), tr("Export flat pattern (DXF)…"), lambda: self.export_flat_dxf(pid))
+            m.addAction(icon("nest", 16), tr("Nest for cutting…"), self.nest_for_cutting)
+            m.addAction(icon("drawing", 16), tr("Create drawing of the flat pattern…"), lambda: self.new_drawing(
                 {"kind": "studio", "uid": self.doc.uid, "part": pid, "flat": True}))
-        m.addAction("Export STEP…", lambda: self.export([pid], "step"))
-        m.addAction("Export STL…", lambda: self.export([pid], "stl"))
-        m.addAction("Export BREP…", lambda: self.export([pid], "brep"))
+        m.addAction(tr("Export STEP…"), lambda: self.export([pid], "step"))
+        m.addAction(tr("Export STL…"), lambda: self.export([pid], "stl"))
+        m.addAction(tr("Export BREP…"), lambda: self.export([pid], "brep"))
         m.exec(gpos)
 
     def _rename_part(self, pid):
@@ -3619,11 +3757,10 @@ class MainWindow(QMainWindow):
     def _add_hide_actions(self, m, pids):
         """Hide / show for several parts: Hide if any of them is showing, Show if they are all hidden."""
         n = len(pids)
-        what = f"{n} parts" if n > 1 else "part"
         if any(p not in self.doc.hidden_parts for p in pids):
-            m.addAction(f"Hide {what}", lambda: self.doc.set_parts_hidden(pids, True))
+            m.addAction(tr("Hide {n} parts").format(n=n) if n > 1 else tr("Hide part"), lambda: self.doc.set_parts_hidden(pids, True))
         else:
-            m.addAction(f"Show {what}", lambda: self.doc.set_parts_hidden(pids, False))
+            m.addAction(tr("Show {n} parts").format(n=n) if n > 1 else tr("Show part"), lambda: self.doc.set_parts_hidden(pids, False))
 
     def _toggle_parts(self, pids):
         """An eye for several parts: hides them if any is showing, shows them if all are hidden."""
@@ -3634,9 +3771,9 @@ class MainWindow(QMainWindow):
         """Right-click on a heading of the parts list: for all its parts."""
         m = QMenu(self)
         if self.mode == "idle":
-            m.addAction("Select all", lambda: self.viewport.set_selection([Pick("part", (p,)) for p in pids]))
+            m.addAction(tr("Select all"), lambda: self.viewport.set_selection([Pick("part", (p,)) for p in pids]))
         self._add_hide_actions(m, pids)
-        m.addAction("Isolate", lambda: self._isolate(pids))
+        m.addAction(tr("Isolate"), lambda: self._isolate(pids))
         m.exec(gpos)
 
     def _show_all_parts(self):
@@ -3714,10 +3851,29 @@ class MainWindow(QMainWindow):
             return
         m = QMenu(self)
         if self.mode == "sketch":
-            m.addAction("Normal to sketch", self._normal_to_sketch)
-            m.addAction("Finish sketch", self.finish_sketch)
-            m.addAction("Cancel sketch", self.cancel_sketch)
+            sk_ = self.sketcher
+            hov = getattr(sk_, "hover", None) if sk_ is not None else None
+            dim = next((c for c in sk_.sk.constraints if c.get("id") == hov and c.get("type") in DIMENSIONS), None) \
+                if sk_ is not None and isinstance(hov, str) else None
+            if dim is not None:                          # #131: switch a dimension between driving and driven
+                if dim.get("driven"):
+                    m.addAction(tr("Make driving"), lambda: (sk_.set_driven(dim["id"], False, self.viewport),
+                                                             self.viewport.update()))
+                else:
+                    m.addAction(tr("Make driven (reference)"), lambda: (sk_.set_driven(dim["id"], True, self.viewport),
+                                                                        self.viewport.update()))
+                m.addSeparator()
+            m.addAction(tr("Normal to sketch"), self._normal_to_sketch)
+            m.addAction(tr("Finish sketch"), self.finish_sketch)
+            m.addAction(tr("Cancel sketch"), self.cancel_sketch)
             m.exec(gpos)
+            return
+        if self.mode == "dialog" and self.dialog is not None:
+            # with a feature open: Select other… for the box being picked for (#112: overlapping parts)
+            lp = self.viewport.mapFromGlobal(gpos)
+            other = self._select_other_menu(lp.x(), lp.y(), m)
+            if other is not None:
+                other.exec(gpos)
             return
         if self.mode != "idle":
             return
@@ -3732,49 +3888,49 @@ class MainWindow(QMainWindow):
             if pk.kind in ("plane", "face"):
                 item = pick_to_item(self.viewport, pk, {"plane"})
                 if item:
-                    m.addAction("New sketch", lambda: (self.viewport.set_selection([pk]), self.start_sketch()))
+                    m.addAction(tr("New sketch"), lambda: (self.viewport.set_selection([pk]), self.start_sketch()))
 
                     def nt(item=item):
                         try:
                             self.viewport.normal_to(F.resolve_plane(self.doc.state, item[1]))
                         except K.KernelError:
                             pass
-                    m.addAction("Normal to", nt)
+                    m.addAction(tr("Normal to"), nt)
                 if pk.kind == "plane" and self.doc.plane_sizes.get(self.doc.plane_key(pk.key)):
-                    m.addAction("Reset plane size", lambda: self.doc.set_plane_rect(pk.key, None))
+                    m.addAction(tr("Reset plane size"), lambda: self.doc.set_plane_rect(pk.key, None))
             if pk.kind in ("face", "edge", "part", "vertex"):
                 pid = pk.key[0]
                 ids = self._menu_parts(pid)
                 self._add_hide_actions(m, ids)
                 if len(ids) > 1:
-                    m.addAction(f"Isolate {len(ids)} parts", lambda: self._isolate(ids))
-                    m.addAction(f"Auto colour {len(ids)} parts", lambda: self._auto_color(ids))
-                    m.addAction("Check interference", lambda: self.check_interference(ids))
+                    m.addAction(tr("Isolate {n} parts").format(n=len(ids)), lambda: self._isolate(ids))
+                    m.addAction(tr("Auto colour {n} parts").format(n=len(ids)), lambda: self._auto_color(ids))
+                    m.addAction(tr("Check interference"), lambda: self.check_interference(ids))
                 else:
-                    m.addAction("Isolate part", lambda: self._isolate(pid))
-                    m.addAction("Select part", lambda: self.viewport.set_selection([Pick("part", (pid,))]))
-                    m.addAction("Mass properties", lambda: self._mass_props(pid))
-                    m.addAction("Shape info…", lambda: self._shape_info(pid))
+                    m.addAction(tr("Isolate part"), lambda: self._isolate(pid))
+                    m.addAction(tr("Select part"), lambda: self.viewport.set_selection([Pick("part", (pid,))]))
+                    m.addAction(tr("Mass properties"), lambda: self._mass_props(pid))
+                    m.addAction(tr("Shape info…"), lambda: self._shape_info(pid))
             if pk.kind in ("region", "sketch_line"):
                 fid = pk.key[0]
-                m.addAction("Edit sketch", lambda: self.edit_feature(fid))
+                m.addAction(tr("Edit sketch"), lambda: self.edit_feature(fid))
                 fids = self._menu_features(fid, ("region", "sketch_line"))
-                m.addAction(f"Hide {len(fids)} sketches" if len(fids) > 1 else "Hide sketch",
+                m.addAction(tr("Hide {n} sketches").format(n=len(fids)) if len(fids) > 1 else tr("Hide sketch"),
                             lambda: self.doc.set_features_hidden(fids, True))
             if pk.kind == "plane":
                 hid = pk.key[1]
                 fids = self._menu_features(hid, ("plane",))
-                m.addAction(f"Hide {len(fids)} planes" if len(fids) > 1 else "Hide plane",
+                m.addAction(tr("Hide {n} planes").format(n=len(fids)) if len(fids) > 1 else tr("Hide plane"),
                             lambda: self.doc.set_features_hidden(fids, True))
             m.addSeparator()
-        m.addAction("Zoom to fit", lambda: self.viewport.fit())
+        m.addAction(tr("Zoom to fit"), lambda: self.viewport.fit())
         vm = submenu(m, "Views")
         for name in ("Front", "Back", "Left", "Right", "Top", "Bottom", "Isometric"):
             vm.addAction(name, lambda _=False, n=name: self.viewport.set_standard_view(n))
         if self.doc.hidden_parts:
-            m.addAction("Show all parts", self._show_all_parts)
+            m.addAction(tr("Show all parts"), self._show_all_parts)
         if len(self.doc.state.parts) > 1:
-            m.addAction("Auto colour all parts", lambda: self._auto_color(list(self.doc.state.parts)))
+            m.addAction(tr("Auto colour all parts"), lambda: self._auto_color(list(self.doc.state.parts)))
         m.exec(gpos)
 
     def _selection_changed(self):
@@ -3945,26 +4101,26 @@ class MainWindow(QMainWindow):
         from .. import units as U
         u = getattr(self.doc, "units", "mm") if self.doc is not None and self.doc.kind != "drawing" else "mm"
         U.set_unit(u)
-        self.units_label.setText(f"Units: {U.NAMES[U.unit()]} ▾")
+        self.units_label.setText(tr("Units: {unit} ▾").format(unit=tr(U.NAMES[U.unit()])))
         self.units_label.setEnabled(self.doc is not None and self.doc.kind != "drawing")
 
     def _fill_units_menu(self, m):
         from PySide6.QtGui import QActionGroup
         from .. import units as U
         m.clear()
-        m.addSection("This document")
+        m.addSection(tr("This document"))
         grp = QActionGroup(m)
         cur = getattr(self.doc, "units", "mm")
         for u in U.ORDER:
-            a = m.addAction(f"{U.NAMES[u].capitalize()} ({u})")
+            a = m.addAction(f"{tr(U.NAMES[u]).capitalize()} ({u})")
             a.setCheckable(True)
             a.setChecked(u == cur)
             grp.addAction(a)
             a.triggered.connect(lambda _=False, uu=u: self.set_doc_units(uu))
-        m.addSection("New documents")
-        dm = submenu(m, f"Default: {U.NAMES[self.default_units()]}")
+        m.addSection(tr("New documents"))
+        dm = submenu(m, tr("Default: {unit}").format(unit=tr(U.NAMES[self.default_units()])))
         for u in U.ORDER:
-            a = dm.addAction(U.NAMES[u].capitalize())
+            a = dm.addAction(tr(U.NAMES[u]).capitalize())
             a.setCheckable(True)
             a.setChecked(u == self.default_units())
             a.triggered.connect(lambda _=False, uu=u: self.settings.setValue("default_units", uu))
@@ -4104,7 +4260,7 @@ class MainWindow(QMainWindow):
                                     "from another Part Studio tab or file.")
             return
         dlg = QDialog(self)
-        dlg.setWindowTitle("Derived parts")
+        dlg.setWindowTitle(tr("Derived parts"))
         form = QFormLayout(dlg)
         studio = QComboBox()
         for d in others:
@@ -4112,10 +4268,10 @@ class MainWindow(QMainWindow):
         cfg = QComboBox()
         parts = QListWidget()
         parts.setSelectionMode(QListWidget.ExtendedSelection)
-        form.addRow("From:", studio)
-        cfg_label = QLabel("Configuration:")
+        form.addRow(tr("From:"), studio)
+        cfg_label = QLabel(tr("Configuration:"))
         form.addRow(cfg_label, cfg)
-        form.addRow("Parts (none picked = all):", parts)
+        form.addRow(tr("Parts (none picked = all):"), parts)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
@@ -4276,11 +4432,11 @@ class MainWindow(QMainWindow):
         if i < 0:
             return
         m = QMenu(self)
-        m.addAction("Rename…", lambda: self._rename_tab(i))
-        m.addAction("Duplicate", lambda: self._duplicate_tab(i))
+        m.addAction(tr("Rename…"), lambda: self._rename_tab(i))
+        m.addAction(tr("Duplicate"), lambda: self._duplicate_tab(i))
         self.tab_groups.fill_tab_menu(m, self.tabs.tabData(i))
         m.addSeparator()
-        m.addAction("Close", lambda: self.close_tab(i))
+        m.addAction(tr("Close"), lambda: self.close_tab(i))
         m.exec(self.tabs.mapToGlobal(pos))
 
     def _duplicate_tab(self, i):
@@ -4880,7 +5036,7 @@ class MainWindow(QMainWindow):
             return None
         from PySide6.QtWidgets import QComboBox, QDialogButtonBox, QDoubleSpinBox, QFormLayout
         dlg = QDialog(self)
-        dlg.setWindowTitle("STL resolution")
+        dlg.setWindowTitle(tr("STL resolution"))
         form = QFormLayout(dlg)
         combo = QComboBox()
         for key, label in (("coarse", "Coarse — small files, visible facets"),
@@ -4896,9 +5052,9 @@ class MainWindow(QMainWindow):
         ang.setDecimals(1)
         ang.setRange(0.5, 90.0)
         ang.setSuffix(" °")
-        form.addRow("Resolution", combo)
-        form.addRow("Deviation (distance from the true surface)", dev)
-        form.addRow("Angle (between neighbouring facets)", ang)
+        form.addRow(tr("Resolution"), combo)
+        form.addRow(tr("Deviation (distance from the true surface)"), dev)
+        form.addRow(tr("Angle (between neighbouring facets)"), ang)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
@@ -5017,6 +5173,11 @@ class MainWindow(QMainWindow):
         """Ctrl+C: the features selected in the feature list go on the clipboard (the system one too, so another
         FreeShape window can paste them)."""
         from .. import feature_clipboard as FC
+        if self.mode == "sketch" and self.sketcher is not None:
+            n = self.sketcher.copy_selection()          # in a sketch: its selected curves (#145)
+            self.status.showMessage(tr("Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse").format(n=n)
+                                    if n else tr("Select sketch curves or points to copy them"), 4000)
+            return
         if self.is_asm or self.is_dwg or self.mode != "idle" or self.doc is None:
             return
         fids = list(fids) if fids else self.left.features.selected_feature_ids()
@@ -5038,6 +5199,11 @@ class MainWindow(QMainWindow):
     def paste_features(self, index=None):
         """Ctrl+V: copies of the copied features, at the rollback bar (or `index`), one step to undo."""
         from .. import feature_clipboard as FC
+        if self.mode == "sketch" and self.sketcher is not None:
+            if self.sketcher.paste(self.viewport):      # in a sketch: the copied curves, following the mouse (#145)
+                self.status.showMessage(tr("Click to place the copy — Esc takes it away"), 4000)
+                self.viewport.update()
+            return
         if self.is_asm or self.is_dwg or self.mode != "idle" or self.doc is None:
             return
         payload = self._clipboard_features()
@@ -5286,14 +5452,14 @@ class _MeasurePanel(QFrame):
         row.setSpacing(6)
         self.value = QLabel()
         self.value.setCursor(Qt.PointingHandCursor)
-        self.value.setToolTip("Click to show all the measurements of the selection")
+        self.value.setToolTip(tr("Click to show all the measurements of the selection"))
         self.value.mousePressEvent = lambda _e: self._toggle()
         row.addWidget(self.value)
         self.create = QToolButton()
         self.create.setObjectName("measureVar")
         self.create.setText("(x)")
-        self.create.setToolTip("Create a variable from this measurement — a Measure value feature, driven by the "
-                               "selection, that updates when the model changes")
+        self.create.setToolTip(tr("Create a variable from this measurement — a Measure value feature, driven by the "
+                               "selection, that updates when the model changes"))
         self.create.setCursor(Qt.PointingHandCursor)
         self.create.clicked.connect(on_create)
         row.addWidget(self.create)

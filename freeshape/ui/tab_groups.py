@@ -20,6 +20,7 @@ from PySide6.QtCore import QObject, QPoint, Qt
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QScrollArea, QSizePolicy,
                                QToolButton, QVBoxLayout, QWidget)
 
+from ..i18n import N_, tr
 from .icons import icon
 
 BUTTON_CSS = ("QToolButton { color: #3b4250; border: none; border-right: 1px solid #d5d9de; border-radius: 0;"
@@ -58,7 +59,7 @@ class GroupPopup(QFrame):
         self.title.setStyleSheet("color: #1f2328; font-weight: 600;")
         lay.addWidget(self.title)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search tabs…")
+        self.search.setPlaceholderText(tr("Search tabs…"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._filter)
         lay.addWidget(self.search)
@@ -76,13 +77,13 @@ class GroupPopup(QFrame):
         new = QHBoxLayout()
         new.setSpacing(4)
         self.new_buttons = {}
-        for kind, name, label in (("studio", "part", "Part Studio"), ("assembly", "assembly", "Assembly"),
-                                  ("drawing", "drawing", "Drawing…")):
+        for kind, name, label in (("studio", "part", N_("Part Studio")), ("assembly", "assembly", N_("Assembly")),
+                                  ("drawing", "drawing", N_("Drawing…"))):
             b = QToolButton()
             b.setIcon(icon(name, 16))
-            b.setText("+ " + label)
+            b.setText("+ " + tr(label))
             b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            b.setToolTip(f"Create a new {label.rstrip('…')} in this group")
+            b.setToolTip(tr("Create a new {kind} in this group").format(kind=tr(label).rstrip("…")))
             b.setStyleSheet(ROW_CSS)
             b.clicked.connect(lambda _=False, k=kind: self._create(k))
             new.addWidget(b)
@@ -104,8 +105,8 @@ class GroupPopup(QFrame):
         col.setSpacing(1)
         self.rows, self.heads = [], {}
         others = [k for k in self.groups.tab_keys() if k not in group.keys]
-        for member, keys, text in ((True, list(group.keys), "In this group"), (False, others, "Add a tab")):
-            head = QLabel(text)
+        for member, keys, text in ((True, list(group.keys), N_("In this group")), (False, others, N_("Add a tab"))):
+            head = QLabel(tr(text))
             head.setStyleSheet("color: #6a737d; font-size: 11px; padding: 4px 2px 0 2px;")
             col.addWidget(head)
             self.heads[member] = head
@@ -120,7 +121,7 @@ class GroupPopup(QFrame):
                 name = QToolButton()
                 name.setIcon(main._tab_icon(doc))
                 where = self.groups.group_of(key)
-                name.setText(doc.name + (f"   (in {where.name})" if where is not None and not member else ""))
+                name.setText(doc.name + ("   " + tr("(in {name})").format(name=where.name) if where is not None and not member else ""))
                 name.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
                 name.setStyleSheet(ROW_CSS)
                 name.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -128,16 +129,16 @@ class GroupPopup(QFrame):
                 side.setFixedSize(24, 24)
                 side.setStyleSheet(SIDE_CSS)
                 if member:
-                    name.setToolTip(f"Open {doc.name}")
+                    name.setToolTip(tr("Open {name}").format(name=doc.name))
                     name.clicked.connect(lambda _=False, k=key: self._open(k))
                     side.setText("×")
-                    side.setToolTip(f"Take {doc.name} out of the group (the tab stays open)")
+                    side.setToolTip(tr("Take {name} out of the group (the tab stays open)").format(name=doc.name))
                     side.clicked.connect(lambda _=False, k=key: self._take_out(k))
                 else:
-                    name.setToolTip(f"Add {doc.name} to the group")
+                    name.setToolTip(tr("Add {name} to the group").format(name=doc.name))
                     name.clicked.connect(lambda _=False, k=key: self._add(k))
                     side.setText("+")
-                    side.setToolTip(f"Add {doc.name} to the group")
+                    side.setToolTip(tr("Add {name} to the group").format(name=doc.name))
                     side.clicked.connect(lambda _=False, k=key: self._add(k))
                 h.addWidget(name, 1)
                 h.addWidget(side)
@@ -164,8 +165,8 @@ class GroupPopup(QFrame):
         if shown[True] or shown[False]:
             self.empty.hide()
         else:
-            self.empty.setText(f"No tab is called “{text.strip()}”." if want else
-                               "This group is empty, and there is no other tab to add.")
+            self.empty.setText(tr("No tab is called “{name}”.").format(name=text.strip()) if want else
+                               tr("This group is empty, and there is no other tab to add."))
             self.empty.show()
         rows = min(12, shown[True] + shown[False]) * 30 + sum(22 for h in self.heads.values() if h.isVisibleTo(self))
         self.area.setFixedHeight(max(30, rows + 6))
@@ -338,8 +339,9 @@ class TabGroups(QObject):
             b.setText(f"{g.name} ({len(g.keys)})")
             b.setChecked(current in g.keys)                 # checked when the open tab is in this group
             names = [main.docs[k].name for k in g.keys]
-            b.setToolTip(f"Group “{g.name}”" + (": " + ", ".join(names) if names else " — empty") +
-                         "\nClick to open, add or take out its tabs · right-click to rename or delete")
+            b.setToolTip((tr("Group “{name}”: {tabs}").format(name=g.name, tabs=", ".join(names)) if names else
+                          tr("Group “{name}” — empty").format(name=g.name)) + "\n"
+                         + tr("Click to open, add or take out its tabs · right-click to rename or delete"))
             b.setProperty("light_css", None)
             b.setStyleSheet(BUTTON_CSS)
         adapt = getattr(main, "_adapt_tree", None)
@@ -375,19 +377,19 @@ class TabGroups(QObject):
     def _context(self, button, pos):
         group = self._group_at(button)
         m = QMenu(self.main)
-        m.addAction("Rename…", lambda: self.rename(group))
-        m.addAction("Delete group (its tabs stay open)", lambda: self.delete(group))
+        m.addAction(tr("Rename…"), lambda: self.rename(group))
+        m.addAction(tr("Delete group (its tabs stay open)"), lambda: self.delete(group))
         m.exec(button.mapToGlobal(pos))
 
     def fill_tab_menu(self, menu, key):
         """Adds the group rows to a tab's right-click menu."""
         here = self.group_of(key)
-        sub = menu.addMenu(icon("folder", 16), "Move to group")
+        sub = menu.addMenu(icon("folder", 16), tr("Move to group"))
         for g in self.groups:
             a = sub.addAction(g.name, lambda g=g: self.add(g, key))
             a.setEnabled(g is not here)
         if self.groups:
             sub.addSeparator()
-        sub.addAction("New group…", lambda: self.new_group(keys=[key]))
+        sub.addAction(tr("New group…"), lambda: self.new_group(keys=[key]))
         if here is not None:
-            menu.addAction(f"Take out of “{here.name}”", lambda: self.take_out(key))
+            menu.addAction(tr("Take out of “{name}”").format(name=here.name), lambda: self.take_out(key))
