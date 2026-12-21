@@ -7,6 +7,27 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 
+import pytest  # noqa: E402
+
+_SHOWN = []                     # the main windows these tests show (and make active)
+
+
+@pytest.fixture(autouse=True)
+def _close_shown_windows():
+    """Each window a test here shows is closed when the test ends. Left open, it stayed the active window for the
+    rest of the run, so on a real display later tests' keys (a window shortcut such as Delete) went to it."""
+    yield
+    from PySide6.QtWidgets import QApplication
+    while _SHOWN:
+        w = _SHOWN.pop()
+        for doc in w.docs.values():
+            doc.dirty = False               # (nothing to save: closing doesn't stop to ask)
+        w.close()
+        w.deleteLater()
+    app = QApplication.instance()
+    if app is not None:
+        app.processEvents()
+
 
 def _click(app, w, x=6):
     from PySide6.QtCore import QPoint, Qt
@@ -29,6 +50,7 @@ def _active(app, w):
 def _shown(app):
     from test_nav import _window
     app, w, vp = _window()
+    _SHOWN.append(w)
     _active(app, w)
     return app, w, vp
 
