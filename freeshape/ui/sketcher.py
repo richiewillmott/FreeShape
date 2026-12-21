@@ -1573,10 +1573,8 @@ class Sketcher:
         if not self.selection:
             return
         # a tool part-way through starts again, as after Esc: what it had begun may be among what goes (a line's start
-        # always is, being a point no curve uses yet), and its next click would look for it (a KeyError)
+        # may be, being a point no curve uses yet), and its next click would look for it (a KeyError)
         self.drop_unused_line_start()       # (first, so the undo step below hasn't the line's lone start in it)
-        self._reset_tool_state()
-        self._drag = None                   # (nor is what the mouse was dragging held on to)
         if not self.selection:
             return                          # (all that was selected was what the line's first click had made)
         sk = self.sk
@@ -1600,6 +1598,8 @@ class Sketcher:
                 self._flash(vp, tr("A curve's end can't be deleted on its own — to remove a constraint, select its "
                                    "badge (hover the point to see them); to delete the curve, select the curve"))
             return
+        self._reset_tool_state()            # (only once something has gone: a held end that wasn't deleted stays held)
+        self._drag = None                   # (nor is what the mouse was dragging held on to)
         self.selection = []
         self.changed(True)
 

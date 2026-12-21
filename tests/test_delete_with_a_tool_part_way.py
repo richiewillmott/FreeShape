@@ -1,7 +1,8 @@
 """Delete with a sketch tool part-way through (Ctrl+A selects with any tool): the tool starts again, as after Esc,
 instead of going on from what was just deleted. Before, the Line tool looked for its deleted start on every mouse move,
 paint and click (a KeyError); the other tools drew from a point that was gone, which left a sketch that no longer
-solved; and a point or line held with the mouse went on being dragged.
+solved; and a line held with the mouse went on being dragged. (A curve's end held with the mouse isn't deleted
+at all since #168, so it stays held.)
 
 The keys are handed over as the app gets them: Delete is a shortcut of the window (MainWindow._delete_key), while
 Ctrl+A and Backspace (the delete key of a Mac) come to the view. QTest's key clicks aren't used for them: they go by
@@ -153,18 +154,38 @@ def test_deleting_only_what_the_lines_first_click_made_is_no_undo_step():
     w.cancel_sketch()
 
 
-@pytest.mark.parametrize("at", [(90, 10), (75, 10)], ids=["a point", "a line"])
-def test_delete_while_the_mouse_holds_something_lets_go_of_it(at):
+def _held(at):
+    """The line, with Select; the mouse pressed on `at` (which selects what is there) and not let go."""
     app, w, vp, s = _with_a_line("select")
     x, y = _xy(vp, at)
     s.mouse_move(vp, x, y, _Ev())
-    s.mouse_press(vp, x, y, _Ev())                          # pressed on it (which selects it), and not let go
+    s.mouse_press(vp, x, y, _Ev())
+    return app, w, vp, s, x, y
+
+
+def test_delete_while_the_mouse_holds_a_line_lets_go_of_it():
+    app, w, vp, s, x, y = _held((75, 10))
     undo = len(s.undo_stack)
     _key(vp, Qt.Key_Backspace)
     assert not s.sk.entities and len(s.undo_stack) == undo + 1
     s.mouse_drag(vp, x + 40, y + 30, _Ev())                 # the mouse moves on, still pressed
     s.mouse_release(vp, x + 40, y + 30, _Ev(), True)
     assert len(s.undo_stack) == undo + 1                    # (no drag of what is gone, and no undo step for one)
+    _sound(s)
+
+
+def test_delete_while_the_mouse_holds_a_lines_end_keeps_it_held():
+    """A curve's end isn't deleted on its own (#168): Backspace does nothing to the sketch, and the end goes on
+    following the mouse."""
+    app, w, vp, s, x, y = _held((90, 10))
+    before, undo = _counts(s), len(s.undo_stack)
+    (end,) = [pid for pid in s.sk.points if np.allclose(s.sk.points[pid], (90, 10), atol=1e-6)]
+    _key(vp, Qt.Key_Backspace)
+    assert _counts(s) == before and len(s.undo_stack) == undo                # (the line stays; no undo step)
+    s.mouse_drag(vp, x + 40, y + 30, _Ev())                 # the mouse moves on, still pressed
+    assert np.hypot(*np.subtract(_xy(vp, s.sk.points[end]), (x + 40, y + 30))) < 2.0      # (the end came along)
+    s.mouse_release(vp, x + 40, y + 30, _Ev(), True)
+    assert _counts(s) == before
     _sound(s)
 
 
