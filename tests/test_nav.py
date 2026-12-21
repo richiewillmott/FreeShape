@@ -33,6 +33,65 @@ def test_style_table():
         assert st["label"] and st["rules"]
 
 
+def test_every_style_can_roll():
+    """#178: a drag that rolls the view, in every mouse style, on a button and key that did nothing before."""
+    M, R = Qt.MiddleButton, Qt.RightButton
+    shift = Qt.ShiftModifier
+    assert NS.drag_action("onshape", R, shift) == "roll"
+    assert NS.drag_action("cad", M, shift) == "roll"
+    assert NS.drag_action("openscad", R, shift) == "zoom"          # (its Shift+right-drag zooms, as before)
+    assert NS.drag_action("openscad", M, shift) == "roll"
+    for key in NS.STYLES:
+        assert NS.roll_drag(key) in ("Shift+right-drag", "Shift+middle-drag")
+        rolls = [r for r in NS.style(key)["rules"] if r[2] == "roll"]
+        assert len(rolls) == 1
+        others = [r for r in NS.style(key)["rules"] if r[:2] == rolls[0][:2] and r[2] != "roll"]
+        assert not others                                         # nothing else was on that drag
+
+
+def test_camera_roll_turns_the_view_about_the_screen_centre():
+    from freeshape.ui.camera import Camera
+    cam = Camera()
+    cam.w, cam.h = 800, 600
+    p = cam.target + cam.right * 50                              # 50 units right of the centre on screen
+    back, target = cam.back.copy(), cam.target.copy()
+    s0 = cam.to_screen(p)
+    cam.roll(np.pi / 2)                                           # a quarter turn anticlockwise
+    s1 = cam.to_screen(p)
+    assert np.allclose([s1[0] - 400, 300 - s1[1]], [0, s0[0] - 400], atol=1e-6)    # now straight above it
+    assert np.allclose(cam.back, back) and np.allclose(cam.target, target)
+    assert np.allclose(cam.R @ cam.R.T, np.eye(3), atol=1e-9)
+
+
+def test_shift_right_drag_rolls_the_view_with_the_mouse():
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+    app, w, vp = _window()
+    asked = []
+    vp.contextRequested.connect(lambda *a: asked.append(a))
+    cx, cy = vp.cam.w / 2, vp.cam.h / 2
+    back = vp.cam.back.copy()
+    start = np.array([cx + 150, cy])
+    world = vp.cam.target + vp.cam.right * 150 * vp.cam.scale    # the point under the start, level with the centre
+    assert np.allclose(vp.cam.to_screen(world)[:2], start, atol=1e-6)
+
+    def send(kind, x, y, buttons):
+        ev = QMouseEvent(kind, QPointF(x, y), QPointF(x, y), Qt.RightButton, buttons, Qt.ShiftModifier)
+        app.sendEvent(vp, ev)
+    send(QEvent.MouseButtonPress, *start, Qt.RightButton)
+    for k in range(1, 21):                                        # a quarter of a circle round the centre, to above it
+        a = np.pi / 2 * k / 20
+        send(QEvent.MouseMove, cx + 150 * np.cos(a), cy - 150 * np.sin(a), Qt.RightButton)
+        if k == 10:
+            assert vp._orbiting and np.allclose(vp._pivot, vp.cam.target)   # its centre is marked
+    send(QEvent.MouseButtonRelease, cx, cy - 150, Qt.NoButton)
+    s = vp.cam.to_screen(world)
+    assert abs(s[0] - cx) < 2 and abs(s[1] - (cy - 150)) < 2   # the model followed the mouse round
+    assert np.allclose(vp.cam.back, back)                       # rolled, not turned
+    assert not asked                                            # a drag, not a right-click: no menu
+    assert not vp._orbiting
+
+
 def _window():
     from PySide6.QtWidgets import QApplication, QMessageBox
     app = QApplication.instance() or QApplication([])

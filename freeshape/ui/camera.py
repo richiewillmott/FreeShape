@@ -190,6 +190,15 @@ class Camera:
         Rw = self.R.T @ R0                               # the world-space rotation that did this
         self.target = pivot + Rw @ (self.target - pivot)
 
+    def roll(self, angle):
+        """Turn the view about the screen's centre (the axis through the eye and the target) by `angle` radians,
+        anticlockwise on the screen: the model turns, nothing else moves."""
+        c, s = math.cos(angle), math.sin(angle)
+        right, up = self.R[0].copy(), self.R[1].copy()
+        self.R = np.array([c * right - s * up, s * right + c * up, self.R[2]])
+        u, _, vt = np.linalg.svd(self.R)
+        self.R = u @ vt
+
     def pan(self, dx, dy):
         self.target = self.target - self.R[0] * dx * self.scale + self.R[1] * dy * self.scale
 

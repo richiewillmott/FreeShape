@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **Roll the view by dragging** (#178): **Shift+right-drag** turns the view about the middle of the screen, and the
+  model follows the mouse round it, as dragging outside the circle does in Inventor and Abaqus. A small marker
+  shows the centre while it turns. Before, the only way to roll the view was the view cube's curved arrows, 90° at
+  a time. It works in every mouse style: Shift+right-drag, or Shift+middle-drag in the CAD and OpenSCAD styles,
+  whose Shift+right-drag already did something. Thanks to JanYorrick95 for the idea.
 - **Fix adds only what isn't held already** (#175): fixing a circle that had a diameter also gave it a radius,
   and Fix on something already fully defined still added a fix and a radius, with no warning. Now Fix adds a fix
   or a radius only where it holds something more: a circle with a diameter just has its centre fixed. When

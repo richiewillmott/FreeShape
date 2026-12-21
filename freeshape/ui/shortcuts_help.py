@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLineEdit, QTableWidget, QT
 SHORTCUTS = [
     ("Navigation", [
         ("Right-drag", "Rotate the view"),
+        ("Shift+right-drag", "Roll the view: turn it about the middle of the screen"),
         ("Middle-drag, Ctrl+right-drag", "Pan"),
         ("Wheel", "Zoom at the mouse"),
         ("Double-click the wheel", "Zoom to fit"),

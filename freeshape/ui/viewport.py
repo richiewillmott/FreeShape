@@ -2600,6 +2600,16 @@ class Viewport(QOpenGLWidget):
         self.selectionChanged.emit()
         self.update()
 
+    def _roll_angle(self, x0, y0, x1, y1):
+        """How far a drag from (x0, y0) to (x1, y1) went round the screen's centre (radians, anticlockwise), so the
+        model follows the mouse round. Close to the centre, where that angle jumps about, sideways movement rolls
+        it instead."""
+        cx, cy = self.cam.w / 2, self.cam.h / 2
+        if math.hypot(x0 - cx, y0 - cy) < 24 or math.hypot(x1 - cx, y1 - cy) < 24:
+            return -(x1 - x0) * 0.008
+        a = math.atan2(cy - y1, x1 - cx) - math.atan2(cy - y0, x0 - cx)
+        return (a + math.pi) % (2 * math.pi) - math.pi
+
     # ================================================================== events
     def mousePressEvent(self, e):
         self._anim = None
@@ -2624,6 +2634,8 @@ class Viewport(QOpenGLWidget):
                 self._box_start, self._box, self._part_drag = None, None, False
                 if action == "orbit" and self._pivot is None:
                     self._pivot = self.orbit_pivot(pos.x(), pos.y())
+                elif action == "roll":
+                    self._pivot = self.cam.target.copy()
             return
         self._press = (pos.x(), pos.y(), e.button())
         self._last = (pos.x(), pos.y())
@@ -2634,6 +2646,8 @@ class Viewport(QOpenGLWidget):
             self.remember_view()
         if action == "orbit":
             self._pivot = self.orbit_pivot(pos.x(), pos.y())
+        elif action == "roll":
+            self._pivot = self.cam.target.copy()           # it turns about the screen's centre: marked there
         if e.button() == Qt.LeftButton and action is not None:
             # this style turns or moves the view with the left button: the cube and drag arrows still work,
             # a click without moving still selects, but a drag doesn't draw a box
@@ -2743,6 +2757,10 @@ class Viewport(QOpenGLWidget):
                             self.cam.orbit_turntable(dx, dy, self._pivot)
                         else:
                             self.cam.orbit(dx, dy, self._pivot)
+                        self._orbiting = True
+                elif self._nav == "roll":                    # the model turns with the mouse round the centre
+                    if self._moved:
+                        self.cam.roll(self._roll_angle(x - dx, y - dy, x, y))
                         self._orbiting = True
                 elif self._nav == "pan":
                     self.cam.pan(dx, dy)
