@@ -1,6 +1,16 @@
 # FreeShape revisions
 
 
+## Unreleased
+
+- **Clicking in big models is quick again** (#181): in a model of more than about 400 features, every click on a face
+  or edge froze the window, from several seconds to over a minute. To mark the feature that made what you picked,
+  FreeShape rebuilt the model around every feature. Now it reads what each feature did from the model it already has.
+  The feature that gets marked is the same. Thanks to appositeit for the fix.
+- **A selection box round a detailed part no longer stalls** (#182): FreeShape worked out a reference for every face,
+  edge and corner in the box, only to find that such a mix has no single measurement. Now it checks that first. What
+  the corner bar shows is the same. Thanks to appositeit for the fix.
+
 ## 3.4.0
 
 **FreeShape 3.4: in your browser, and sketches that behave.** FreeShape Online (beta) runs in a web browser with
