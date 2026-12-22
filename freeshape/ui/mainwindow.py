@@ -3308,6 +3308,13 @@ class MainWindow(QMainWindow):
         for f in doc.features[:doc.active_count()]:
             if f.get("suppressed") or f["type"] in ("sketch", "plane", "variable", "measure_value"):
                 continue
+            hist = doc.state.history.get(f["id"])
+            if hist is not None:                         # skip features that left the picked part alone
+                base = str(pid).split(".")[0]
+                a = hist[1].parts.get(pid) or hist[1].parts.get(base)
+                b = hist[0].parts.get(pid) or hist[0].parts.get(base)
+                if a is None or (b is not None and a.shape.IsSame(b.shape)):
+                    continue
             try:
                 faces, _p = self._feature_geometry(f["id"])
             except Exception:
@@ -3360,8 +3367,9 @@ class MainWindow(QMainWindow):
                 cs = plane_corners(doc.plane_rect(("plane", fid), h))
                 polys.append(np.array([pl.to_world(u, v) for u, v in cs + cs[:1]]))
         elif f["type"] not in ("variable", "measure_value"):
-            before = doc.state_before(idx)
-            after = doc.state_before(idx + 1)
+            # the model state already holds every feature's before/after pair: no replay needed
+            hist = doc.state.history.get(fid)
+            before, after = hist if hist is not None else (doc.state_before(idx), doc.state_before(idx + 1))
             new = F.feature_new_faces(before, after)
             faces = F.map_faces_to(after, new, doc.state) if idx + 1 < doc.active_count() else new
             faces = {pid: fis for pid, fis in faces.items() if pid not in doc.hidden_parts}
