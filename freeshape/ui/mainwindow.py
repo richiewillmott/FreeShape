@@ -3985,6 +3985,10 @@ class MainWindow(QMainWindow):
             # clears the feature list's selection too, as in Onshape
             self.left.parts.select_parts(pk.key[0] for pk in sel if pk.kind == "part")
             self.left.parts.mark_related(pk.key[0] for pk in sel if pk.kind in ("face", "edge", "vertex"))
+            # and the parts list scrolls to the part of the latest pick, as the feature list does to its feature
+            on_part = [pk.key[0] for pk in sel if pk.kind in ("part", "face", "edge", "vertex")]
+            if on_part:
+                self.left.parts.reveal(on_part[-1])
             if not sel:
                 self.left.features.blockSignals(True)
                 self.left.features.clearSelection()

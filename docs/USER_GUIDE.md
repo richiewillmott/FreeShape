@@ -337,7 +337,8 @@ whose dimensions a variable has pushed out of reach says so too. Hover over a fe
 tinted on the model (its faces, or a sketch's curves); click it and what it made is shown just as if you'd picked
 it there, in the selection colour, like Onshape. The other way round, pick a face or edge in the view and the
 feature that made it is marked in the list (a fillet's round face or its edges mark the Fillet; a plane marks
-Top, Front, Right or its Plane feature). A click on empty
+Top, Front, Right or its Plane feature). The list scrolls to it, and if it is in a closed folder the folder opens to
+show it (in the list only: its arrow closes it again); the parts list scrolls to the part. A click on empty
 space, or `Esc`, deselects the features as well.
 
 **Parts list** — solids, compounds, surfaces and curves are listed under headings when there is more than one kind:

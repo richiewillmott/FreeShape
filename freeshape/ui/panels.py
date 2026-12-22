@@ -741,6 +741,22 @@ class PartsList(_EyeMixin, _SpaceMixin, QListWidget):
         self.blockSignals(False)
         self.viewport().update()
 
+    def reveal(self, pid):
+        """Scroll the list to a part, as the feature list does for the feature that made what's picked. A part under
+        a closed heading stays folded away: the list scrolls to the heading, which carries the mark."""
+        target, heading = None, None
+        for i in range(self.count()):
+            it = self.item(i)
+            if it.data(ROLE_KIND) == "group":
+                heading = it
+            elif it.data(ROLE_ID) == pid:
+                target = it
+                break
+        if target is not None and target.isHidden():
+            target = heading
+        if target is not None:
+            self.scrollToItem(target, QAbstractItemView.EnsureVisible)
+
     def mark_related(self, pids):
         """Mark the parts that the faces, edges and vertices picked in the view belong to — the feature list's light
         band — without selecting them."""
