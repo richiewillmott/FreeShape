@@ -236,8 +236,56 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
         self._folder_of = {}
         self._default_open = True            # the "Default geometry" group (origin and the three planes)
         self._related = set()                # features that made what's picked in the view (marked, not selected)
+        self._revealed = set()               # folders opened in the list (only) to show a picked feature
+        self._doc_open = {}                  # folder id -> open in the document
         self._editing = None
         self._eye_setup()
+
+    def reveal(self, fid):
+        """Scroll the list to a feature, as Onshape does when you click a face or edge it made. A feature in a
+        closed folder is shown by opening the folder here in the list only: the document is not changed, and the
+        folder's arrow closes it again."""
+        target = None
+        for i in range(self.count()):
+            it = self.item(i)
+            kind = it.data(ROLE_KIND)
+            # a default plane's row holds "Top"; what's picked names it "std:Top"
+            if (kind == "feature" and it.data(ROLE_ID) == fid) or \
+                    (kind == "std_plane" and f"std:{it.data(ROLE_ID)}" == fid):
+                target = it
+                break
+        if target is None:
+            return
+        if target.isHidden():
+            if target.data(ROLE_KIND) == "std_plane":
+                self.toggle_default_geometry()
+            else:
+                fo = self._folder_of.get(fid)
+                if fo is None:
+                    return
+                self._revealed.add(fo)
+                self._show_folder_rows(fo, True)
+        self.scrollToItem(target, QAbstractItemView.EnsureVisible)
+
+    def _show_folder_rows(self, fo, open_):
+        for i in range(self.count()):
+            it = self.item(i)
+            kind = it.data(ROLE_KIND)
+            if kind == "folder" and it.data(ROLE_ID) == fo:
+                it.setData(ROLE_OPEN, open_)
+            elif kind == "feature" and self._folder_of.get(it.data(ROLE_ID)) == fo:
+                it.setHidden(not open_)
+        self.viewport().update()
+
+    def _toggle_folder_row(self, fo):
+        """A folder's arrow or double-click: one opened only to show a picked feature closes again here; any
+        other is opened or closed in the document."""
+        if fo in self._revealed and not self._doc_open.get(fo, True):
+            self._revealed.discard(fo)
+            self._show_folder_rows(fo, False)
+        else:
+            self._revealed.discard(fo)
+            self.folderToggled.emit(fo)
 
     def mark_related(self, fids):
         """Mark the features that made what's picked in the view — a light band on their rows, as Onshape does
@@ -303,7 +351,9 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
         flt = self._filter.lower()
         # a folder is shown open when it is expanded, the filter is on, the rollback bar or the feature being
         # edited is inside it — so neither is ever tucked out of sight
-        forced = set()
+        self._doc_open = {fo: bool(info.get("open", True)) for fo, info in folders.items()}
+        self._revealed &= set(folders)
+        forced = set(self._revealed)
         if 0 < active < len(feats) and feats[active].get("folder") and \
                 feats[active].get("folder") == feats[active - 1].get("folder"):
             forced.add(feats[active]["folder"])
@@ -490,7 +540,7 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             if it.data(ROLE_KIND) == "group":
                 self.toggle_default_geometry()
             else:
-                self.folderToggled.emit(it.data(ROLE_ID))
+                self._toggle_folder_row(it.data(ROLE_ID))
             e.accept()
             return
         super().mousePressEvent(adding_click(self, e))
@@ -508,7 +558,7 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             e.accept()
             return
         if it is not None and it.data(ROLE_KIND) == "folder":
-            self.folderToggled.emit(it.data(ROLE_ID))
+            self._toggle_folder_row(it.data(ROLE_ID))
             e.accept()
             return
         super().mouseDoubleClickEvent(e)
