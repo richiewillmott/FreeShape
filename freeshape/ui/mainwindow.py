@@ -2261,7 +2261,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ display options (view cube menu)
     DISPLAY_DEFAULTS = {"render_mode": "shaded_edges", "hidden_edges": "removed", "tangent_edges": "visible",
-                        "highlight_boundary": False, "high_quality": False, "perspective": False,
+                        "highlight_boundary": False, "show_seams": False, "high_quality": False, "perspective": False,
                         "orient_on_sketch": True, "translucency": 0.3,
                         "select_color": theme.rgb_hex(theme.DEFAULT_SELECT),
                         "hover_color": theme.rgb_hex(theme.DEFAULT_HOVER)}
@@ -2337,7 +2337,7 @@ class MainWindow(QMainWindow):
             m.addAction(icon("section"), tr("Section view…"), self.toggle_section)
 
     def _fill_display_menu(self, m, clear=True):
-        """Projection, sketch orientation, render mode, hidden / tangent edges, quality and boundary edges."""
+        """Projection, sketch orientation, render mode, hidden / tangent edges, quality, boundary and seam edges."""
         vp = self.viewport
         if clear:
             m.clear()
@@ -2369,6 +2369,7 @@ class MainWindow(QMainWindow):
               lambda: self.set_display("high_quality", not vp.high_quality))
         check(m, "Highlight boundary edges", vp.highlight_boundary,
               lambda: self.set_display("highlight_boundary", not vp.highlight_boundary))
+        check(m, "Show seam edges", vp.show_seams, lambda: self.set_display("show_seams", not vp.show_seams))
 
     def named_views_dialog(self):
         """Save the current view under a name (in the file, or for all files), go back to one, or delete one."""
@@ -2453,6 +2454,7 @@ class MainWindow(QMainWindow):
         form.addRow(tr("Translucent opacity"), sl)
         for label, key, cur in ((N_("View in high quality"), "high_quality", vp.high_quality),
                                 (N_("Highlight boundary edges"), "highlight_boundary", vp.highlight_boundary),
+                                (N_("Show seam edges"), "show_seams", vp.show_seams),
                                 (N_("Perspective view"), "perspective", vp.cam.perspective),
                                 (N_("Orient normal to sketch on edit"), "orient_on_sketch", self.orient_on_sketch)):
             c = QCheckBox(tr(label))

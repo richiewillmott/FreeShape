@@ -946,6 +946,10 @@
         <translation>Mettre en évidence les arêtes de bord</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>Vue en perspective</translation>
     </message>

@@ -1410,12 +1410,18 @@ def _sweep_up_to(state, p, face, kind, how):
 
         def sweep_long():
             return K.extrude([face], d, size)
+
+        def far_end():
+            return K.translate(face, d * size)
         seed = start + d * max(size * 1e-5, 1e-4)
     else:
         ap, ad = np.asarray(how[0], float), np.asarray(how[1], float)
 
         def sweep_long():
             return K.revolve([face], ap, ad, 359.0)
+
+        def far_end():
+            return K.rotate(face, ap, ad, 359.0)
         step = 0.05 if np.linalg.norm(np.cross(start - ap, ad)) > 1e-9 else 0.0
         seed = K.rotate_point(start, ap, ad, step)
 
@@ -1454,6 +1460,9 @@ def _sweep_up_to(state, p, face, kind, how):
         body = K.keep_sheet_from(sweep_long(), tool, face)
     else:
         body = K.keep_piece_from(sweep_long(), tool, seed)
+    if K.reaches_end(body, far_end()):                      # it went round what should stop it (#179)
+        raise K.KernelError("What it goes up to covers only part of the profile, so it can't stop there — use a "
+                            "smaller profile, or another end type such as Up to face")
     if kind == "extrude" and end in ("up_to_part", "up_to_next") and abs(offset) > 1e-12:
         # stop short by: the extrusion less its last `offset` along the way it goes (#77)
         if offset < 0:
@@ -1672,7 +1681,9 @@ def run_fillet(state, f):
             out = _fillet_into_corner(state, pid, es, r, r2)
             if out is None:
                 raise err
-        if math.isclose(K.volume(out), K.volume(part.shape), rel_tol=1e-9, abs_tol=1e-9):
+        # (the volume alone can stay the same: inside corners add just what outside ones take away, #179)
+        if math.isclose(K.volume(out), K.volume(part.shape), rel_tol=1e-9, abs_tol=1e-9) and math.isclose(
+                K.mass_props(out)["area"], K.mass_props(part.shape)["area"], rel_tol=1e-9, abs_tol=1e-9):
             raise K.KernelError("The fillet didn't change the part — pick sharp edges to round")   # (#150)
         state.parts[pid] = Part(pid, part.name, out, part.color)
 
@@ -1797,28 +1808,27 @@ def _feature_changes(state, fids):
 
 
 def _repeat_features(state, f, transforms):
-    """Apply what the chosen features did again at each transform (a function shape -> moved shape)."""
-    changes = _feature_changes(state, f["params"].get("features", []))
-    adds, rems = {}, {}
-    for T in transforms:
-        for pid, add, rem in changes:
+    """Apply what the chosen features did again at each transform (a function shape -> moved shape): one feature
+    after another in the order they were made, whatever order they were picked in, so a boss standing in a pocket
+    isn't cut away by the pocket's copy (#179)."""
+    made = {fid: i for i, fid in enumerate(state.history)}
+    fids = sorted(f["params"].get("features", []), key=lambda fid: made.get(fid, -1))
+    shapes = {}
+    for pid, add, rem in _feature_changes(state, fids):
+        if pid not in state.parts:            # the feature made a part that has since gone: new parts
             if add is not None:
-                adds.setdefault(pid, []).append(T(add))
-            if rem is not None:
-                rems.setdefault(pid, []).append(T(rem))
-    for pid in list(adds) + [q for q in rems if q not in adds]:
-        part = state.parts.get(pid)
-        if part is None:                      # the feature made a part that has since gone: new parts
-            for s_ in adds.get(pid, []):
-                for sol in K.solids(s_):
-                    state.new_part(sol, f["id"])
+                for T in transforms:
+                    for sol in K.solids(T(add)):
+                        state.new_part(sol, f["id"])
             continue
-        shape = part.shape
-        if adds.get(pid):
-            shape = K.fuse(shape, K.fuse_all(adds[pid]))
-        if rems.get(pid):
-            shape = K.cut(shape, K.fuse_all(rems[pid]))
-        set_part_shape(state, part, shape)
+        shape = shapes.get(pid, state.parts[pid].shape)
+        if add is not None:
+            shape = K.fuse(shape, K.fuse_all([T(add) for T in transforms]))
+        if rem is not None:
+            shape = K.cut(shape, K.fuse_all([T(rem) for T in transforms]))
+        shapes[pid] = shape
+    for pid, shape in shapes.items():
+        set_part_shape(state, state.parts[pid], shape)
 
 
 def _features_mode(p):

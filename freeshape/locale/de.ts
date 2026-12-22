@@ -946,6 +946,10 @@
         <translation>Randkanten hervorheben</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>Perspektivische Ansicht</translation>
     </message>

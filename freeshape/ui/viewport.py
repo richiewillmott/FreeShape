@@ -288,6 +288,7 @@ class Viewport(QOpenGLWidget):
         self.hidden_edges = "removed"        # removed | visible (dashed, through the model)
         self.tangent_edges = "visible"       # visible | hidden | phantom (dashed)
         self.highlight_boundary = False      # open edges of surfaces in a colour of their own
+        self.show_seams = False              # seam edges (where a round face closes on itself) drawn too (#119)
         self.high_quality = False            # finer meshes
         self.translucency = 0.3              # how opaque Translucent parts are
         self.cube_menu_hook = None           # callable(QMenu) that fills the view cube's menu
@@ -330,7 +331,8 @@ class Viewport(QOpenGLWidget):
         R, t = M[:3, :3], M[:3, 3]
         out = K.Mesh((m.verts @ R.T + t).astype(np.float32), (m.normals @ R.T).astype(np.float32), m.tris,
                      m.tri_face, m.face_ranges, [(np.asarray(e) @ R.T + t) for e in m.edge_polys],
-                     (np.asarray(m.vertices, float) @ R.T + t).astype(np.float32), m.face_edges)
+                     (np.asarray(m.vertices, float) @ R.T + t).astype(np.float32), m.face_edges,
+                     {i: (np.asarray(e) @ R.T + t).astype(np.float32) for i, e in m.seam_polys.items()})
         if len(self._placed_cache) > 400:
             self._placed_cache.clear()
         self._placed_cache[key] = (m, out)
@@ -792,12 +794,12 @@ class Viewport(QOpenGLWidget):
         """Concatenate every part's mesh into single vertex / normal / colour / index arrays (colours,
         including per-face STEP colours, baked in) plus one array of edge line segments."""
         V, N, C, T = [], [], [], []
-        E = {"E": [], "Et": [], "Eb": []}            # sharp, tangent and boundary edge segments
+        E = {"E": [], "Et": [], "Eb": [], "Es": []}  # sharp, tangent, boundary and seam edge segments
         need_cls = self.tangent_edges != "visible" or self.highlight_boundary
         shapes = {x[0]: (x[5] if x[5] is not None else x[1]) for x in (parts_full or [])}
         ranges = {}
         eranges = {}                                 # pid -> {edge kind: (first vertex, vertices)}
-        ne = {"E": 0, "Et": 0, "Eb": 0}
+        ne = {"E": 0, "Et": 0, "Eb": 0, "Es": 0}
         nv = nt = 0
         fcols = self.face_colors
         for pid, m, color in self.parts:
@@ -830,14 +832,16 @@ class Viewport(QOpenGLWidget):
         self._batch = {"V": cat(V, (0, 3)), "N": cat(N, (0, 3)), "C": cat(C, (0, 3)),
                        "T": np.ascontiguousarray(np.vstack(T), np.uint32) if T else np.zeros((0, 3), np.uint32),
                        "E": cat(E["E"], (0, 3)), "Et": cat(E["Et"], (0, 3)), "Eb": cat(E["Eb"], (0, 3)),
+                       "Es": cat(E["Es"], (0, 3)),
                        "ranges": ranges, "eranges": eranges, "ntri": nt, "nedge": sum(len(e) for e in E["E"]),
-                       "nEt": sum(len(e) for e in E["Et"]), "nEb": sum(len(e) for e in E["Eb"])}
+                       "nEt": sum(len(e) for e in E["Et"]), "nEb": sum(len(e) for e in E["Eb"]),
+                       "nEs": sum(len(e) for e in E["Es"])}
         self._batch_version += 1
 
     @staticmethod
     def _edge_groups(m, shape=None):
-        """A part's edge lines as GL line segments: {"E": sharp, "Et": tangent, "Eb": boundary}. Without the
-        shape everything is in "E". Built once per mesh (and per grouping)."""
+        """A part's edge lines as GL line segments: {"E": sharp, "Et": tangent, "Eb": boundary, "Es": seams}.
+        Without the shape everything but the seams is in "E". Built once per mesh (and per grouping)."""
         key = "_edge_groups_cls" if shape is not None else "_edge_groups_all"
         hit = getattr(m, key, None)
         if hit is not None:
@@ -850,16 +854,17 @@ class Viewport(QOpenGLWidget):
                     cls = None
             except Exception:
                 cls = None
-        out = {"E": [], "Et": [], "Eb": []}
-        for i, poly in enumerate(m.edge_polys):
+        out = {"E": [], "Et": [], "Eb": [], "Es": []}
+        polys = list(enumerate(m.edge_polys)) + [(None, p) for p in getattr(m, "seam_polys", {}).values()]
+        for i, poly in polys:
             poly = np.asarray(poly, np.float32)
             if len(poly) < 2:
                 continue
             seg = np.empty((2 * (len(poly) - 1), 3), np.float32)
             seg[0::2] = poly[:-1]
             seg[1::2] = poly[1:]
-            c = cls[i] if cls else "sharp"
-            out["Et" if c == "tangent" else "Eb" if c == "boundary" else "E"].append(seg)
+            c = "seam" if i is None else cls[i] if cls else "sharp"
+            out["Es" if c == "seam" else "Et" if c == "tangent" else "Eb" if c == "boundary" else "E"].append(seg)
         out = {k: (np.vstack(v) if v else np.zeros((0, 3), np.float32)) for k, v in out.items()}
         try:
             setattr(m, key, out)
@@ -896,6 +901,7 @@ class Viewport(QOpenGLWidget):
             b = self._batch
             for key, target in (("V", GL.GL_ARRAY_BUFFER), ("N", GL.GL_ARRAY_BUFFER), ("C", GL.GL_ARRAY_BUFFER),
                                 ("E", GL.GL_ARRAY_BUFFER), ("Et", GL.GL_ARRAY_BUFFER), ("Eb", GL.GL_ARRAY_BUFFER),
+                                ("Es", GL.GL_ARRAY_BUFFER),
                                 ("T", GL.GL_ELEMENT_ARRAY_BUFFER)):
                 buf = int(GL.glGenBuffers(1))
                 GL.glBindBuffer(target, buf)
@@ -1010,6 +1016,8 @@ class Viewport(QOpenGLWidget):
                 GL.glDisable(GL.GL_LINE_STIPPLE)
             if not self.highlight_boundary:
                 self._draw_edge_batch("Eb", keep)
+            if self.show_seams:
+                self._draw_edge_batch("Es", keep)
         if self.highlight_boundary:
             GL.glLineWidth(3.0)
             GL.glColor4f(*BOUNDARY_COLOR, alpha)
@@ -1027,6 +1035,8 @@ class Viewport(QOpenGLWidget):
             if tangent != "hidden":
                 self._draw_edge_batch("Et", keep)
             self._draw_edge_batch("Eb", keep)
+            if self.show_seams:
+                self._draw_edge_batch("Es", keep)
             GL.glDisable(GL.GL_LINE_STIPPLE)
             GL.glDepthMask(GL.GL_TRUE)
             GL.glDepthFunc(GL.GL_LEQUAL)

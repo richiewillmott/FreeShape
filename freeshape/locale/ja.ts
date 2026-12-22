@@ -3540,6 +3540,10 @@
         <translation>境界エッジを強調表示</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>透視投影</translation>
     </message>

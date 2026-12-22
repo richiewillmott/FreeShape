@@ -946,6 +946,10 @@
         <translation>Evidenzia gli spigoli di bordo</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>Vista prospettica</translation>
     </message>

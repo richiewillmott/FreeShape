@@ -946,6 +946,10 @@
         <translation>Выделять граничные рёбра</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>Перспектива</translation>
     </message>

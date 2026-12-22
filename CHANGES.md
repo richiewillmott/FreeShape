@@ -3,6 +3,20 @@
 
 ## Unreleased
 
+- **Five geometry cases put right** (#179), all found by Tanops, with thanks:
+  - *Up to next* and *Up to part* where the part covers only some of the profile went round it and on for a long
+    way. Now it's an error that says so. The same goes for the other *Up to* ends, revolves and surfaces.
+  - A pattern or mirror of a pocket together with a boss standing in it left the boss out of the copies. Features are
+    now repeated in the order they were made.
+  - *Move face* right through a part left an empty part in the list. Now it's an error, and the part stays as it was.
+  - A fillet on as many inside corners as outside ones was refused with "The fillet didn't change the part".
+  - An extrude with a depth of almost nothing, or a revolve of 0°, gave a raw OpenCascade message. Now they say what's
+    wrong.
+- **Show seam edges** (#119): a new option under View ▸ Display (and in the view cube's menu and Graphics
+  preferences) draws the seam edges, the line where a cylinder, cone, sphere or torus closes on itself. OpenCascade
+  needs them, but they aren't real edges, so FreeShape leaves them out. With the option on you can see where
+  they are, for example before meshing for a simulation. They still can't be selected, and the option is
+  remembered. Thanks to otaolafranc for the suggestion.
 - **Roll the view by dragging** (#178): **Shift+right-drag** turns the view about the middle of the screen, and the
   model follows the mouse round it, as dragging outside the circle does in Inventor and Abaqus. A small marker
   shows the centre while it turns. Before, the only way to roll the view was the view cube's curved arrows, 90° at

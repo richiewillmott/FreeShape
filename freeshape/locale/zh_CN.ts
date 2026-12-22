@@ -946,6 +946,10 @@
         <translation>突出显示边界边</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>透视视图</translation>
     </message>

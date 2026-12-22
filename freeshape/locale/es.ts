@@ -946,6 +946,10 @@
         <translation>Resaltar aristas de borde</translation>
     </message>
     <message>
+        <source>Show seam edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Perspective view</source>
         <translation>Vista en perspectiva</translation>
     </message>

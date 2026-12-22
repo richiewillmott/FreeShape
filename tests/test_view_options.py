@@ -68,7 +68,7 @@ def test_cube_menu_has_the_onshape_options():
     for t in ("Isometric", "Dimetric", "Trimetric", "Graphics preferences…", "Named views…", "Previous view",
               "Zoom to fit", "Zoom to window", "Perspective view", "Orient normal to sketch on edit",
               "Shaded with edges", "Hidden edges removed", "Tangent edges visible", "View in high quality",
-              "Highlight boundary edges", "Section view…"):
+              "Highlight boundary edges", "Show seam edges", "Section view…"):
         assert t in texts, t
     render = next(a.menu() for a in m.actions() if a.text() == "Shaded with edges")
     assert [a.text() for a in render.actions()] == ["Shaded with edges", "Shaded without edges", "Unshaded",
@@ -99,6 +99,52 @@ def test_display_options_set_the_viewport_and_regroup_edges():
     assert vp._batch["ntri"] >= n0
     for key, val in w.DISPLAY_DEFAULTS.items():
         w.set_display(key, val, save=False)
+
+
+def test_seam_edges_are_kept_apart_and_shown_on_request(tmp_path, monkeypatch):
+    """#119: a cylinder's seam isn't drawn or pickable, but View ▸ Display ▸ Show seam edges draws it."""
+    cyl = K.cylinder(np.zeros(3), np.array([0, 0, 1.0]), 10, 20)
+    seams = K.seam_edge_indices(cyl)
+    assert len(seams) == 1
+    m = K.tessellate(cyl)
+    (i,) = seams
+    assert len(m.edge_polys[i]) == 0                               # still not an edge you can pick
+    assert set(m.seam_polys) == {i} and len(m.seam_polys[i]) >= 2
+    sp = m.seam_polys[i]
+    assert np.allclose(np.hypot(sp[:, 0], sp[:, 1]), 10, atol=1e-3)   # on the round face, top to bottom
+    assert np.ptp(sp[:, 2]) == pytest.approx(20, abs=1e-3)
+    M = np.hstack([np.eye(3), [[5.0], [0], [0]]])
+    assert np.allclose(K._moved_mesh(m, M).seam_polys[i], sp + [5, 0, 0])   # a moved copy moves them too
+    K.save_meshes([m], str(tmp_path / "x.mesh.npz"))                # a STEP file's saved meshes keep them
+    (back,) = K.load_step_meshes(str(tmp_path / "x"), [(cyl,)])
+    assert set(back.seam_polys) == {i} and np.allclose(back.seam_polys[i], sp)
+    from freeshape.ui.viewport import Viewport
+    groups = Viewport._edge_groups(m)
+    assert len(groups["Es"]) == 2 * (len(sp) - 1) and len(groups["E"]) > 0
+
+    app, w, _doc = _window()
+    vp = w.viewport
+    assert vp.show_seams is False
+    drawn = []
+    real = vp._draw_edge_batch
+    vp._draw_edge_batch = lambda key="E", keep=None: drawn.append(key)
+    import freeshape.ui.viewport as VPM
+
+    class NoGL:                                                    # only which edge kinds it draws matters here
+        def __getattr__(self, name):
+            return 0 if name.startswith("GL_") else (lambda *a: None)
+    monkeypatch.setattr(VPM, "GL", NoGL())
+    try:
+        vp._draw_model_edges()
+        assert "Es" not in drawn
+        w.set_display("show_seams", True, save=False)
+        assert vp.show_seams
+        drawn.clear()
+        vp._draw_model_edges()
+        assert "Es" in drawn
+    finally:
+        vp._draw_edge_batch = real
+        w.set_display("show_seams", False, save=False)
 
 
 def test_previous_view_and_zoom_to_window():

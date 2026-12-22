@@ -924,6 +924,8 @@ def extrude(profile_faces, direction: np.ndarray, depth: float, symmetric=False,
         raise KernelError("Select sketch regions or a planar face to extrude")
     if abs(depth) < 1e-9 and abs(depth2) < 1e-9:
         raise KernelError("Depth must be non-zero")
+    if abs(depth + (0.0 if symmetric else depth2)) < 2e-7:       # (OpenCascade makes nothing thinner than 1e-7: #179)
+        raise KernelError("That depth is too small to make anything — use a bigger one")
     d = np.asarray(direction, float)
     d = d / np.linalg.norm(d)
 
@@ -950,6 +952,8 @@ def revolve(profile_faces, axis_p, axis_d, angle_deg: float, symmetric=False, ba
     """back: start that many degrees behind the profile (two directions: angle_deg is then the total)."""
     if not profile_faces:
         raise KernelError("Select sketch regions to revolve")
+    if abs(angle_deg) < 1e-6:                                    # (#179)
+        raise KernelError("The angle must be more than 0°")
     ax = gp_Ax1(_pnt(axis_p), _dir(axis_d))
     ang = math.radians(angle_deg)
 
@@ -1041,6 +1045,25 @@ def keep_piece_from(long_body, tool, seed) -> object:
         if cl.State() == TopAbs_IN:
             return sol
     raise KernelError("Couldn't find where the extrude meets that")
+
+
+def reaches_end(piece, end) -> bool:
+    """Does a piece kept by keep_piece_from / keep_sheet_from run on to the far end of the long sweep (`end`: the
+    profile moved there)? Then what should have stopped it covers only part of the profile, and the sweep went
+    round it (#179)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    if end.ShapeType() == TopAbs_FACE:
+        pts = [interior_point(f) for f in faces(piece) if planar_face_plane(f) is not None]
+    else:
+        lines = [np.asarray(discretize_edge(e), float).reshape(-1, 3) for e in edges(piece)]
+        pts = [(q[(len(q) - 1) // 2] + q[(len(q) - 1) // 2 + 1]) / 2 if len(q) == 2 else q[len(q) // 2]
+               for q in lines if len(q) > 1]
+    for q in pts:
+        dd = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(_pnt(q)).Vertex(), end)
+        if dd.IsDone() and dd.Value() < 1e-5:
+            return True
+    return False
 
 
 def keep_sheet_from(long_sheet, tool, start):
@@ -2203,7 +2226,10 @@ def move_face(shape, face, distance):
         return shape
     if distance > 0:
         return clean(fuse(shape, extrude([face], n, distance)))
-    return clean(cut(shape, extrude([face], -n, -distance)))
+    out = clean(cut(shape, extrude([face], -n, -distance)))
+    if solids(shape) and not solids(out):                        # (#179)
+        raise KernelError("Moving the face that far leaves nothing of the part — use a smaller distance")
+    return out
 
 
 def offset_solid(shape, distance, face_list=None):
@@ -2297,6 +2323,9 @@ class Mesh:
     edge_polys: list = field(default_factory=list)    # per edge (k,3) polyline
     vertices: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), np.float32))   # shape vertices, in order
     face_edges: list = field(default_factory=list)    # per face: indices (into edge_polys) of its boundary edges
+    seam_polys: dict = field(default_factory=dict)    # edge index -> polyline of the seam edges (where a round face
+    #                                                   closes on itself): edge_polys leaves them empty, so they can't
+    #                                                   be picked; View ▸ Display ▸ Show seam edges draws these (#119)
 
 
 def default_deflection(shape) -> float:
@@ -2322,7 +2351,8 @@ def _moved_mesh(m: "Mesh", M) -> "Mesh":
     return Mesh((m.verts @ R.T + t).astype(np.float32), (m.normals @ R.T).astype(np.float32), m.tris,
                 m.tri_face, list(m.face_ranges),
                 [(np.asarray(e, float) @ R.T + t).astype(np.float32) if len(e) else e for e in m.edge_polys],
-                (np.asarray(m.vertices, float) @ R.T + t).astype(np.float32).reshape(-1, 3), m.face_edges)
+                (np.asarray(m.vertices, float) @ R.T + t).astype(np.float32).reshape(-1, 3), m.face_edges,
+                {i: (np.asarray(e, float) @ R.T + t).astype(np.float32) for i, e in m.seam_polys.items()})
 
 
 def tessellate(shape, lin_defl: float | None = None, ang_defl: float = 0.2) -> Mesh:
@@ -2402,15 +2432,23 @@ def _tessellate(shape, lin_defl: float | None = None, ang_defl: float = 0.2) -> 
         ntri += nt
         base += nb
     seams = seam_edge_indices(shape)
-    polys = []
+    polys, seam_polys = [], {}
     for i, e in enumerate(edges(shape)):
-        # seam edges (where a cylinder closes on itself) aren't shown or pickable, as in Onshape
-        polys.append(np.zeros((0, 3), np.float32) if i in seams else discretize_edge(e, lin_defl))
+        # seam edges (where a cylinder closes on itself) aren't shown or pickable, as in Onshape; their lines are
+        # kept apart, for Show seam edges
+        if i in seams:
+            polys.append(np.zeros((0, 3), np.float32))
+            try:
+                seam_polys[i] = np.asarray(discretize_edge(e, lin_defl), np.float32).reshape(-1, 3)
+            except Exception:
+                pass
+        else:
+            polys.append(discretize_edge(e, lin_defl))
     vpts = np.array(_vertices_np(shape), np.float32).reshape(-1, 3)
     fe = face_edge_lists(shape)
     if V:
         mesh = Mesh(np.vstack(V).astype(np.float32), np.vstack(N).astype(np.float32),
-                    np.vstack(T).astype(np.uint32), np.concatenate(TF), ranges, polys, vpts, fe)
+                    np.vstack(T).astype(np.uint32), np.concatenate(TF), ranges, polys, vpts, fe, seam_polys)
     else:
         mesh = Mesh(np.zeros((0, 3), np.float32), np.zeros((0, 3), np.float32),
                     np.zeros((0, 3), np.uint32), np.zeros(0, np.int32), ranges, polys, vpts, fe)
@@ -4175,6 +4213,11 @@ def save_meshes(meshes, path):
         arrs[f"{i}x"] = np.asarray(m.vertices, np.float32).reshape(-1, 3)
         arrs[f"{i}fe"] = np.array([k for fe in m.face_edges for k in fe], np.int64)
         arrs[f"{i}feo"] = np.cumsum([0] + [len(fe) for fe in m.face_edges])
+        sk = sorted(m.seam_polys)
+        sp = [np.asarray(m.seam_polys[k], np.float32).reshape(-1, 3) for k in sk]
+        arrs[f"{i}si"] = np.asarray(sk, np.int64)
+        arrs[f"{i}s"] = np.vstack(sp) if sp else np.zeros((0, 3), np.float32)
+        arrs[f"{i}so"] = np.cumsum([0] + [len(e) for e in sp])
     np.savez(path, **arrs)
 
 
@@ -4196,6 +4239,9 @@ def load_step_meshes(prefix, result):
             m = Mesh(z[f"{i}v"], z[f"{i}n"], z[f"{i}t"], z[f"{i}tf"], [tuple(r) for r in z[f"{i}fr"].tolist()],
                      [e[eo[k]:eo[k + 1]] for k in range(len(eo) - 1)], z[f"{i}x"],
                      [fe[feo[k]:feo[k + 1]] for k in range(len(feo) - 1)])
+            if f"{i}si" in z.files:                  # (files saved before seam edges were kept have none)
+                so, s = z[f"{i}so"], z[f"{i}s"]
+                m.seam_polys = {int(k): s[so[j]:so[j + 1]] for j, k in enumerate(z[f"{i}si"].tolist())}
             ok = len(m.face_ranges) == len(faces(sol)) and len(m.edge_polys) == len(edges(sol))
             out.append(m if ok else None)
         return out

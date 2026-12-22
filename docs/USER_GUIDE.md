@@ -363,7 +363,10 @@ so dimensions and features using it follow along.
 views, previous view (Alt+Left), zoom to window (W or Shift+Z), named views (below), perspective view,
 orient normal to sketch on edit, and how parts are drawn — shaded with or without edges, unshaded or translucent;
 hidden edges removed or dashed; tangent edges shown, hidden or as phantom lines; high quality; highlighted
-boundary edges of surfaces. *Graphics preferences…* gathers them in one window.
+boundary edges of surfaces; and seam edges. *Graphics preferences…* gathers them in one window. (A seam edge is
+the line where a round face such as a cylinder, cone, sphere or torus closes on itself. OpenCascade needs one, but
+it isn't a real edge, so FreeShape normally leaves it out. *Show seam edges* draws it, to see where a mesher will
+find it; you still can't select it.)
 
 **Named views** are saved in the file. *Use in all files* also keeps a view's direction for every file on this
 computer; going to one of those fits the model. Drawings list both in *Insert view* and *View properties*, under
