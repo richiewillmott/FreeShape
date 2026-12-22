@@ -569,6 +569,44 @@ class Document:
             self.dirty = True
             self.notify()
 
+    def set_folders_open(self, fos, open_):
+        """Expand / collapse several folders at once (Expand all / Collapse all): one redraw, no undo step."""
+        changed = False
+        for fo in fos:
+            if fo in self.folders and self.folders[fo].get("open", True) != bool(open_):
+                self.folders[fo]["open"] = bool(open_)
+                changed = True
+        if changed:
+            self.dirty = True
+            self.notify()
+
+    def folder_shown_items(self, fo):
+        """What a folder's eye shows and hides: the parts its features made; or, in a folder that made no parts
+        (only sketches and planes), its sketches and planes. Returns ("parts" | "features", ids)."""
+        members = set(self.folder_members(fo))
+        pids = [pid for pid in self.state.parts if str(pid).split(":", 1)[0] in members]
+        if pids:
+            return "parts", pids
+        return "features", [f["id"] for f in self.features
+                            if f["id"] in members and f["type"] in ("sketch", "plane")]
+
+    def folder_hidden(self, fo):
+        """True if everything the folder's eye covers is hidden, False if any of it shows, None if it covers
+        nothing (a folder of variables, say)."""
+        kind, ids = self.folder_shown_items(fo)
+        if not ids:
+            return None
+        hidden = self.hidden_parts if kind == "parts" else self.hidden_features
+        return all(i in hidden for i in ids)
+
+    def set_folder_hidden(self, fo, hidden: bool):
+        """The folder's eye: hide (or show) everything it covers at once."""
+        kind, ids = self.folder_shown_items(fo)
+        if kind == "parts":
+            self.set_parts_hidden(ids, hidden)
+        else:
+            self.set_features_hidden(ids, hidden)
+
     def ungroup_folder(self, fo):
         """Remove a folder, keeping its features where they are."""
         if fo not in self.folders:

@@ -415,6 +415,10 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
             font.setStrikeOut(True)
             it.setFont(font)
             it.setToolTip(tr("All suppressed"))
+        # the folder's eye shows / hides the parts its features made (or its sketches and planes)
+        hidden = doc.folder_hidden(fo) if hasattr(doc, "folder_hidden") else None
+        if hidden is not None:
+            it.setData(ROLE_EYE, "hidden" if hidden else "shown")
         self.addItem(it)
 
     def folder_layout(self):
@@ -564,7 +568,8 @@ class FeatureList(_EyeMixin, _SpaceMixin, QListWidget):
 
     def _ctx(self, pos):
         it = self.itemAt(pos)
-        if it is None:
+        if it is None:                       # empty space below the rows: the list's own menu
+            self.contextRequested.emit("list:", self.viewport().mapToGlobal(pos))
             return
         k = it.data(ROLE_KIND)
         if k in ("feature", "std_plane", "folder"):
