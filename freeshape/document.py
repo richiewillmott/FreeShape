@@ -515,7 +515,9 @@ class Document:
             if errors is not None and err:
                 errors[f["id"]] = err
         self._cache.update(new_cache)
-        if len(self._cache) > 400:
+        # the limit grows with the model: with a flat one, any partial replay of a model of more features than that
+        # (state_before(), say) would throw the whole cache away
+        if len(self._cache) > max(400, 3 * len(features)):
             self._cache = new_cache
         return state
 
