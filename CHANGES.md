@@ -1,8 +1,16 @@
 # FreeShape revisions
 
 
-## Unreleased
+## 3.4.0
 
+**FreeShape 3.4: in your browser, and sketches that behave.** FreeShape Online (beta) runs in a web browser with
+nothing to install; drag to roll the view; long feature dialogs scroll; seam edges can be shown; plugin settings fold
+away in groups; and many sketch and geometry fixes. Thanks to otaolafranc, Tanops, thomaaz81 and JanYorrick95 for the
+reports and ideas.
+
+- **FreeShape Online (beta)** — the program in a web browser, at <https://freeshape.github.io/>: nothing to install, no
+  account. It runs completely on your own computer, not on a server: files are opened from and saved to your PC like
+  normal, and never uploaded. For Chrome, Edge and Firefox. The desktop program is still the main one: it starts faster, works offline and has simulation, which the online version doesn't have yet.
 - **Five geometry cases put right** (#179), all found by Tanops, with thanks:
   - *Up to next* and *Up to part* where the part covers only some of the profile went round it and on for a long
     way. Now it's an error that says so. The same goes for the other *Up to* ends, revolves and surfaces.
@@ -34,7 +42,6 @@
 - **No extra region around a sketch on a tilted plane** (#174): a sketch on a plane at an angle, such as a 3-point
   plane, could show a large square region around its curves, which could be selected and used like any other.
   It was the area outside all the curves, which isn't a region. Thanks to otaolafranc for spotting it.
-
 - **A point's badges can be reached** (#168): hovering a sketch point shows its Coincident, Point-on and join badges,
   but moving the mouse from the point to one of them crossed the point's curve on the way, so the badges vanished
   and the curve lit up instead. Now they stay while the mouse is between the point and its badges, and the curve

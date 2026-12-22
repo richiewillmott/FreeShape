@@ -1,11 +1,11 @@
 # FreeShape
 
-**Parametric CAD that works like Onshape, but free, offline and yours.** Windows, Mac and Linux. No cloud, no
-account, no public-by-default designs.
+**Parametric CAD that works like Onshape, but free, offline and yours.** Windows, Mac and Linux, or
+[in your browser (beta)](https://freeshape.github.io/). No cloud, no account, no public-by-default designs.
 
 ![FreeShape demo: change a number and the part rebuilds, sketch lines that become surfaces and then a solid, a gear train that turns and explodes, stress and heat simulation, and a 2D drawing](docs/images/freeshape_demo.gif)
 
-**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.3](docs/releases/3.3.0.md)
+**[⬇ Download the latest release](https://github.com/richiewillmott/FreeShape/releases/latest)** · **[▶ Try it in your browser (beta)](https://freeshape.github.io/)** · [User guide](docs/USER_GUIDE.md) · [What's new in 3.4](docs/releases/3.4.0.md)
 
 ## Why
 
@@ -40,19 +40,17 @@ OpenCascade kernel FreeCAD uses, so you get real B-rep solids and proper STEP fi
 |    **Sheet metal** | **Stress simulation** | **Heat simulation** |
 | ![A sheet metal part and its flat pattern](docs/images/sheet_metal.png) | ![Stress simulation: an aluminium bracket held by its bolt hole, 400 N on its base, coloured by von Mises stress with a safety factor of 2.1](docs/images/simulation_stress.png) | ![Heat simulation: a finned aluminium heatsink with 15 W into its pad, in still air, coloured by temperature, 3.71 °C/W](docs/images/simulation_heat.png) |
 
-## New in 3.3
+## New in 3.4
 
-- **Seven more languages** — German, Spanish, French, Italian, Japanese, Russian and Simplified Chinese, from
-  View ▸ Language. Native speakers' corrections are welcome ([TRANSLATING.md](docs/TRANSLATING.md)).
-- **Sketches that follow the model** — edges brought in with Use or Intersect move with their part when it changes.
-- **Dimensions as in Onshape** — driven (reference) dimensions, angles measured in the corner you place them in,
-  and labels that move with their shapes; Ctrl+C / Ctrl+V inside a sketch.
-- **Picking and speed** — clean picks where parts touch, Select other… with a feature open, Shift+Enter to accept
-  and start another of the same feature, and fillets that remember their size.
-- **Fewer silent failures** — fillets with lost edges, shells next to rounds, drafts and mirrored parts now work or
-  say why.
+- **FreeShape Online (beta)** — [try it in your browser](https://freeshape.github.io/), with nothing to install and no
+  account. It runs completely on your own computer, not on a server, and your files stay on your PC like normal.
+- **Roll the view by dragging** — Shift+right-drag turns the model about the middle of the screen.
+- **Better feature dialogs** — tall ones scroll, picked faces fade as you preview, and lost picks clear in one go.
+- **Sketches that behave** — pull joined lines apart by deleting their join, Equal and Tangent keep your first pick's
+  size and place, and Delete and Fix do only what you'd expect.
+- **Show seam edges**, foldable groups for plugin settings, and fixes for Up to ends, patterns and fillets.
 
-[Release notes](docs/releases/3.3.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
+[Release notes](docs/releases/3.4.0.md) · [user guide](docs/USER_GUIDE.md) · full history in [CHANGES.md](CHANGES.md).
 
 ## Install
 
@@ -70,6 +68,9 @@ Grab the file for your system from the [latest release](https://github.com/richi
 - The Flatpak isn't on Flathub: update by installing the next release's file the same way, and remove it with
   `flatpak uninstall io.github.richiewillmott.FreeShape`.
 - If the AppImage says FUSE is missing, run it with `--appimage-extract-and-run` or install `libfuse2`.
+- **Can't install anything?** [FreeShape Online](https://freeshape.github.io/) (beta) runs in Chrome, Edge or
+  Firefox. It runs completely on your own computer, not on a server, and opens and saves files on your PC like normal.
+  It takes about 20–30 seconds to start, and has no simulation yet.
 - To run from source or build it yourself, see [BUILDING.md](BUILDING.md).
 
 When it starts, FreeShape asks GitHub whether there's a newer release and shows a notice if so; nothing is downloaded
@@ -77,11 +78,11 @@ or installed, and *Help* turns it off.
 
 ## Know Onshape? You already know FreeShape
 
-Right-drag rotates, middle-drag pans, the wheel zooms. Select a plane and press `Shift+S` to sketch; `L`, `R`,
-`C`, `D` draw lines, rectangles, circles and dimensions. `S` opens your tools at the mouse, `Tab` or `` ` ``
-(Select other…) picks what's behind, `P` hides the planes. `Enter` accepts a feature and `Shift+Enter` accepts it and
-starts another. Double-click any feature to edit it, and drag the rollback bar through history. Type `#name` in any
-box to use a variable.
+Right-drag rotates (with `Shift`, it rolls), middle-drag pans, the wheel zooms. Select a plane and press `Shift+S` to
+sketch; `L`, `R`, `C`, `D` draw lines, rectangles, circles and dimensions. `S` opens your tools at the mouse, `Tab` or
+`` ` `` (Select other…) picks what's behind, `P` hides the planes. `Enter` accepts a feature and `Shift+Enter` accepts
+it and starts another. Double-click any feature to edit it, and drag the rollback bar through history. Type `#name` in
+any box to use a variable.
 
 Everything else — every tool, key and option — is in the **[user guide](docs/USER_GUIDE.md)**. Option-by-option
 progress against Onshape is tracked in [FEATURE_PARITY.md](FEATURE_PARITY.md).
