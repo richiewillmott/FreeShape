@@ -696,16 +696,17 @@ def prefill(items, state=None):
             kinds = [rk for rk, _ in resolve_items(state, [[k, r] for k, r in items])]
         except K.KernelError:
             pass
-    if len(items) == 2:
+    what = picks_measure(kinds)
+    if what == "distance":
         p.update(mtype="distance", method="min", component="total", name="d")
-    elif kinds and all(k == "part" for k in kinds):
+    elif what == "parts":
         if all(_is_solid_part(state, r) for _, r in items):
             p.update(mtype="volume", name="vol")
         else:
             p.update(mtype="area", name="area")         # surface bodies: their area
-    elif kinds and all(k in ("face", "region") for k in kinds):
+    elif what == "area":
         p.update(mtype="area", name="area")
-    elif kinds and all(k in ("edge", "sketch_line") for k in kinds):
+    elif what == "length":
         p.update(mtype="length", name="len")
         if len(items) == 1 and state is not None:
             try:
@@ -713,16 +714,38 @@ def prefill(items, state=None):
                     p.update(mtype="diameter", name="dia")
             except K.KernelError:
                 pass
-    elif kinds == ["vertex"]:
+    elif what == "coordinate":
         p.update(mtype="coordinate", axis_c="x", name="x")
     return p
+
+
+def picks_measure(kinds):
+    """What picks of these kinds measure, as prefill reads them: 'distance' (any two), 'parts' (volume, or area for
+    surface bodies), 'area' (faces, regions), 'length' (edges, sketch curves) or 'coordinate' (one vertex) — or None
+    when they make no single measurement (prefill then leaves a distance to fill in).
+    Kinds alone decide it, so a caller can ask before making a reference for each pick: a box round a whole part
+    picks its vertices, edges and faces, which measure nothing together."""
+    kinds = list(kinds)
+    if len(kinds) == 2:
+        return "distance"
+    if not kinds:
+        return None
+    if all(k == "part" for k in kinds):
+        return "parts"
+    if all(k in ("face", "region") for k in kinds):
+        return "area"
+    if all(k in ("edge", "sketch_line") for k in kinds):
+        return "length"
+    if kinds == ["vertex"]:
+        return "coordinate"
+    return None
 
 
 def headline(state, items):
     """What the measure panel shows in its corner bar, and what its (x) button turns into a variable:
     (label, value text, params) — or None when the picks make no single measurement."""
-    if not items:
-        return None
+    if not items or picks_measure(k for k, _ in items) is None:
+        return None             # (asked first: resolving hundreds of references only to find that out is slow)
     p = prefill(items, state)
     try:
         val = compute(state, p)
