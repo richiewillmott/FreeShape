@@ -94,127 +94,55 @@ driven dimensions, angles measured in the corner they're placed in, and copy and
 picking where parts touch; Shift+Enter for another of the same feature; and many fillet, shell, draft and mirror
 cases that failed quietly now work or say why. Thanks to Tanops, otaolafranc and asa4321 for the reports and files.
 
-- **Seven more languages** (#148) — View ▸ Language chooses the language FreeShape starts in: German, Spanish, French,
-  Italian, Japanese, Russian or Simplified Chinese, as well as English. Translated so far: the menus, home screen,
-  side panels, tool search, every toolbar, all the feature dialogs, the S menu and Customize toolbar. Messages and the
-  Assembly, Drawing and Simulation panels are still in English. Every language says "(unchecked)" until a native
-  speaker has been through it: corrections are very welcome, see [docs/TRANSLATING.md](docs/TRANSLATING.md). Thanks to
-  asa4321 for asking and offering to check the Japanese, and to mirivlad, whose PR #58 showed the way.
-- **Long labels in dialogs are no longer cut off** — they wrap, and a dialog opens wider when a tick box needs it
-  ("Tangent propagation…" in Fillet and Chamfer, "Keep orientation…" in Curve pattern).
-- **A sketch point dragged onto a yellow guide stays there** (#151) — let go of a point or a circle's centre on a
-  horizontal or vertical guide and the Horizontal / Vertical constraint is added, as it already was for a point being
-  drawn; before, the guide showed but nothing was added. Nothing is added where the sketch's constraints already keep
-  it level, or don't allow it, and Shift drags without guides. The dot also stays on a point its constraints hold,
-  rather than following the mouse and jumping back when let go. Thanks to otaolafranc for reporting it.
-- **Clearer constraint badges in sketches** (#160, #161, #162):
-  - Hovering a constraint's badge lights up the curves and points it applies to, as in Onshape.
-  - A projected or intersected curve has one badge, on the curve, rather than one on each fixed end. Deleting
-    that badge removes the whole link.
-  - Badges are drawn with the constraint's icon, the same as its tool in the toolbar, instead of a letter. Your
-    own icons from the icons folder are used there too.
+- **Profile library of your own** — the Frame tool's standard sections are a library file now, and you can have
+  one of your own: `profiles.json` in FreeShape's data folder, in the form of the built-in one
+  (`freeshape/assets/profiles.json`). A family is a parametric sketch with a table of named sizes; a family of
+  yours with the id of a built-in one takes its place, any other is added to Frame's *Type* list. The file is read again whenever it changes, and the
+  Frame dialog says so if it can't be used. A frame made in the dialog keeps its own copy of the size it was made
+  with, so a document stays as it is when the library changes or is opened where the library isn't: the dialog
+  says when the library's size is different now, and *Use the library's sizes* takes it.
+- **Profile library window** — *Frame ▾ → Profile library* lists the families the Frame tool offers, with the size
+  table and a picture of the section of the one chosen. Change a built-in family's sizes or add families of your
+  own (*Duplicate*: the same sketch with a size table of its own): *Save* writes them to your library file and the Frame dialog offers them straight away;
+  *Restore* puts a built-in family back. Rows copied from a spreadsheet paste into the table, a size table goes out
+  to and comes in from CSV (commas, semicolons or tabs; a decimal comma is read), and families and whole libraries
+  go between computers as JSON library files (*Import*, *Export*).
+- **Sections are parametric sketches** — every family of the profile library is a sketch whose dimensions follow
+  variables (`#a`, `#t`, `#r` …), and a size is a row of values for them: the columns of the family's size table.
+  The built-in families (tubes, angles, T, UPN / UPE, IPN, IPE / HEA / HEB / HEM, bars) are such sketches too,
+  in the library file
+  rather than in the code — they give the sections they always did (the tubes' corner radius is a column now) —
+  and their sizes are held to the limits the family gives (a wall thinner than half the tube …), which the
+  Profile library window shows and lets you write for your own families: a line each, `#t < #w / 2 : what to
+  say`. A size that breaks a limit, or that the sketch can't be drawn at, isn't saved and isn't read from a library
+  file, and a custom size is refused with the same words. So a section of another shape needs no code: draw it with dimensions that follow variables, choose it as a
+  Frame's sketch profile and *Save to library…* as *Parametric*. The family gets the sketch and a first size with
+  the variables as they are; more sizes are rows in the Profile library window, or come in from a spreadsheet.
+  Saving the sketch again to the same family replaces the sketch and keeps the sizes. A frame's own copy of its
+  size has the sketch in it, so it is built wherever the document is opened.
+- **Sketch profiles into the library** — with a sketch profile chosen, the Frame dialog's *Save to library…* puts it
+  in your profile library as a size of a family of outlines (one of yours, or a new one you name) — the way to
+  keep a section drawn without variables, or one size of a sketch as it is now. From
+  then on it is under *Library* in any document, and a frame made with it keeps its own copy like any other size.
+  The outline is kept as drawn — lines and arcs, holes, and where it sits on the sketch's origin — so the frame is
+  the same as from the sketch. The Profile library window shows such families with their pictures; their sizes can
+  be renamed and removed there, and they go between computers as library files.
+- **More standard sections** — the built-in library gains HEM beams, UPE channels, unequal-leg angles, IPN beams
+  (tapered flanges) and T-sections, the IPE A (light), IPE O (heavy), HE AA and UAP series, and the larger sizes of
+  IPE (to 600), HEA / HEB (to 400), HEM, UPN and UPE (to 300): 20 families and 254 sizes, their areas checked
+  against the published tables.
+- **Cold-formed sections** — the library has the drawings of a channel (U), a lipped channel (C), a lipped zed
+  (Z) and a hat (omega): one thickness, bent with an inside radius. They come with one size each, as a start —
+  the sizes are a maker's, so add your own rows in the Profile library window or from a spreadsheet, or use
+  *Custom…*, which has a *Lip length* box for the lips and the hat's brims.
+- **Frame: the angle on loops and faces, and a reference along the path** — one reference direction can't be the
+  same thing to every side of a closed loop or a face's outline (up is out of the loop at the top and into it at
+  the bottom), so the members stood differently and their miters didn't meet. There the members now stand as
+  they do without a reference — Y out of the face or the loop's plane, X into the loop — and the angle turns
+  each of them from that; the reference only switches the angle on. On an open path, a member that runs along
+  the reference can't face it and stood by another rule than its neighbours (an I-beam upright next to one on
+  its side): it now takes the reference from the member round the corner, turned with the path.
 
-  Thanks to otaolafranc for asking.
-- **A fillet on smooth edges says so, and shells thicker than the corner rounds work** (#150, cases 9 and 11):
-  - Smooth joins (where an earlier round meets a flat face) have no corner to round. A Fillet or Chamfer picking
-    them did nothing and said it worked. Now they're left out with a warning, or, if only those were picked, it's
-    an error saying to edit the earlier fillet instead.
-  - A fillet that changes nothing at all is an error too.
-  - A Shell thicker than the part's corner rounds (a 2.15 mm wall on R2 corners) failed. Now it's made with sharp
-    inside corners there, as Onshape does.
-
-  Thanks to Tanops for the cases and files.
-- **No more silently broken drafts and mirror joins** (#150, cases 4–7):
-  - A Draft next to a chamfer gave an invalid solid. It's now repaired, and the drafted face is right.
-  - A Draft where the face meets mirrored fillets gave a wrong or broken solid with no error. It now says so: "The
-    draft made a broken solid here… Try the draft before the fillet / chamfer". The part is left as it was;
-    before, the failed draft could even damage it.
-  - A part joined to its mirror image had a broken face at the seam. Joins like that are now repaired.
-
-  Thanks to Tanops for the cases and files.
-- **Enter and Shift+Enter accept a feature, and fillets remember their size** (#140, #163, #164):
-  - Enter accepts the open feature even after a click in the 3D view (it only worked once you'd clicked in the
-    dialog).
-  - Shift+Enter accepts it and starts another of the same type with the same settings (sizes, options) and
-    nothing picked yet.
-  - A new Fillet or Chamfer starts with the sizes of the last one you made, as do sketch fillets and chamfers.
-    That's handy when the same radius or chamfer is used everywhere, as for CNC.
-
-  Thanks to Tanops and otaolafranc for asking.
-- **Tests no longer touch your own FreeShape settings** — they read and write a settings file of their own.
-- **A fillet or chamfer whose edges are partly gone still works** (#111) — after an earlier change (a hole moved
-  or removed), a fillet with some picked edges that no longer exist failed as a whole ("Missing edge reference").
-  Now it rounds the edges it can find, and shows in orange in the feature list, saying how many it left out. Open
-  it and the lost picks are the bold red rows, ready to take out or pick again. It only fails when none of its
-  edges are left. Thanks to otaolafranc for reporting it.
-- **Driven (reference) dimensions** (#131, #139), as in Onshape:
-  - Dimensioning a size the sketch already sets no longer locks it. The new dimension goes in **driven**: grey, it
-    shows the size and follows it, but holds nothing.
-  - Right-click a dimension to **Make driven** or **Make driving**.
-  - A driven dimension can't be typed into.
-  - A dimension that only repeats others no longer makes the sketch say "fully defined" while a size is still free.
-    The solver counted it as fixing one more freedom.
-
-  Thanks to Tanops and otaolafranc for reporting it.
-- **Angle dimensions measure the corner they're placed in** (#138) — between two lines there are two angles (say
-  37° and 143°), and FreeShape always took the one between the lines' drawn directions, so typing the angle you
-  meant was refused. Now it measures the corner where you put the dimension, as Onshape, and draws it as an arc
-  there. Drag its label into another corner to dimension that angle instead. Angles in saved files keep their
-  meaning. Thanks to Tanops for reporting it.
-- **Ctrl+C / Ctrl+V in a sketch** (#145) — select sketch curves or points, Ctrl+C, then Ctrl+V: a copy appears
-  under the mouse and follows it until a click puts it down, as in Onshape. Esc takes it away. The copy keeps the
-  constraints and dimensions between its own pieces, but not those tying it to the rest of the sketch. It can be
-  pasted into another sketch too. Outside a sketch, Ctrl+C / Ctrl+V still copy features. Thanks to Tanops for
-  reporting it and otaolafranc for asking.
-- **Select other… while a feature is open** (#112) — right-click in the view (or press `) with a feature's dialog
-  open to list everything under the mouse that its active box can take, such as the same edge on each of two
-  touching parts. Choosing one puts it in the box, and the ones already in the box are ticked. Before, the menu only
-  worked with nothing open. Thanks to otaolafranc for asking.
-- **Extrude Remove's arrow points where it cuts** (#143) — Remove from a sketch on a part's face cut down into
-  the part, as it should, but the arrow kept pointing out and the preview showed nothing cut. Now, when a cut would
-  miss everything the way it's set, the dialog turns "Opposite direction" on, so the arrow, the preview and what's
-  saved all go into the part. Thanks to Tanops for reporting it.
-- **Picking with touching parts, and choosing highlight colours** (#112):
-  - Clicking an edge where two parts touch picks that part's edge, rather than taking out the other part's edge from
-    the box.
-  - A padlock beside a selection box's ✕ (grey and open, or black and shut when locked): locked, clicks in the
-    view only add. A click on a picked edge's
-    highlight then picks the next part's edge under it. The row's ✕, Delete and Clear still take picks out.
-  - Right-click a selection box for **Colour each pick**: every pick gets its own colour, in its row and in the
-    view.
-  - A pick whose reference has been lost shows in bold red in its box.
-  - Graphics preferences (the view cube's menu) has **Selected colour** and **Under the mouse colour**, with a
-    button to put the defaults back. A pick whose row in a box is under the mouse lights up in that same colour
-    (it was red), so there is one hover colour everywhere.
-
-  Thanks to otaolafranc for asking.
-- **Intersect follows its face, and both show what they are** (#123) — what Intersect brings into a sketch (where a
-  face or part crosses the sketch plane) now follows the part when it changes, as Use already did. When a face
-  crosses in more or fewer curves after a change, each piece goes to the nearest new curve of its kind. Projected
-  and intersected geometry no longer shows the anchor ⚓ of fixed geometry: projected shows ⇩, intersected ∩, and
-  hovering the icon says what it follows. Thanks to otaolafranc for the nudge.
-- **Projected edges follow their part** (#123) — an edge brought into a sketch with Use now stays linked to the edge
-  it came from: change the part (make the square 15 x 15, move it, resize a hole) and the projected line, circle or
-  arc moves with it, along with anything attached to it, as in Onshape. Before, it stayed where it was first put.
-  Sketches made before this keep their projections where they are; use the edges again to link them. Thanks to
-  otaolafranc for reporting it.
-- **Shell next to a fillet makes an open tray** (#142, #149) — removing a face that meets a rounded edge used to say
-  "Shell 1 created" and leave the part solid. Now the tray is made, with the round kept. Where it still can't be
-  shelled (e.g. two removed faces next to a round), it says so instead of pretending it worked. Thanks to Tanops for
-  the report and the fix.
-- **Dimension labels come along with their shapes** (#152) — move a circle, line or point in a sketch, or change its
-  size, and the dimension's number moves with it, rather than staying where it was put and trailing a long line
-  behind. A radius or diameter keeps its side of the circle and its gap from the edge. Thanks to otaolafranc for
-  reporting it.
-- **Resizing a sketch no longer loses half a slot** (#150) — areas bounded by the same curves, such as the two halves of
-  a slot's round end, could be mixed up when a dimension or variable changed, so one half was cut twice and the other
-  not at all. They are now matched up together. Files made before this are put right when opened.
-- **Overlapping sketch shapes extrude and revolve as one** (#150) — circles and rectangles drawn over one another, all
-  picked, could give an extra part of nonsense size or "Feature produced no solid", also with Up to face.
-- **Move face works on mirrored parts** (#150) — it did nothing on the flat faces of the mirrored half.
-- **Sketches and extrudes on a mirrored part's faces go outwards** (#150) — like those on any other face, and so do
-  planes and directions picked from one; they went into the part. What you have already made stays as it was: pick
-  the face again to turn it round. Thanks to Tanops for the list of cases, with files, behind these four.
 
 ## 3.2.0
 

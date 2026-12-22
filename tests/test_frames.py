@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 
-from freeshape import features as F, frames as FR, kernel as K, units as U
+from freeshape import features as F, frames as FR, kernel as K, profile_library as PL, units as U
 from freeshape.document import Document
 
 from frame_helpers import (add_box, add_frame, add_sketch, bbox, curve, edge_ref, face_towards, frame_parts,
@@ -37,7 +37,7 @@ def test_frame_is_a_core_feature():
     for key in ("source", "family", "path", "align", "lock", "merge", "angle", "ref", "mirror", "corner", "flip",
                 "overrides", "limit", "limit_start", "limit_end"):
         assert key in defaults
-    assert {"c_w", "c_h", "c_t", "c_tf", "c_r"} <= F.EXTRA_NUMERIC["frame"] and "angle" in F.NUMERIC_KEYS
+    assert {"c_w", "c_h", "c_t", "c_tf", "c_lip", "c_r"} <= F.EXTRA_NUMERIC["frame"] and "angle" in F.NUMERIC_KEYS
     for ftype in ("frame_trim", "gusset", "end_cap", "tag_profile", "cut_list"):
         assert ftype in F.RUNNERS and ftype in F.FEATURE_LABELS and F.default_params(ftype)
 
@@ -47,19 +47,84 @@ def test_frame_is_a_core_feature():
     ("shs", "40x40x3", 421), ("rhs", "60x40x3", 541), ("chs", "48.3x3.2", 453), ("angle", "40x40x4", 308),
     ("upn", "100", 1350), ("ipe", "100", 1032), ("ipe", "200", 2848), ("hea", "100", 2124), ("heb", "200", 7808),
     ("flat", "40x5", 200), ("square", "20", 400), ("round", "20", 314.16),
+    ("hem", "100", 5324), ("hem", "300", 30310), ("upe", "100", 1250), ("upe", "200", 2900),
+    ("angle_unequal", "100x65x7", 1120), ("angle_unequal", "150x100x10", 2420),
+    ("ipn", "80", 758), ("ipn", "200", 3340), ("ipn", "300", 6900),
+    ("t_section", "30", 225.6), ("t_section", "50", 565.4), ("t_section", "140", 3985),
+    ("ipe", "600", 15599), ("hea", "400", 15900), ("heb", "400", 19800), ("hem", "280", 24020),
+    ("upn", "300", 5880), ("upe", "300", 5660),
+    ("ipea", "80", 638), ("ipea", "300", 4653), ("ipea", "600", 13700),
+    ("ipeo", "180", 2710), ("ipeo", "300", 6283), ("ipeo", "600", 19680),
+    ("heaa", "100", 1560), ("heaa", "200", 4413), ("heaa", "400", 11770),
+    ("uap", "80", 1068), ("uap", "150", 2284), ("uap", "300", 5856),
 ])
 def test_library_profiles_match_the_standard_section_areas(family, size, area):
-    spec = FR.FAMILIES[family]
-    faces = spec["make"](*dict(spec["sizes"])[size])
+    faces = FR.entry_faces(PL.entry(family, size))
     assert sum(K.face_info(f)["area"] for f in faces) == pytest.approx(area, rel=0.02)
 
 
+# Cold-formed sections are a strip of one thickness: its straight runs, and quarter bends at their middle radius
+@pytest.mark.parametrize("family, size, straight, bends", [
+    ("cold_u", "100x50x3", (100 - 12) + 2 * (50 - 6), 2),
+    ("cold_c", "100x50x15x2", (100 - 8) + 2 * (50 - 8) + 2 * (15 - 4), 4),
+    ("cold_z", "100x50x15x2", (100 - 8) + 2 * (50 - 8) + 2 * (15 - 4), 4),
+    ("cold_omega", "50x40x20x2", (50 - 8) + 2 * (40 - 8) + 2 * (20 - 2), 4),
+])
+def test_cold_formed_sections_are_a_bent_strip(family, size, straight, bends):
+    entry = PL.entry(family, size)
+    t, r = entry["dims"]["t"], entry["dims"]["r"]
+    faces = FR.entry_faces(entry)
+    area = t * (straight + bends * math.pi / 2 * (r + t / 2))
+    assert len(faces) == 1 and K.face_info(faces[0])["area"] == pytest.approx(area, rel=1e-6)
+    with pytest.raises(Exception, match="bends and thickness don't fit"):       # (lips that would meet)
+        FR.entry_faces(PL.custom_entry("cold_c", dict(c_w=60, c_h=30, c_t=2.5, c_lip=18, c_r=3)))
+
+
 def test_every_library_size_builds():
-    for spec in FR.FAMILIES.values():
-        assert spec["default"] in dict(spec["sizes"])
-        for _label, dims in spec["sizes"]:
-            faces = spec["make"](*dims)
+    for fam in PL.families().values():
+        assert fam["default"] in fam["sizes"]
+        for size in fam["sizes"]:
+            faces = FR.entry_faces(PL.entry(fam["id"], size))
             assert len(faces) == 1 and K.face_info(faces[0])["area"] > 0
+
+
+# The sections as they were when code built them: what the library's sketches must still give (mm²)
+@pytest.mark.parametrize("family, size, area", [
+    ("shs", "40x40x3", 420.823002), ("shs", "100x100x8", 2724.247719), ("rhs", "60x40x3", 540.823002),
+    ("chs", "48.3x3.2", 453.394652), ("angle", "40x40x4", 310.015712), ("angle", "100x100x10", 1920.21545),
+    ("upn", "100", 1348.172148), ("upn", "200", 3223.782386), ("ipe", "200", 2848.410658), ("heb", "200", 7808.12398),
+])
+def test_the_library_sketches_give_the_sections_they_always_did(family, size, area):
+    faces = FR.entry_faces(PL.entry(family, size))
+    assert sum(FR._area(f) for f in faces) == pytest.approx(area, abs=1e-5)
+
+
+def test_a_parametric_section_is_its_sketch_solved_for_the_size():
+    flat = PL.entry("flat", "40x5")
+    sketch, regions = flat["sketch"], flat["regions"]
+    assert FR._area(FR.sketch_faces(sketch, regions, dict(w=7, h=3))[0]) == pytest.approx(21)
+    big = FR.sketch_faces(sketch, regions, dict(w=4000, h=0.5))               # far from the size it was drawn at
+    assert FR._area(big[0]) == pytest.approx(2000) and np.allclose(bbox(big)[0], (-2000, -0.25, 0), atol=1e-9)
+    assert FR.sketch_faces(sketch, regions, dict(w=7, h=3)) is FR.sketch_faces(sketch, regions, dict(w=7, h=3))
+    # what it can't be made from says so
+    with pytest.raises(Exception, match="uses #h, which the size doesn't give"):
+        FR.sketch_faces(sketch, regions, dict(w=7))
+    with pytest.raises(Exception, match="No thinner than this"):
+        FR.sketch_faces(sketch, regions, dict(w=7, h=3), [["#h - 5", "No thinner than this"]])
+    with pytest.raises(Exception, match="doesn't close into its section"):
+        FR.sketch_faces(sketch, [["no such curve"]], dict(w=7, h=3))
+    with pytest.raises(Exception, match="The profile's sizes must be more than 0"):
+        FR.entry_faces(dict(flat, dims=dict(w=40, h=0)))
+    with pytest.raises(Exception, match="Unknown profile shape: flat_bar"):
+        FR.entry_faces(dict(flat, shape="flat_bar"))
+    # radii of nothing, and more than fits: the corners are sharp, or as round as the tube allows
+    shs = PL.entry("shs", "40x40x3")
+    sharp = FR.entry_faces(dict(shs, dims=dict(a=40, t=4, r=0)))
+    assert FR._area(sharp[0]) == pytest.approx(SHARP_AREA, rel=1e-9)
+    assert [len(loop) for loop in FR.face_contours(sharp)[0]] == [5, 5]            # (a start and four lines each)
+    assert FR._area(FR.entry_faces(dict(shs, dims=dict(a=40, t=4, r=-2)))[0]) == pytest.approx(SHARP_AREA, rel=1e-9)
+    full = FR.entry_faces(dict(shs, dims=dict(a=40, t=4, r=500)))
+    assert FR._area(full[0]) < 0.8 * SHARP_AREA
 
 
 # ------------------------------------------------------------------------------------------- single member
@@ -230,6 +295,39 @@ def test_angle_reference_sets_the_direction_of_the_profile_y_axis():
     assert bbox(parts)[1][1:] == pytest.approx([20, 30], abs=1e-6)        # Y is now Front's normal (world Y)
     _f, parts = add_frame(doc, [curve(fid, lines[0])], ref=[["axis", {"kind": "std", "name": "Z"}]], **kw)
     assert bbox(parts)[1][1:] == pytest.approx([30, 20], abs=1e-6)
+
+
+def test_a_member_along_the_angle_reference_stands_as_its_neighbour_does():
+    # the reference is the path's own first line: that member can't face it, so it takes the reference from the
+    # member round the corner, turned with the path — both stand the same way to the path's plane
+    doc = new_doc()
+    fid, (lines, _) = add_sketch(doc, polyline([(0, 0), (200, 0), (200, 150)]))
+    along = [["axis", {"kind": "sketch_line", "sketch": fid, "line": lines[0]}]]
+    _f, parts = add_frame(doc, [curve(fid, ln) for ln in lines[:2]], ref=along, family="rhs", size_rhs="60x40x3")
+    assert len(parts) == 2
+    for part in parts:                                                    # (the 60 side up on both, not on one)
+        lo, hi = bbox([part])
+        assert (lo[2], hi[2]) == pytest.approx((-30, 30), abs=1e-6)
+    assert union_volume(parts) == pytest.approx(sum(volumes(parts)), rel=1e-6)   # (and the miter closes)
+
+
+def test_round_a_closed_loop_the_angle_turns_each_member_from_how_it_stands_there():
+    # one direction can't be the same thing to the four sides of a loop (up is out of the loop at the top, into it
+    # at the bottom): the members stand by the loop, reference or not, and the angle turns each of them from there
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline(RECT, closed=True))
+    path = [curve(fid, ln) for ln in lines]
+    along = [["axis", {"kind": "sketch_line", "sketch": fid, "line": lines[0]}]]
+    kw = dict(family="upn", size_upn="100")                               # (a section with two different sides)
+    _f, plain = add_frame(doc, path, **kw)
+    _f, same = add_frame(doc, path, ref=along, **kw)
+    assert np.allclose(np.array(bbox(same)), np.array(bbox(plain)), atol=1e-6)
+    assert sorted(volumes(same)) == pytest.approx(sorted(volumes(plain)), rel=1e-9)
+    _f, turned = add_frame(doc, path, ref=along, angle=30.0, **kw)
+    a, b, c, d = volumes(turned)                                          # opposite sides are the same member,
+    assert a == pytest.approx(c, rel=1e-6) and b == pytest.approx(d, rel=1e-6)
+    assert union_volume(turned) == pytest.approx(sum(volumes(turned)), rel=1e-6)     # and the miters close
+    assert not np.allclose(np.array(bbox(turned)), np.array(bbox(plain)), atol=1e-3)
 
 
 # ------------------------------------------------------------------------------------------- corners
@@ -754,3 +852,204 @@ def test_path_from_a_whole_sketch_uses_its_curves_and_follows_the_sketch():
     assert len(frame_parts(doc, f)) == 5
     _f, error = add_frame(doc, [["sketch", "nope"]], expect_error=True)
     assert "missing" in error
+
+
+# ------------------------------------------------------------------------- a frame's own copy of its library entry
+
+@pytest.fixture()
+def own_library(tmp_path, monkeypatch):
+    """write(families) puts them in your own profile library's file (None: takes the file away)."""
+    import json
+    path = tmp_path / "profiles.json"
+    monkeypatch.setenv("FREESHAPE_PROFILES", str(path))
+
+    def write(families):
+        if families is None:
+            path.unlink()
+        else:
+            path.write_text(json.dumps({"version": 1, "families": families}), encoding="utf-8")
+    return write
+
+
+def _tee(*sizes):
+    return dict(PL.family_data(PL.builtin()["flat"]), id="tee", label="Tee bar", short="T", standard="EN 10055",
+                sizes=[list(s) for s in sizes])
+
+
+def test_a_frame_with_its_own_copy_of_the_entry_stays_as_it_is_when_the_library_changes(own_library):
+    own_library([_tee(("40x5", 40, 5))])
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (300, 0)]))
+    kw = dict(family="tee", size="40x5")
+    FR.keep_entry(kw)                                       # (what the dialog does)
+    assert kw["entry"] == PL.entry("tee", "40x5") and FR.entry_state(kw) == "same"
+    f, parts = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert parts[0].name.startswith("T 40x5") and K.volume(parts[0].shape) == pytest.approx(40 * 5 * 300)
+    own_library([_tee(("40x5", 40, 8))])                    # the library's 40x5 is thicker now
+    assert FR.entry_state(f["params"]) == "changed"
+    doc.rebuild()
+    part = frame_parts(doc, f)[0]
+    assert not doc.errors and K.volume(part.shape) == pytest.approx(40 * 5 * 300)
+    own_library(None)                                       # no library of your own at all: still built
+    assert FR.entry_state(f["params"]) == "gone"
+    doc.rebuild()
+    part = frame_parts(doc, f)[0]
+    assert not doc.errors and K.volume(part.shape) == pytest.approx(40 * 5 * 300)
+    assert doc.state.frames[part.id]["standard"] == "EN 10055"
+    own_library([_tee(("40x5", 40, 8))])                    # taking the library's again
+    FR.keep_entry(f["params"], renew=True)
+    doc.replace_feature(f)
+    assert K.volume(frame_parts(doc, f)[0].shape) == pytest.approx(40 * 8 * 300)
+
+
+def test_the_copy_counts_only_for_the_type_and_size_it_was_made_for(own_library):
+    own_library([_tee(("40x5", 40, 5), ("30x4", 30, 4))])
+    kw = dict(family="tee", size="40x5")
+    FR.keep_entry(kw)
+    kept = dict(kw["entry"])
+    assert FR.kept_entry(dict(kw, size="30x4")) is None and FR.kept_entry(dict(kw, family="shs")) is None
+    assert FR.kept_entry(dict(kw, source="sketch")) is None
+    kw["size"] = "30x4"                                     # another size chosen: its copy is that size's
+    FR.keep_entry(kw)
+    assert kw["entry"]["name"] == "30x4" and kw["entry"] != kept
+    kw["size"] = "custom"                                   # a custom size keeps none
+    FR.keep_entry(kw)
+    assert "entry" not in kw and FR.entry_state(kw) is None
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (300, 0)]))
+    stale = dict(family="tee", size="30x4", entry=kept)     # a copy of another size is not used
+    _f, parts = add_frame(doc, [curve(fid, lines[0])], **stale)
+    assert K.volume(parts[0].shape) == pytest.approx(30 * 4 * 300)
+
+
+def test_a_frame_without_a_copy_follows_the_library(own_library):
+    """As scripts and older documents have it: the size is looked up when the frame is built."""
+    own_library([_tee(("40x5", 40, 5))])
+    doc = new_doc()
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (300, 0)]))
+    f, parts = add_frame(doc, [curve(fid, lines[0])], family="tee", size_tee="40x5")
+    assert "entry" not in f["params"] and K.volume(parts[0].shape) == pytest.approx(40 * 5 * 300)
+    own_library(None)
+    doc.rebuild()
+    assert "Unknown profile type: tee" in doc.errors[f["id"]]
+
+
+# ------------------------------------------------------------------------- sketched sections in the library
+
+def _plate_with_hole(doc):
+    """A 30 x 10 plate (x: 5…35) with a round hole of radius 3, drawn on Front: (sketch id, the plate's region)."""
+    def build(s):
+        polyline([(5, 0), (35, 0), (35, 10), (5, 10)], closed=True)(s)
+        s.add_circle(s.add_point(20, 5), 3)
+    pid, _ = add_sketch(doc, build, plane="Front")
+    sr = doc.state.sketches[pid]
+    refs = [F.region_ref(sr, pid, r) for r in sr.regions]
+    plate = max(refs, key=lambda ref: FR._area(F.resolve_regions(doc.state, [ref])[0]))
+    return pid, ["region", plate]
+
+
+def test_a_sketch_profile_goes_to_the_library_and_makes_the_same_frame(own_library):
+    own_library([])
+    doc = new_doc()
+    pid, region = _plate_with_hole(doc)
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (100, 0)]))
+    area = 300 - math.pi * 9
+    f1, drawn = add_frame(doc, [curve(fid, lines[0])], source="sketch", profile=[region])
+    assert K.volume(drawn[0].shape) == pytest.approx(area * 100, rel=1e-9)
+    got = FR.sketch_entry(doc.state, f1["params"])
+    assert got["standard"] == "" and len(got["faces"]) == 1 and len(got["faces"][0]) == 2
+    assert got["parametric"] is None                                               # (no variables in the sketch)
+    outer, hole = got["faces"][0]
+    assert sorted(map(tuple, outer))[0] == (5.0, 0.0) and all(len(item) == 2 for item in outer)   # lines, as drawn
+    assert [len(item) for item in hole] == [2, 4, 4]                               # the circle: two arcs
+    faces = FR.contour_faces(got["faces"])
+    assert sum(FR._area(face) for face in faces) == pytest.approx(area, rel=1e-9)  # (arcs, not short lines)
+    assert PL.add_sketched("Plates", "30x10", got["faces"]) == ("plates", False)
+    kw = dict(family="plates", size="30x10")
+    FR.keep_entry(kw)
+    f2, made = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert made[0].name.startswith("Plates 30x10 - ") and not doc.errors
+    assert K.volume(made[0].shape) == pytest.approx(area * 100, rel=1e-9)
+    assert np.allclose(bbox(made[0]), bbox(drawn[0]), atol=1e-6)                   # the sketch's axes are kept
+    own_library(None)                                                              # the copy builds it anywhere
+    doc.rebuild()
+    assert not doc.errors and K.volume(frame_parts(doc, f2)[0].shape) == pytest.approx(area * 100, rel=1e-9)
+    _f, error = add_frame(doc, [curve(fid, lines[0])], expect_error=True, family="plates", size="30x10")
+    assert "Unknown profile type: plates" in error
+
+
+def _strip(doc, w=30, t=4):
+    """Variables #w and #t, and a w x t rectangle drawn on Front whose dimensions follow them (its lower left
+    corner at the sketch's origin): (sketch id, the rectangle's region)."""
+    for name, expr in (("w", str(w)), ("t", str(t))):
+        v = doc.make_feature("variable")
+        v["params"].update(name=name, expr=expr)
+        doc.add_feature(v)
+
+    def build(s):
+        _lines, pts = polyline([(0, 0), (w, 0), (w, t), (0, t)], closed=True)(s)
+        s.add_constraint("fix", pts[0], value=[0, 0])
+        for p, x, y in ((pts[1], "#w", "0"), (pts[2], "#w", "#t"), (pts[3], "0", "#t")):
+            for kind, expr in (("hdistance", x), ("vdistance", y)):
+                at = float(expr.replace("#w", str(w)).replace("#t", str(t)))
+                s.add_constraint(kind, pts[0], p, value=at)["expr"] = expr
+    pid, _ = add_sketch(doc, build, plane="Front")
+    sr = doc.state.sketches[pid]
+    return pid, ["region", F.region_ref(sr, pid, sr.regions[0])]
+
+
+def test_a_sketch_that_follows_variables_goes_to_the_library_as_a_parametric_family(own_library):
+    own_library([])
+    doc = new_doc()
+    pid, region = _strip(doc)
+    fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (100, 0)]))
+    f1, drawn = add_frame(doc, [curve(fid, lines[0])], source="sketch", profile=[region])
+    assert K.volume(drawn[0].shape) == pytest.approx(30 * 4 * 100)
+    par = FR.sketch_entry(doc.state, f1["params"])["parametric"]
+    assert par["values"] == dict(w=30.0, t=4.0) and len(par["regions"]) == 1 and len(par["regions"][0]) == 4
+    assert PL.add_parametric("Strips", "30x4", par["sketch"], par["regions"], par["values"]) == ("strips", False)
+    kw = dict(family="strips", size="30x4")
+    FR.keep_entry(kw)
+    _f2, made = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert made[0].name.startswith("Strips 30x4 - ") and np.allclose(bbox(made[0]), bbox(drawn[0]), atol=1e-6)
+    # another size is a row of values for the sketch's variables (the Profile library window's table)
+    fam = PL.user()["strips"]
+    PL.save_user({"strips": dict(fam, sizes={**fam["sizes"], "50x6": dict(w=50.0, t=6.0)})})
+    kw = dict(family="strips", size="50x6")
+    FR.keep_entry(kw)
+    f3, wide = add_frame(doc, [curve(fid, lines[0])], **kw)
+    assert K.volume(wide[0].shape) == pytest.approx(50 * 6 * 100, rel=1e-9)
+    assert np.allclose(bbox(wide[0])[1] - bbox(made[0])[1], (0, 20, 2), atol=1e-6)     # (it grows from the origin)
+    own_library(None)                                       # the frame's copy has the sketch: built anywhere
+    doc.rebuild()
+    assert not doc.errors and K.volume(frame_parts(doc, f3)[0].shape) == pytest.approx(50 * 6 * 100, rel=1e-9)
+    # the variables of the document it came from have no say in it
+    doc.replace_feature(dict(doc.features[0], params={"name": "w", "expr": "80"}))
+    assert not doc.errors and K.volume(frame_parts(doc, f3)[0].shape) == pytest.approx(50 * 6 * 100, rel=1e-9)
+    assert K.volume(frame_parts(doc, f1)[0].shape) == pytest.approx(80 * 4 * 100, rel=1e-9)
+    _f, error = add_frame(doc, [curve(fid, lines[0])], expect_error=True, family="strips", size="custom")
+    assert "Unknown profile type: strips" in error
+
+
+def test_outlines_keep_arcs_and_take_other_curves_as_short_lines(own_library):
+    own_library([])
+    # a slot: two lines and two half circles, then an ellipse (not a circle: short lines)
+    slot = [[[[0, 0], [20, 0], [25, 5, 20, 10], [0, 10], [-5, 5, 0, 0]]]]
+    faces = FR.contour_faces(slot)
+    assert FR._area(faces[0]) == pytest.approx(200 + math.pi * 25, rel=1e-12)
+    assert [len(item) for item in FR.face_contours(faces)[0][0]].count(4) == 2     # (the arcs are arcs still)
+    again = FR.contour_faces(FR.face_contours(faces))
+    assert FR._area(again[0]) == pytest.approx(200 + math.pi * 25, rel=1e-9)
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Elips, gp_Pnt
+    wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Elips(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)),
+                                                                    20, 10)).Edge()).Wire()
+    oval = FR.face_contours([BRepBuilderAPI_MakeFace(wire, True).Face()])
+    assert len(oval[0][0]) == 33 and all(len(item) == 2 for item in oval[0][0])
+    assert FR._area(FR.contour_faces(oval)[0]) == pytest.approx(math.pi * 200, rel=0.01)
+    with pytest.raises(Exception, match="has no custom size"):
+        PL.add_sketched("Slots", "20", slot)
+        doc = new_doc()
+        fid, (lines, _pts) = add_sketch(doc, polyline([(0, 0), (100, 0)]))
+        ctx = FR._ctx(doc.state, {"id": "", "params": dict(family="slots", size="custom")})
+        FR._library_profile(ctx)

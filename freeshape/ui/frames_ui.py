@@ -9,11 +9,13 @@ import math
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
-                               QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QMenu, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from ..i18n import N_, filled, tr
 from .. import frames as FR
+from .. import profile_library as PL
 from .. import units as U
 from . import theme
 
@@ -45,8 +47,39 @@ def schemas(num, choice, check, flip, sel, segments):
     def custom(key):
         def visible(p):
             fam = p.get("family", "shs")
-            return library(p) and p.get("size_" + fam) == "custom" and key in FR.FAMILIES[fam]["uses"]
+            return library(p) and FR.library_size(p) == "custom" and key in PL.custom_keys(fam)
         return visible
+
+    def families(dlg):
+        out = [(k, v["label"]) for k, v in PL.families().items()]
+        kept = FR.kept_entry(dlg.feature["params"])       # (its own copy of a family the library no longer has)
+        if kept is not None and kept["family"] not in PL.families():
+            out.append((kept["family"], kept.get("label") or kept["family"]))
+        return out
+
+    def sizes(dlg):
+        p = dlg.feature["params"]
+        fam = PL.families().get(p.get("family", "shs"))
+        names = list(fam["sizes"]) if fam else []
+        kept = FR.kept_entry(p)                           # (… or of a size it no longer has)
+        if kept is not None and kept["name"] not in names:
+            names.append(kept["name"])
+        return [(name, name) for name in names] + ([("custom", "Custom…")] if fam and fam.get("custom") else [])
+
+    def kept_note(p):
+        state, kept = FR.entry_state(p), FR.kept_entry(p)
+        if state == "changed":
+            return (f"{kept['short']} {kept['name']} is different in the profile library now. This frame keeps "
+                    "the sizes it was made with.")
+        if state == "gone":
+            return (f"{kept['short']} {kept['name']} isn't in the profile library any more. This frame keeps the "
+                    "sizes it was made with.")
+        return ""
+
+    def renew(dlg):
+        FR.keep_entry(dlg.feature["params"], renew=True)
+        dlg._sync_visibility()
+        dlg.schedule_preview()
 
     def overrides(p):
         return bool(p.get("overrides"))
@@ -56,19 +89,24 @@ def schemas(num, choice, check, flip, sel, segments):
 
     frame = [
         segments("source", [("library", "Library"), ("sketch", "Sketch profile")], "library"),
-        choice("family", "Type", [(k, v["label"]) for k, v in FR.FAMILIES.items()], visible=library),
-    ]
-    for key, spec in FR.FAMILIES.items():
-        options = [(label, label) for label, _dims in spec["sizes"]] + [("custom", "Custom…")]
-        frame.append(choice("size_" + key, "Size", options,
-                            visible=lambda p, key=key: library(p) and p.get("family", "shs") == key))
-    frame += [
+        # (live: the families and sizes are the profile library's, which may have changed since the last look)
+        {**choice("family", "Type", families, visible=library), "live": True},
+        {**choice("size", "Size", sizes, visible=library), "live": True,
+         "fallback": lambda dlg: FR.library_size({**dlg.feature["params"], "size": None})},
+        info("_kept", kept_note),
+        {"t": "button", "key": "_renew", "label": "Use the library's sizes", "on": renew,
+         "visible": lambda p: FR.entry_state(p) == "changed"},
+        info("_library", lambda p: f"Your profile library isn't used: {PL.user_error()}"
+             if library(p) and PL.user_error() else ""),
         num("c_w", "Width / diameter", visible=custom("c_w"), minimum=0.01),
         num("c_h", "Height", visible=custom("c_h"), minimum=0.01),
         num("c_t", "Wall / web thickness", visible=custom("c_t"), minimum=0.01),
         num("c_tf", "Flange thickness", visible=custom("c_tf"), minimum=0.01),
+        num("c_lip", "Lip length", visible=custom("c_lip"), minimum=0.01),
         num("c_r", "Corner radius", visible=custom("c_r"), minimum=0),
         sel("profile", "Sketch profile (closed sketch region)", {"region"}, visible=lambda p: not library(p)),
+        {"t": "button", "key": "_save_profile", "label": "Save to library…", "on": save_profile,
+         "visible": lambda p: not library(p) and bool(p.get("profile"))},
         # (edge_only + face + part: a face or a part stays one pick, and the frame follows its edges; "sketch": a
         #  sketch clicked in the feature list is one pick too, and the frame follows all of its curves)
         sel("path", "Sketches, sketch curves, edges, faces, parts and vertices to follow",
@@ -216,6 +254,102 @@ def schemas(num, choice, check, flip, sel, segments):
     ]
     return {"frame": frame, "frame_trim": trim, "gusset": gusset, "end_cap": end_cap, "tag_profile": tag,
             "cut_list": cut_list}
+
+
+class SaveProfile(QDialog):
+    """Frame's "Save to library…": the sketch profile chosen goes to your profile library, to be had from the
+    Library list in any document. It asks for the family (one of yours, or the name of a new one) and the size's
+    name. A sketch whose dimensions follow variables can go as a parametric family — the sketch itself, with a size
+    table whose columns are its variables — or, like any other, as its outline as it is now."""
+
+    def __init__(self, dialog):
+        super().__init__(dialog)
+        self.dialog, self.saved = dialog, None             # saved: (family id, size name) once it is in the library
+        self.setWindowTitle("Save profile to library")
+        p = dialog.feature["params"]
+        self.entry = FR.sketch_entry(dialog.base_state, p)
+        lay = QVBoxLayout(self)
+        form = QFormLayout()
+        self.family = QComboBox()
+        self.family.setEditable(True)
+        self.family.setToolTip("One of your families of this kind, or the name of a new one")
+        self.kind = QComboBox()
+        self.kind.setToolTip("Parametric: the family keeps the sketch, and each size is a row of values for its "
+                             "variables — more sizes are added in the Profile library window.\n"
+                             "Outline: the section as it is now.")
+        par = self.entry["parametric"]
+        if par:
+            self.kind.addItem("Parametric: sizes from " + ", ".join("#" + n for n in par["values"]), PL.SKETCH)
+        self.kind.addItem("Outline: the section as it is now", PL.CONTOUR)
+        self.kind.currentIndexChanged.connect(lambda _i: self._families())
+        self._families()
+        self.name = QLineEdit()
+        self.name.setToolTip("What the section is called in the family: the Size in the Frame dialog")
+        sketch = dialog.main.doc.feature(FR.profile_sketch(p)) or {}
+        self.name.setText(self.entry["description"] or sketch.get("name") or "")
+        if par:
+            form.addRow("Keep as", self.kind)
+        form.addRow("Family", self.family)
+        form.addRow("Name", self.name)
+        lay.addLayout(form)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet(f"color:{theme.ERROR};")
+        lay.addWidget(self.note)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        ok, cancel = QPushButton("Save"), QPushButton("Cancel")
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        cancel.clicked.connect(self.reject)
+        row.addWidget(ok)
+        row.addWidget(cancel)
+        lay.addLayout(row)
+
+    def _families(self):
+        """The families of the kind chosen, to choose from. A name that was typed stays."""
+        offered = [self.family.itemText(i) for i in range(self.family.count())]
+        typed = self.family.currentText()
+        mine = [f["label"] for f in PL.user().values() if f["shape"] == self.kind.currentData()]
+        self.family.clear()
+        self.family.addItems(mine or ["My profiles"])
+        if typed and typed not in offered:
+            self.family.setEditText(typed)
+
+    def accept(self):
+        """Save: put it in the library; if that can't be done the window stays and says why."""
+        label, name = self.family.currentText().strip(), self.name.text().strip()
+        try:
+            if self.kind.currentData() == PL.SKETCH:
+                par = self.entry["parametric"]
+                fid, replaced = PL.add_parametric(label, name, par["sketch"], par["regions"], par["values"],
+                                                  self.entry["standard"])
+                was = " (its sketch in place of the family's; the sizes it had are kept)" if replaced else ""
+            else:
+                fid, replaced = PL.add_sketched(label, name, self.entry["faces"], self.entry["standard"])
+                was = " (in place of the one that was there)" if replaced else ""
+        except PL.LibraryError as e:
+            self.note.setText(str(e))
+            return
+        self.saved = (fid, name)
+        main = self.dialog.main
+        main.status.showMessage(f"{label} {name} is in your profile library" + was
+                                + f" — choose it under Library, Type: {PL.families()[fid]['label']}", 8000)
+        window = getattr(main, "_profile_library", None)
+        if window is not None and window.isVisible():
+            window.library_changed(fid)
+        super().accept()
+
+
+def save_profile(dialog):
+    """The Frame dialog's "Save to library…" button."""
+    try:
+        ask = SaveProfile(dialog)
+    except Exception as e:                                 # (no region chosen yet, or one that isn't flat)
+        dialog.main.status.showMessage(str(e), 6000)
+        return None
+    ask.exec()
+    return ask.saved
 
 
 class ProfilePicture(QWidget):

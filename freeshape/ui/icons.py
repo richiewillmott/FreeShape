@@ -1332,6 +1332,17 @@ def draw(name: str, p: QPainter):
         p.setBrush(_paper())
         p.drawEllipse(QPointF(18.6, 8.5), 1.4, 1.4)
         p.drawLine(QPointF(22, 8.5), QPointF(26.5, 8.5))
+    elif name == "profile_library":
+        # the sections to choose from, on a sheet: an I-beam's and a square tube's
+        _sheet(p, 3, 5, 26, 22)
+        p.setPen(_pen(INK, 1.2))
+        p.setBrush(_tones("blue")[0])
+        p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in (
+            (6, 9), (15, 9), (15, 11.5), (11.7, 11.5), (11.7, 20.5), (15, 20.5), (15, 23), (6, 23), (6, 20.5),
+            (9.3, 20.5), (9.3, 11.5), (6, 11.5))]))
+        p.setPen(_pen(BLUE, 2.2))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(QRectF(18.5, 11.5, 7.5, 9), 1.5, 1.5)
     elif name in ("cut_list", "cut_list_table"):
         # a table of lengths to cut: a bar per row, each a different length (the table window: its grid)
         _sheet(p, 4, 5, 24, 22)
@@ -1539,7 +1550,7 @@ BUILTIN_NAMES = (
     "detail_view", "dim", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
     "ellipse_arc", "enclose", "end_cap", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",
     "finish_sketch", "fit", "fix", "flat", "flat_dxf", "folder", "frame", "frame_trim", "gusset", "helix",
-    "hexagon", "history", "hole", "cut_list", "cut_list_table", "tag_profile",
+    "hexagon", "history", "hole", "cut_list", "cut_list_table", "tag_profile", "profile_library",
     "import", "insert", "insert_dxf", "insert_image", "instance", "interference", "iso", "iso_view", "line",
     "line_mid", "linear_pattern", "loft", "m_ball", "m_cylindrical", "m_fastened", "m_planar", "m_revolute",
     "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",

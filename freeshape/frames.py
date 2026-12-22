@@ -9,6 +9,7 @@ work on them — Frame trim, Gusset, End cap, Tag profile and Cut list (as Onsha
 #   record   a frame part's data (profile, length, end angles, axis …): state.frames[part id]
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -25,13 +26,13 @@ from OCP.BRepIntCurveSurface import BRepIntCurveSurface_Inter
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset, BRepOffsetAPI_MakePipeShell
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
-from OCP.BRepTools import BRepTools
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
 from OCP.Bnd import Bnd_Box
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GCPnts import GCPnts_AbscissaPoint
 from OCP.GProp import GProp_GProps
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Circle, GeomAbs_Line, GeomAbs_Plane
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
@@ -39,6 +40,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 
 from . import api as fs
+from . import profile_library as PL
 from .i18n import N_, filled
 
 NODE_TOL = 1e-3                                   # mm: two ends this close are the same node
@@ -262,173 +264,194 @@ def _circle_wire(radius):
 
 
 def _face(outer, hole=None):
+    """The face inside the wire `outer`, less the wire `hole` (or each of a list of them)."""
     face = BRepBuilderAPI_MakeFace(outer, True).Face()
-    if hole is None:
-        return face
-    cut = BRepAlgoAPI_Cut(face, BRepBuilderAPI_MakeFace(hole, True).Face())
-    cut.Build()
-    got = _faces(cut.Shape())
-    if len(got) != 1:
-        _fail("The wall is too thick for this profile")
-    return got[0]
+    for wire in ([] if hole is None else hole if isinstance(hole, list) else [hole]):
+        cut = BRepAlgoAPI_Cut(face, BRepBuilderAPI_MakeFace(wire, True).Face())
+        cut.Build()
+        got = _faces(cut.Shape())
+        if len(got) != 1:
+            _fail("The wall is too thick for this profile")
+        face = got[0]
+    return face
 
 
 def _rect(w, h):
     return [(-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2)]
 
 
-def _tube_radius(t):
-    """Outer corner radius of EN 10219 cold-formed hollow sections (nominal value)."""
-    return 2.0 * t if t <= 6 else (2.5 * t if t <= 10 else 3.0 * t)
+# ---- sketched sections: outlines kept in the profile library (profile_library: "contour")
+def _contour_wire(loop):
+    def p3(q):
+        return gp_Pnt(float(q[0]), float(q[1]), 0.0)
+
+    items = list(loop[1:])
+    if math.dist(items[-1][-2:], loop[0]) > 1e-7:
+        items.append(list(loop[0]))                       # (closing back on the start)
+    mk, at = BRepBuilderAPI_MakeWire(), loop[0]
+    for item in items:
+        end = item[-2:]
+        if len(item) == 4:
+            arc = GC_MakeArcOfCircle(p3(at), p3(item[:2]), p3(end))
+            if not arc.IsDone():
+                _fail("The profile's outline has an arc that can't be made")
+            mk.Add(BRepBuilderAPI_MakeEdge(arc.Value()).Edge())
+        elif math.dist(at, end) > 1e-9:
+            mk.Add(BRepBuilderAPI_MakeEdge(p3(at), p3(end)).Edge())
+        at = end
+    if not mk.IsDone():
+        _fail("The profile's outline could not be built")
+    return mk.Wire()
 
 
-def rect_tube(w, h, t, ro=None):
-    if min(w, h) <= 2 * t or t <= 0:
-        _fail("The wall thickness must be less than half the tube's size")
-    ro = _tube_radius(t) if ro is None else max(0.0, ro)
-    ro = min(ro, 0.499 * min(w, h))
-    ri = max(0.0, ro - t)
-    return [_face(_outline_wire(_rect(w, h), [ro] * 4), _outline_wire(_rect(w - 2 * t, h - 2 * t), [ri] * 4))]
+def contour_faces(faces):
+    """The faces of a sketched section, from its outline as the library keeps it."""
+    out = []
+    for loops in faces:
+        wires = [_contour_wire(loop) for loop in loops]
+        out.append(_face(wires[0], wires[1:]))
+    return out
 
 
-def round_tube(d, t):
-    if d <= 2 * t or t <= 0:
-        _fail("The wall thickness must be less than half the diameter")
-    return [_face(_circle_wire(d / 2), _circle_wire(d / 2 - t))]
+def _wire_contour(wire):
+    """A wire in the XY plane as a library loop: lines stay lines and circular arcs stay arcs (a whole circle is two
+    of them); any other curve becomes short lines."""
+    def xy(ad, t):
+        p = ad.Value(t)
+        return [round(p.X(), 7) + 0.0, round(p.Y(), 7) + 0.0]
+
+    start, items, n = None, [], 0
+    ex = BRepTools_WireExplorer(wire)
+    while ex.More():
+        e = ex.Current()
+        ad = BRepAdaptor_Curve(e)
+        a, b = ad.FirstParameter(), ad.LastParameter()
+        if e.Orientation() == TopAbs_REVERSED:
+            a, b = b, a
+        start = xy(ad, a) if start is None else start
+        if ad.GetType() == GeomAbs_Line:
+            items.append(xy(ad, b))
+        elif ad.GetType() == GeomAbs_Circle:
+            parts = 2 if abs(abs(b - a) - 2 * math.pi) < 1e-9 else 1
+            for k in range(parts):
+                t0, t1 = a + (b - a) * k / parts, a + (b - a) * (k + 1) / parts
+                items.append(xy(ad, (t0 + t1) / 2) + xy(ad, t1))
+        else:
+            items += [xy(ad, a + (b - a) * i / 32) for i in range(1, 33)]
+        n += 1
+        ex.Next()
+    if n != len(_edges(wire)) or not items:                # (not walked end to end: its points in order will do)
+        pts = _loop(wire)
+        return [[round(float(x), 7) + 0.0, round(float(y), 7) + 0.0] for x, y in pts]
+    return [start] + items
 
 
-def angle(a, b, t, r1=0.0, r2=None):
-    """L profile: legs along +X (a) and +Y (b), root radius r1, toe radius r2."""
-    if t <= 0 or t >= min(a, b):
-        _fail("The angle's thickness must be less than its legs")
-    r2 = r1 / 2 if r2 is None else r2
-    pts = [(0, 0), (a, 0), (a, t), (t, t), (t, b), (0, b)]
-    pts = [(x - a / 2, y - b / 2) for x, y in pts]
-    return [_face(_outline_wire(pts, [0, 0, r2, r1, r2, 0]))]
+def face_contours(faces):
+    """The outline of faces in the XY plane, as the library keeps a sketched section: for each face its loops, the
+    outer one first."""
+    out = []
+    for f in faces:
+        outer = BRepTools.OuterWire_s(f)
+        out.append([_wire_contour(w) for w in [outer] + [w for w in _wires(f) if not w.IsSame(outer)]])
+    return out
 
 
-def channel(h, b, tw, tf, r1=0.0, r2=0.0, slope=0.0):
-    """U profile, opening towards +X. With slope > 0 the inner faces of the flanges are tapered (UPN: 8 %) and tf is
-    the thickness at b / 2."""
-    toe, root = tf - slope * b / 2, tf + slope * (b / 2 - tw)
-    if min(tw, toe) <= 0 or tw >= b or 2 * root >= h:
-        _fail("The channel's thicknesses don't fit its size")
-    pts = [(0, 0), (b, 0), (b, toe), (tw, root), (tw, h - root), (b, h - toe), (b, h), (0, h)]
-    pts = [(x - b / 2, y - h / 2) for x, y in pts]
-    return [_face(_outline_wire(pts, [0, 0, r2, r1, r1, r2, 0, 0]))]
+# ---- parametric sections: a sketch whose dimensions follow the size's values (profile_library: "sketch")
+_SECTIONS: dict = {}                                       # (what was asked for → its faces: solving takes a while)
 
 
-def i_beam(h, b, tw, tf, r=0.0):
-    if min(tw, tf) <= 0 or tw >= b or 2 * tf >= h:
-        _fail("The beam's thicknesses don't fit its size")
-    x, y, w = b / 2, h / 2, tw / 2
-    pts = [(-x, -y), (x, -y), (x, -y + tf), (w, -y + tf), (w, y - tf), (x, y - tf), (x, y), (-x, y),
-           (-x, y - tf), (-w, y - tf), (-w, -y + tf), (-x, -y + tf)]
-    return [_face(_outline_wire(pts, [0, 0, 0, r, r, 0, 0, 0, 0, r, r, 0]))]
+def sketch_faces(sketch, regions, values, limits=()):
+    """The faces of a parametric section: `sketch` (a sketch as a document keeps it) with its variables — the #names
+    in its dimensions — given the numbers in `values`, solved, and the regions named by `regions` taken from it
+    (each the ids of the sketch curves its outside runs along).
+    `limits` are (expression, message) pairs: the expression must come out more than 0, or the message is the
+    error. The faces are in the XY plane, the sketch's origin at the origin."""
+    key = json.dumps([sketch, regions, values, limits], sort_keys=True)
+    if key in _SECTIONS:
+        return _SECTIONS[key]
+    from . import features as F
+    from . import kernel as K
+    from .expr import parse_number, var_names
+    from .sketch import Sketch
 
+    def number(expr, is_angle=False):
+        val = parse_number(expr, angle=is_angle, variables=values)
+        if val is None:
+            bad = [n for n in var_names(expr) if n not in values]
+            _fail(f"The profile's sketch uses #{bad[0]}, which the size doesn't give" if bad else
+                  f"The profile's sketch has a dimension that can't be read: '{expr}'")
+        return val
 
-def flat_bar(w, h):
-    if min(w, h) <= 0:
-        _fail("The bar's sizes must be more than 0")
-    return [_face(_outline_wire(_rect(w, h)))]
+    broken = PL.limit_problem(limits, values)
+    if broken:
+        _fail(broken[0].upper() + broken[1:])
 
+    def solved(steps):
+        """The sketch with its dimensions taken to their values in `steps` equal steps; None if it won't solve."""
+        sk = Sketch.from_dict(sketch)
+        driven = [c for c in sk.constraints if isinstance(c.get("expr"), str)]
+        goal = [number(c["expr"], c["type"] == "angle") for c in driven]
+        start = [c.get("value") if isinstance(c.get("value"), (int, float)) else g for c, g in zip(driven, goal)]
+        for i in range(1, steps + 1):
+            for c, a, b in zip(driven, start, goal):
+                c["value"] = a + (b - a) * i / steps
+            if driven and not sk.solve():
+                return None
+        return sk
 
-def round_bar(d):
-    if d <= 0:
-        _fail("The diameter must be more than 0")
-    return [_face(_circle_wire(d / 2))]
+    # (a size far from the one the sketch was drawn at may need to be walked to, not jumped to)
+    sk = solved(1) or solved(8)
+    if sk is None:
+        _fail("The profile's sketch can't be solved with these sizes")
+    for pid, (x, y) in sk.points.items():                  # (what solving leaves in the last decimals: 20, not
+        sk.points[pid] = [round(x, 9) + 0.0, round(y, 9) + 0.0]                               # 19.9999999999995)
+    gone = set()                                           # curves a size brings down to nothing (a radius of 0)
+    for eid, e in sk.entities.items():
+        if e.get("construction"):
+            continue
+        if (e["type"] == "line" and np.linalg.norm(sk.P(e["p1"]) - sk.P(e["p2"])) < 1e-9) \
+                or (e["type"] in ("arc", "circle") and sk.radius(eid) < 1e-9):
+            e["construction"] = True
+            gone.add(eid)
+    plane = K.std_plane("Top")
+    faces = K.sketch_regions(plane, sk.curves())
+    outers = F.region_outers(sk, plane, faces)
+    picked = []
+    for ref in regions:
+        want = set(ref) - gone
+        same = [f for f, o in zip(faces, outers) if want and o is not None and set(o) == want]
+        if not same:                                       # (curves that run on into each other count as one)
+            same = [f for f, o in zip(faces, outers) if o and set(o) <= want]
+        if len(same) != 1:
+            _fail("The profile's sketch doesn't close into its section with these sizes")
+        picked.append(same[0])
+    trsf = gp_Trsf()
+    trsf.SetDisplacement(gp_Ax3(_pnt(plane.origin), _dir(plane.normal), _dir(plane.xdir)), gp_Ax3())
+    out = [_cast("Face", f) for f in _faces(_transformed(_compound(picked), trsf))]
+    if len(_SECTIONS) > 400:
+        _SECTIONS.clear()
+    _SECTIONS[key] = out
+    return out
 
 
 def _g(x):
     return ("%g" % x)
 
 
-def _sizes(rows, fmt):
-    return [(fmt(*r), r) for r in rows]
+def entry_faces(entry):
+    """The faces of a library section, from its entry (profile_library.entry()): a parametric sketch solved for
+    the entry's values, or the outlines it keeps."""
+    if entry.get("shape") == PL.SKETCH:
+        return sketch_faces(entry["sketch"], entry["regions"], entry["dims"], entry.get("limits") or ())
+    if entry.get("shape") == PL.CONTOUR:
+        return contour_faces(entry["dims"]["faces"])
+    _fail(f"Unknown profile shape: {entry.get('shape')}")
 
 
-# Library: family → (label, short name, [(size label, dimensions)], maker, custom size fields).
-# Dimensions in mm; I and U profiles (h, b, tw, tf, r), angle (a, t, r1), box section (.., t), tube (d, t).
-_IPE = [(80, 46, 3.8, 5.2, 5), (100, 55, 4.1, 5.7, 7), (120, 64, 4.4, 6.3, 7), (140, 73, 4.7, 6.9, 7),
-        (160, 82, 5.0, 7.4, 9), (180, 91, 5.3, 8.0, 9), (200, 100, 5.6, 8.5, 12), (220, 110, 5.9, 9.2, 12),
-        (240, 120, 6.2, 9.8, 15), (270, 135, 6.6, 10.2, 15), (300, 150, 7.1, 10.7, 15)]
-_HEA = [(96, 100, 5, 8, 12), (114, 120, 5, 8, 12), (133, 140, 5.5, 8.5, 12), (152, 160, 6, 9, 15),
-        (171, 180, 6, 9.5, 15), (190, 200, 6.5, 10, 18), (230, 240, 7.5, 12, 21), (290, 300, 8.5, 14, 27)]
-_HEB = [(100, 100, 6, 10, 12), (120, 120, 6.5, 11, 12), (140, 140, 7, 12, 12), (160, 160, 8, 13, 15),
-        (180, 180, 8.5, 14, 15), (200, 200, 9, 15, 18), (240, 240, 10, 17, 21), (300, 300, 11, 19, 27)]
-_UPN = [(80, 45, 6, 8, 8), (100, 50, 6, 8.5, 8.5), (120, 55, 7, 9, 9), (140, 60, 7, 10, 10),
-        (160, 65, 7.5, 10.5, 10.5), (180, 70, 8, 11, 11), (200, 75, 8.5, 11.5, 11.5)]
-_HE_NAMES = (100, 120, 140, 160, 180, 200, 240, 300)
+def section_loops(entry):
+    """The outlines of a library section (N x 2 arrays, mm), for a picture of it."""
+    return [_loop(w) for f in entry_faces(entry) for w in _wires(f)]
 
-FAMILIES = {
-    "shs": dict(
-        label="Square tube (SHS)", short="SHS",
-        sizes=_sizes([(20, 2), (25, 2), (30, 2), (30, 3), (40, 2), (40, 3), (40, 4), (50, 3), (50, 4), (50, 5),
-                      (60, 3), (60, 4), (60, 5), (70, 4), (80, 4), (80, 5), (80, 6), (100, 4), (100, 5), (100, 6),
-                      (100, 8), (120, 5), (120, 6), (150, 6), (150, 8)], lambda a, t: f"{_g(a)}x{_g(a)}x{_g(t)}"),
-        default="40x40x3", make=lambda a, t: rect_tube(a, a, t), uses=("c_w", "c_t", "c_r"),
-        custom=lambda c: (rect_tube(c["c_w"], c["c_w"], c["c_t"], c["c_r"]),
-                          f"{_g(c['c_w'])}x{_g(c['c_w'])}x{_g(c['c_t'])}")),
-    "rhs": dict(
-        label="Rectangular tube (RHS)", short="RHS",
-        sizes=_sizes([(30, 20, 2), (40, 20, 2), (40, 30, 3), (50, 30, 3), (60, 40, 3), (60, 40, 4), (80, 40, 3),
-                      (80, 40, 4), (80, 60, 4), (100, 50, 4), (100, 50, 5), (100, 60, 4), (120, 60, 5),
-                      (120, 80, 5), (150, 100, 6), (200, 100, 6)],
-                     lambda w, h, t: f"{_g(w)}x{_g(h)}x{_g(t)}"),
-        default="60x40x3", make=lambda w, h, t: rect_tube(w, h, t), uses=("c_w", "c_h", "c_t", "c_r"),
-        custom=lambda c: (rect_tube(c["c_w"], c["c_h"], c["c_t"], c["c_r"]),
-                          f"{_g(c['c_w'])}x{_g(c['c_h'])}x{_g(c['c_t'])}")),
-    "chs": dict(
-        label="Round tube (CHS)", short="CHS",
-        sizes=_sizes([(21.3, 2.6), (26.9, 2.6), (33.7, 3.2), (42.4, 3.2), (48.3, 3.2), (60.3, 3.6), (76.1, 3.6),
-                      (88.9, 4), (114.3, 4.5), (139.7, 5), (168.3, 6)], lambda d, t: f"{_g(d)}x{_g(t)}"),
-        default="48.3x3.2", make=lambda d, t: round_tube(d, t), uses=("c_w", "c_t"),
-        custom=lambda c: (round_tube(c["c_w"], c["c_t"]), f"{_g(c['c_w'])}x{_g(c['c_t'])}")),
-    "angle": dict(
-        label="Equal angle (L)", short="L",
-        sizes=_sizes([(20, 3, 3.5), (25, 3, 3.5), (30, 3, 5), (40, 4, 6), (50, 5, 7), (60, 6, 8), (70, 7, 9),
-                      (80, 8, 10), (100, 10, 12)], lambda a, t, r: f"{_g(a)}x{_g(a)}x{_g(t)}"),
-        default="40x40x4", make=lambda a, t, r: angle(a, a, t, r), uses=("c_w", "c_h", "c_t", "c_r"),
-        custom=lambda c: (angle(c["c_w"], c["c_h"], c["c_t"], c["c_r"]),
-                          f"{_g(c['c_w'])}x{_g(c['c_h'])}x{_g(c['c_t'])}")),
-    "upn": dict(
-        label="Channel (UPN)", short="UPN",
-        sizes=_sizes(_UPN, lambda h, b, tw, tf, r: _g(h)),
-        default="100", make=lambda h, b, tw, tf, r: channel(h, b, tw, tf, r, r / 2, 0.08),
-        uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (channel(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "ipe": dict(
-        label="I-beam (IPE)", short="IPE", sizes=_sizes(_IPE, lambda h, b, tw, tf, r: _g(h)), default="100",
-        make=i_beam, uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (i_beam(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "hea": dict(
-        label="Wide-flange beam (HEA)", short="HEA", sizes=[(str(n), r) for n, r in zip(_HE_NAMES, _HEA)],
-        default="100", make=i_beam, uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (i_beam(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "heb": dict(
-        label="Wide-flange beam (HEB)", short="HEB", sizes=[(str(n), r) for n, r in zip(_HE_NAMES, _HEB)],
-        default="100", make=i_beam, uses=("c_w", "c_h", "c_t", "c_tf", "c_r"),
-        custom=lambda c: (i_beam(c["c_h"], c["c_w"], c["c_t"], c["c_tf"], c["c_r"]),
-                          f"{_g(c['c_h'])}x{_g(c['c_w'])}x{_g(c['c_t'])}x{_g(c['c_tf'])}")),
-    "flat": dict(
-        label="Flat bar", short="Flat",
-        sizes=_sizes([(20, 3), (25, 5), (30, 5), (40, 5), (50, 5), (50, 8), (60, 8), (80, 10), (100, 10)],
-                     lambda w, h: f"{_g(w)}x{_g(h)}"),
-        default="40x5", make=flat_bar, uses=("c_w", "c_h"),
-        custom=lambda c: (flat_bar(c["c_w"], c["c_h"]), f"{_g(c['c_w'])}x{_g(c['c_h'])}")),
-    "square": dict(
-        label="Square bar", short="Square", sizes=_sizes([(10,), (12,), (16,), (20,), (25,), (30,), (40,)], _g),
-        default="20", make=lambda a: flat_bar(a, a), uses=("c_w",),
-        custom=lambda c: (flat_bar(c["c_w"], c["c_w"]), _g(c["c_w"]))),
-    "round": dict(
-        label="Round bar", short="Round",
-        sizes=_sizes([(8,), (10,), (12,), (16,), (20,), (25,), (30,), (40,), (50,)], _g),
-        default="20", make=round_bar, uses=("c_w",),
-        custom=lambda c: (round_bar(c["c_w"]), _g(c["c_w"]))),
-}
 
 ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
               ("tl", "Top left"), ("tc", "Top centre"), ("tr", "Top right"),
@@ -436,12 +459,6 @@ ALIGNMENTS = [("origin", "Profile origin"), ("centroid", "Centroid"),
               ("bl", "Bottom left"), ("bc", "Bottom centre"), ("br", "Bottom right")]
 
 CORNERS = [("miter", "Miter"), ("butt", "Butt"), ("coped", "Coped butt"), ("none", "None")]
-
-
-# Size standards of the library families (the cut list's "Standard" column; left empty for custom sizes)
-STANDARDS = {"shs": "EN 10219", "rhs": "EN 10219", "chs": "EN 10219", "angle": "EN 10056", "upn": "EN 10365",
-             "ipe": "EN 10365", "hea": "EN 10365", "heb": "EN 10365", "flat": "EN 10058", "square": "EN 10059",
-             "round": "EN 10060"}
 
 
 class Profile:
@@ -479,22 +496,90 @@ def _alignment_point(faces, how):
     return float(xs[how[1]]), float(ys[how[0]])
 
 
+def library_size(params):
+    """The size chosen for a Frame's library profile: "size" if its family has it (the dialog's choice); else the
+    family's own setting, "size_" + family (as scripts and older documents give it); else the family's default."""
+    family = params.get("family", "shs")
+    fam = PL.families().get(family)
+    size, own = params.get("size"), params.get("size_" + family)
+    if size and (size == "custom" or fam is None or size in fam["sizes"]):
+        return size
+    return own or size or (fam["default"] if fam else "")
+
+
+def kept_entry(params):
+    """The library entry a Frame keeps a copy of ("entry"), if it is the one its Type and Size name: the section is
+    built from the copy, so the document stays as it is when the library changes, or isn't there at all."""
+    e = params.get("entry")
+    if not isinstance(e, dict) or params.get("source", "library") != "library":
+        return None
+    if e.get("family") != params.get("family", "shs") or e.get("name") != library_size(params):
+        return None
+    if not isinstance(e.get("dims"), dict):
+        return None
+    if e.get("shape") == PL.SKETCH:
+        return e if isinstance(e.get("sketch"), dict) and isinstance(e.get("regions"), list) else None
+    return e if e.get("shape") == PL.CONTOUR else None
+
+
+def keep_entry(params, renew=False):
+    """Give a Frame its copy of the library entry chosen (the dialog does, whenever the choice changes), unless it
+    has it already. renew: take the library's again, as it is now."""
+    size = library_size(params)
+    if params.get("source", "library") != "library" or size == "custom":
+        params.pop("entry", None)
+    elif renew or kept_entry(params) is None:
+        entry = PL.entry(params.get("family", "shs"), size)
+        if entry is not None:
+            params["entry"] = entry
+        elif kept_entry(params) is None:
+            params.pop("entry", None)
+
+
+def entry_state(params):
+    """How a Frame's copy of its library entry stands to the library: "same", "changed" (the library's is
+    different now), "gone" (the library no longer has it) or None (it keeps no copy)."""
+    kept = kept_entry(params)
+    if kept is None:
+        return None
+    now = PL.entry(kept["family"], kept["name"])
+    return "gone" if now is None else "same" if now == kept else "changed"
+
+
+def library_stamp(params) -> bytes:
+    """What a Frame takes from the profile library when it is built, for the rebuild cache: nothing if it keeps its
+    own copy of the entry, has a custom size or a sketch profile; otherwise the library's entry as it is now."""
+    if params.get("source", "library") != "library" or kept_entry(params) is not None:
+        return b""
+    size = library_size(params)
+    if size == "custom":
+        return b""
+    return json.dumps(PL.entry(params.get("family", "shs"), size), sort_keys=True).encode()
+
+
 def _library_profile(ctx):
     family = ctx.get("family", "shs")
-    spec = FAMILIES.get(family)
-    if spec is None:
+    size = library_size(ctx.params)
+    entry = kept_entry(ctx.params) if size != "custom" else None
+    fam = PL.families().get(family)
+    if entry is not None:
+        pass                                          # (its own copy: the library isn't asked)
+    elif fam is None:
         _fail(f"Unknown profile type: {family}")
-    size = ctx.get("size_" + family, spec["default"])
-    if size == "custom":
-        values = {k: float(ctx.get(k, 0.0)) for k in ("c_w", "c_h", "c_t", "c_tf", "c_r")}
-        if any(values[k] <= 0 for k in spec["uses"] if k != "c_r") or values["c_r"] < 0:
+    elif size == "custom":
+        keys = PL.custom_keys(family)
+        if not keys:
+            _fail(f"{fam['label']} has no custom size")
+        values = {k: float(ctx.get(k, 0.0)) for k in keys}
+        if any(v < 0 if k == "c_r" else v <= 0 for k, v in values.items()):
             _fail("The profile's sizes must be more than 0")
-        faces, text = spec["custom"](values)
-        return Profile(faces, f"{spec['short']} {text}")
-    dims = dict(spec["sizes"]).get(size)
-    if dims is None:
-        _fail(f"Unknown {spec['short']} size: {size}")
-    return Profile(spec["make"](*dims), f"{spec['short']} {size}", STANDARDS.get(family, ""))
+        entry = PL.custom_entry(family, values)
+    else:
+        entry = PL.entry(family, size)
+        if entry is None:
+            _fail(f"Unknown {fam['short']} size: {size}")
+    return Profile(entry_faces(entry),
+                   f"{entry.get('short') or entry['family']} {entry['name']}", entry.get("standard") or "")
 
 
 def profile_sketch(params):
@@ -526,6 +611,35 @@ def _sketch_profile(ctx):
     label = tag.get("description") or tag.get("standard") or "Custom profile"
     columns = dict(tag.get("columns") or [])
     return Profile(faces, label, tag.get("standard", ""), tag.get("description", ""), columns), tag
+
+
+def sketch_entry(state, params):
+    """What the profile library keeps of a Frame's sketch profile: {"faces": its outline in the sketch's axes (so
+    the profile origin stays where it was drawn), "standard" and "description": its Tag profile's, "parametric":
+    None, or — when dimensions of the sketch follow variables — {"sketch", "regions", "values": the variables and
+    what they are now}, for a family whose sizes are values for them}."""
+    prof, tag = _sketch_profile(_ctx(state, {"id": "", "params": params}))
+    return dict(faces=face_contours(prof.faces), standard=tag.get("standard", ""),
+                description=tag.get("description", ""), parametric=_parametric(state, params))
+
+
+def _parametric(state, params):
+    from .expr import var_names
+    refs = [ref for kind, ref in (tuple(it) for it in params.get("profile") or []) if kind == "region"]
+    result = getattr(state, "sketches", {}).get(profile_sketch(params))
+    if result is None or not refs or not all(isinstance(r, dict) and r.get("outer")
+                                             and r.get("sketch") == refs[0].get("sketch") for r in refs):
+        return None
+    sketch = result.sketch.to_dict()
+    names = []
+    for c in sketch["constraints"]:
+        if isinstance(c.get("expr"), str):
+            names += [n for n in var_names(c["expr"]) if n not in names]
+    values = {n: state.vars.get(n) for n in names}
+    if not names or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values.values()):
+        return None
+    return dict(sketch=sketch, regions=[list(r["outer"]) for r in refs],
+                values={n: float(v) for n, v in values.items()})
 
 
 def _source_profile(ctx):
@@ -619,8 +733,9 @@ def _alignment_offset(ctx):
 
 
 def profile_angle(ctx) -> float:
-    """Rotation of the section about the path (degrees). The angle is measured from the "Angle reference" direction:
-    it has no effect if no reference is selected."""
+    """Rotation of the section about the path (degrees). The angle is measured from the "Angle reference" direction
+    — on the edges of a picked face and round a closed loop, from how each member stands there: it has no effect if
+    no reference is selected."""
     return float(ctx.get("angle", 0.0) or 0.0) if ctx.get("ref") else 0.0
 
 
@@ -852,6 +967,7 @@ class Network:
                 for which in (0, 1):
                     at.setdefault(seg.nodes[which], []).append((seg, which))
         flip, groups = {}, []                          # segment index → reversed?; [(chain's segments, loop?)]
+        ring_up = {}                                   # segment index → the "up" of the closed loop it is in
         for seed in segments:
             if seed.idx in flip:
                 continue
@@ -887,6 +1003,8 @@ class Network:
                 up = _fit_plane(np.vstack([s.samples() for s in group]))
             if up is None:
                 continue                               # non-planar loop: keeps the first segment's direction
+            for s in group:
+                ring_up[s.idx] = up
             centre, turn = np.vstack([s.samples() for s in group]).mean(axis=0), 0.0
             for s in group:
                 pts = np.vstack([e.points[::-1] if rev else e.points for e, rev in s.items]) - centre
@@ -895,8 +1013,11 @@ class Network:
             if turn < -1e-9:                           # clockwise: all are reversed
                 for s in group:
                     flip[s.idx] = not flip[s.idx]
-        return [Segment(s.idx, [(e, not rev) for e, rev in reversed(s.items)], s.closed) if flip[s.idx] else s
-                for s in segments]
+        out = [Segment(s.idx, [(e, not rev) for e, rev in reversed(s.items)], s.closed) if flip[s.idx] else s
+               for s in segments]
+        for s in out:
+            s.ring_up = ring_up.get(s.idx)
+        return out
 
     def _node(self, p):
         for i, q in enumerate(self.pos):
@@ -1227,8 +1348,10 @@ def _on_faces(seg, faces):
 
 def set_frames(net, reference, lock_faces):
     """Sets each segment's profile axes (x, y) at its start. The profile's Y axis faces: the surface normal on a
-    locked segment; the angle reference if one is given; the outward normal of the face if the path is the edges of a
-    face; the normal of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the
+    locked segment; out of the face if the path is the edges of a picked face, and along the loop's "up" in a closed
+    loop (the angle reference doesn't change how these stand: it only lets the angle turn them); the angle reference
+    if one is given (a member that runs along it: as its neighbour, turned round the corner — see _carry_reference);
+    the normal of the plane if the path lies in one plane; otherwise the segment's own plane or the plane of the
     corner it makes with its neighbour; failing all of these, world Z."""
     plane = None if reference is not None else _fit_plane(np.vstack([e.points for e in net.edges]))
     for seg in net.segments:
@@ -1238,7 +1361,13 @@ def set_frames(net, reference, lock_faces):
         ups = []
         if seg.locked:
             ups.append(_surface_normal(lock_faces, seg.point(0))[0])
-        ups += [up for up in (reference, seg.up, plane) if up is not None]
+        # on the edges of a picked face, and round a closed loop, the members stand by the face or the loop — one
+        # direction can't be the same thing to all of them — and the angle turns each from there; elsewhere (and on
+        # the edges of a picked part, whose faces the reference chooses between) the reference comes first
+        firm = any(e.firm for e, _rev in seg.items)
+        own = seg.up if seg.up is not None and not firm else getattr(seg, "ring_up", None)
+        ups += [up for up in ((own, reference, seg.up, plane) if own is not None else (reference, seg.up, plane))
+                if up is not None]
         if seg.plane_normal is not None:
             ups.append(seg.plane_normal)
         if seg.straight and not seg.closed:
@@ -1252,12 +1381,52 @@ def set_frames(net, reference, lock_faces):
                         ups.append(_canonical(n))
                         break
         ups += [WORLD_Z, WORLD_Y, WORLD_X]
+        seg.referred = False                           # does its Y come from the angle reference?
         for up in ups:
             y = _unit(up - (up @ t) * t)
             if y is not None and np.linalg.norm(up - (up @ t) * t) > 1e-6:
-                seg.y = y
+                seg.y, seg.referred = y, up is reference
                 break
         seg.x = np.cross(seg.y, t)
+    if reference is not None:
+        _carry_reference(net)
+
+
+def _turned(v, a, b):
+    """v, turned the way that takes the direction a onto b (the shortest turn); None if they are opposite."""
+    axis, c = np.cross(a, b), float(a @ b)
+    s = float(np.linalg.norm(axis))
+    if s < 1e-9:
+        return v if c > 0 else None
+    k = axis / s
+    return v * c + np.cross(k, v) * s + k * float(k @ v) * (1.0 - c)
+
+
+def _carry_reference(net):
+    """A straight member that runs along the angle reference can't face it. It takes the reference from a straight
+    neighbour that does, turned round the corner between them with the path — so the members of a path all stand the
+    same way to it, whichever of them the reference lies along. (Not on the edges of a picked face or part: there
+    the faces say how a member stands.)"""
+    waiting = [seg for seg in net.segments
+               if not seg.referred and not seg.locked and seg.up is None and seg.straight and not seg.closed]
+    while waiting:
+        left = []
+        for seg in waiting:
+            y = None
+            for which in (0, 1):
+                for other, end in net.ends[seg.nodes[which]]:
+                    if other is seg or not other.referred or not other.straight or y is not None:
+                        continue
+                    y = _turned(other.y, -other.inward(end), seg.inward(which))
+            if y is None:
+                left.append(seg)
+                continue
+            t = seg.travel(0)
+            seg.y, seg.referred = _unit(y - (y @ t) * t), True
+            seg.x = np.cross(seg.y, t)
+        if len(left) == len(waiting):
+            break
+        waiting = left
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -2501,8 +2670,9 @@ def table_text(table, sep="\t", unit=None) -> str:
 # ---------------------------------------------------------------------------------------------------------
 DEFAULTS = {
     "frame": {
-        "source": "library", "family": "shs", **{"size_" + k: v["default"] for k, v in FAMILIES.items()},
-        "c_w": 40.0, "c_h": 40.0, "c_t": 3.0, "c_tf": 5.0, "c_r": 0.0, "profile": [], "path": [],
+        "source": "library", "family": "shs",
+        "c_w": 40.0, "c_h": 40.0, "c_t": 3.0, "c_tf": 5.0, "c_lip": 15.0, "c_r": 0.0, "profile": [],
+        "path": [],
         "align": "origin", "align_at": [], "align_offset": False, "align_dx": 0.0, "align_dy": 0.0, "lock": False,
         "lock_faces": [], "merge": True, "angle": 0.0, "ref": [],
         "mirror": False, "corner": "miter", "flip": False, "overrides": False, "ov_miter": [], "ov_butt": [],
@@ -2529,4 +2699,5 @@ LABELS = {"frame": "Frame", "frame_trim": "Frame trim", "gusset": "Gusset", "end
           "tag_profile": "Tag profile", "cut_list": "Cut list"}
 # number boxes (those that take expressions and #variables); the shared keys (thickness, offset, length, angle) are
 # already defined
-NUMERIC = {"frame": {"c_w", "c_h", "c_t", "c_tf", "c_r", "align_dx", "align_dy"}, "end_cap": {"corner_size", "inset"}}
+NUMERIC = {"frame": {"c_w", "c_h", "c_t", "c_tf", "c_lip", "c_r", "align_dx", "align_dy"},
+           "end_cap": {"corner_size", "inset"}}

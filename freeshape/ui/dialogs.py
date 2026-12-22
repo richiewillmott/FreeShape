@@ -2394,7 +2394,9 @@ class FeatureDialog(_ResizableFrame):
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 0, 0, 0)
             b = QPushButton(spec["label"])
-            b.clicked.connect(lambda _=False, fn=spec["on"], a=tuple(spec.get("args", ())): getattr(self, fn)(*a))
+            # (on: the name of one of the dialog's own actions, or something to call with the dialog)
+            b.clicked.connect(lambda _=False, fn=spec["on"], a=tuple(spec.get("args", ())):
+                              fn(self, *a) if callable(fn) else getattr(self, fn)(*a))
             h.addWidget(b)
             h.addStretch(1)
             self.widgets[spec["key"]] = b
@@ -2528,6 +2530,8 @@ class FeatureDialog(_ResizableFrame):
             opts = spec["options"](self) if callable(spec["options"]) else spec["options"]
             for val, lab2 in opts:
                 cb.addItem(lab2, val)
+            if "fallback" in spec and cb.findData(p.get(spec["key"])) < 0:
+                p[spec["key"]] = spec["fallback"](self)   # (not set yet, or no longer offered)
             idx = max(0, cb.findData(p.get(spec["key"], opts[0][0])))
             cb.setCurrentIndex(idx)
             cb.currentIndexChanged.connect(lambda i, cb=cb, k=spec["key"]: self._set(k, cb.itemData(i)))
@@ -2646,7 +2650,8 @@ class FeatureDialog(_ResizableFrame):
 
     def _refresh_choice(self, spec):
         """A drop-down whose options follow the other choices ("live": Frame's Alignment lists the points of the
-        tagged sketch profile picked). If the value it had is no longer offered, it takes the first one."""
+        tagged sketch profile picked, its Size the sizes of the Type chosen). If the value it had is no longer
+        offered, it takes the one its "fallback" gives, or the first one."""
         cb, p = self.widgets.get(spec["key"]), self.feature["params"]
         if cb is None or not callable(spec["options"]):
             return
@@ -2659,7 +2664,8 @@ class FeatureDialog(_ResizableFrame):
             cb.addItem(lab, v)
         i = cb.findData(p.get(spec["key"]))
         if i < 0 and opts:
-            i, p[spec["key"]] = 0, opts[0][0]
+            i = max(0, cb.findData(spec["fallback"](self))) if "fallback" in spec else 0
+            p[spec["key"]] = opts[i][0]
             self.schedule_preview()
         cb.setCurrentIndex(max(0, i))
         cb.blockSignals(False)
@@ -3986,6 +3992,9 @@ class FeatureDialog(_ResizableFrame):
         if getattr(self.main, "dialog", None) is not self:
             return              # closed (or another feature's open now): its preview would draw over that one's
         self.feature["name"] = self.title.text().strip() or self.feature["name"]
+        if self.ftype == "frame":
+            from .. import frames as FR
+            FR.keep_entry(self.feature["params"])        # its own copy of the library profile chosen
         vp = self.main.viewport
         if not self._op_chosen and vp._manip_drag is None:
             self._auto_op()                     # a longer extrude may reach a part now (or no longer)

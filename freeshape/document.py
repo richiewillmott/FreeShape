@@ -461,6 +461,9 @@ class Document:
                 if f["id"] in self.derived_fallback:
                     f = dict(f, _fallback=self.derived_fallback[f["id"]])
                 h.update(json.dumps(_F.link_stamp(f)).encode())       # rebuild when the source parts change
+            elif f.get("type") == "frame":
+                from . import frames as _FR
+                h.update(_FR.library_stamp(f.get("params") or {}))   # rebuild when the profile library changes
             elif str(f.get("type", "")).startswith("plugin:"):
                 from . import plugins as _P
                 h.update(b"P" if f["type"] in _P.FEATURES else b"-")    # rebuild once the plugin is (un)installed
