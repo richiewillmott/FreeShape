@@ -1,5 +1,5 @@
 """Drawing tab interface: the sheet canvas, the list of views and annotations, and the tools —
-inserting base / projected / isometric views, dimensions, notes, sheet setup, and DXF / PDF export."""
+inserting base / projected / isometric views, dimensions, notes, sheet setup, and DXF / PDF / SVG / PNG export."""
 from __future__ import annotations
 
 import math
@@ -193,6 +193,53 @@ def export_pdf(doc, path, groups=None):
     p.setTransform(QTransform(dpmm, 0, 0, -dpmm, 0, H * dpmm))
     paint_groups(p, groups, dpmm, print_mode=True)
     p.end()
+
+
+SVG_PER_MM = 100    # SVG units per mm: a whole number, so the file's width and height are the sheet's exactly
+PNG_DPI = 200
+
+
+def export_svg(doc, path, groups=None):
+    """The sheet as an SVG at its true size in mm, on white, drawn as the PDF is."""
+    from PySide6.QtSvg import QSvgGenerator
+    groups = groups or build_groups(doc.items())
+    W, H = doc.sheet_size()
+    k = SVG_PER_MM
+    svg = QSvgGenerator()
+    svg.setFileName(path)
+    svg.setResolution(round(k * 25.4))
+    svg.setSize(QSize(round(W * k), round(H * k)))
+    svg.setViewBox(QRectF(0, 0, round(W * k), round(H * k)))
+    svg.setTitle(doc.title_value("title"))
+    svg.setDescription("FreeShape drawing")
+    p = QPainter()
+    if not p.begin(svg):
+        raise OSError(f"couldn't write {path}")
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setTransform(QTransform(k, 0, 0, -k, 0, H * k))
+    p.fillRect(QRectF(0, 0, W, H), QColor("white"))
+    paint_groups(p, groups, k, print_mode=True)
+    p.end()
+
+
+def export_png(doc, path, dpi=PNG_DPI, groups=None):
+    """The sheet as a PNG on white, `dpi` dots to the inch, drawn as the PDF is."""
+    groups = groups or build_groups(doc.items())
+    W, H = doc.sheet_size()
+    k = dpi / 25.4
+    img = QImage(max(1, round(W * k)), max(1, round(H * k)), QImage.Format_RGB32)
+    if img.isNull():
+        raise MemoryError("the sheet is too big for a picture at this resolution")
+    img.fill(QColor("white"))
+    img.setDotsPerMeterX(round(k * 1000))
+    img.setDotsPerMeterY(round(k * 1000))
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setTransform(QTransform(k, 0, 0, -k, 0, img.height()))
+    paint_groups(p, groups, k, print_mode=True)
+    p.end()
+    if not img.save(path, "PNG"):
+        raise OSError(f"couldn't write {path}")
 
 
 # =========================================================================== the canvas
@@ -1836,19 +1883,25 @@ class DrawingController:
             m = QMenu(self.w)
             m.addAction(icon("dxf", 16), "DXF (AutoCAD)…", lambda: self.export("dxf"))
             m.addAction(icon("pdf", 16), "PDF…", lambda: self.export("pdf"))
+            m.addAction(icon("svg", 16), "SVG…", lambda: self.export("svg"))
+            m.addAction(icon("png", 16), f"PNG image ({PNG_DPI} dpi)…", lambda: self.export("png"))
             from PySide6.QtGui import QCursor
             m.exec(QCursor.pos())
             return
         if not self.wait_exact():
             return
-        if fmt_ == "pdf":
-            path, _ = filedlg.getSaveFileName(self.w, "Export PDF", base + ".pdf", "PDF (*.pdf)")
+        if fmt_ in ("pdf", "svg", "png"):         # the sheet as it's painted
+            ext = "." + fmt_
+            caption, filt, write = {"pdf": ("Export PDF", "PDF (*.pdf)", export_pdf),
+                                    "svg": ("Export SVG", "SVG (*.svg)", export_svg),
+                                    "png": ("Export PNG", "PNG image (*.png)", export_png)}[fmt_]
+            path, _ = filedlg.getSaveFileName(self.w, caption, base + ext, filt)
             if not path:
                 return
-            if not path.lower().endswith(".pdf"):
-                path += ".pdf"
+            if not path.lower().endswith(ext):
+                path += ext
             try:
-                export_pdf(doc, path, self.canvas.groups())
+                write(doc, path, groups=self.canvas.groups())
                 self.w.status.showMessage(f"Exported {path}", 5000)
             except Exception as e:
                 QMessageBox.critical(self.w, "FreeShape", f"Export failed:\n{e}")

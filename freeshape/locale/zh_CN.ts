@@ -2087,6 +2087,14 @@
         <translation>导出 PDF</translation>
     </message>
     <message>
+        <source>Export SVG — a vector picture at the sheet&apos;s size</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export PNG — a picture of the sheet</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Select (Esc)</source>
         <translation>选择 (Esc)</translation>
     </message>
