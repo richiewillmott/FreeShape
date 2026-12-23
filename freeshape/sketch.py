@@ -57,6 +57,29 @@ CONSTRAINT_LABELS = {
 }
 
 
+def _copied(x):
+    """copy.deepcopy for what a sketch is saved as (dicts and lists of plain values): several times as quick, and a
+    drag copies the sketch at every step."""
+    t = type(x)
+    if t is dict:
+        return {k: _copied(v) for k, v in x.items()}
+    if t is list:
+        return [_copied(v) for v in x]
+    return x if t in (str, float, int, bool, type(None)) else copy.deepcopy(x)
+
+
+def _sub(a, b):
+    return a[0] - b[0], a[1] - b[1]
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1]
+
+
+def _norm(d):
+    return math.sqrt(d[0] * d[0] + d[1] * d[1])
+
+
 class Sketch:
     def __init__(self):
         self.points: dict[str, list] = {ORIGIN: [0.0, 0.0]}
@@ -73,8 +96,8 @@ class Sketch:
                 return i
 
     def to_dict(self):
-        return {"points": copy.deepcopy(self.points), "entities": copy.deepcopy(self.entities),
-                "constraints": copy.deepcopy(self.constraints)}
+        return {"points": _copied(self.points), "entities": _copied(self.entities),
+                "constraints": _copied(self.constraints)}
 
     def helper_ids(self) -> set:
         """Construction lines that only hold the sketch together — the diagonal of a centre rectangle, copies of
@@ -94,10 +117,10 @@ class Sketch:
     @staticmethod
     def from_dict(d) -> "Sketch":
         s = Sketch()
-        s.points = copy.deepcopy(d.get("points", {}))
+        s.points = _copied(d.get("points", {}))
         s.points.setdefault(ORIGIN, [0.0, 0.0])
-        s.entities = copy.deepcopy(d.get("entities", {}))
-        s.constraints = copy.deepcopy(d.get("constraints", []))
+        s.entities = _copied(d.get("entities", {}))
+        s.constraints = _copied(d.get("constraints", []))
         nums = [int("".join(ch for ch in k if ch.isdigit()) or 0)
                 for k in list(s.points) + list(s.entities) + [c.get("id", "") for c in s.constraints]]
         s._n = itertools.count(max(nums + [0]) + 1)
@@ -494,18 +517,20 @@ class Sketch:
 
     def _equations(self):
         """Yield (constraint_id, residual_fn, var_keys). residual_fn(get) -> list of floats."""
+        # (In plain numbers, not numpy: a solve works these out many thousands of times, and for two numbers at a time
+        # an array takes far longer to make than the sum does.)
         eqs = []
         ents = self.entities
 
         def pt(get, p):
-            return np.array([get((p, 0)), get((p, 1))])
+            return get((p, 0)), get((p, 1))
 
         def rad(get, eid):
             e = ents[eid]
             if e["type"] in ("circle", "ellipse", "ellipse_arc"):
                 r0 = (getattr(self, "_r0", None) or {}).get(eid)
                 return get((eid, "r")) if r0 is None else self._r_of(get((eid, "r")), r0)
-            return float(np.linalg.norm(pt(get, e["p1"]) - pt(get, e["c"])))
+            return _norm(_sub(pt(get, e["p1"]), pt(get, e["c"])))
 
         def pkeys(*pids):
             return [(p, j) for p in pids for j in (0, 1)]
@@ -519,7 +544,7 @@ class Sketch:
 
         def line_dir(get, eid):
             e = ents[eid]
-            return pt(get, e["p2"]) - pt(get, e["p1"])
+            return _sub(pt(get, e["p2"]), pt(get, e["p1"]))
 
         # every line's length now (the start of the solve), floored at a millionth of the sketch's size so a
         # zero-length line can't divide by zero
@@ -536,7 +561,7 @@ class Sketch:
             if e["type"] == "arc":
                 def f(get, e=e):
                     c = pt(get, e["c"])
-                    return [np.linalg.norm(pt(get, e["p1"]) - c) - np.linalg.norm(pt(get, e["p2"]) - c)]
+                    return [_norm(_sub(pt(get, e["p1"]), c)) - _norm(_sub(pt(get, e["p2"]), c))]
                 eqs.append((None, f, pkeys(e["c"], e["p1"], e["p2"])))
             elif e["type"] == "ellipse_arc":        # implicit: both ends on the ellipse
                 for k in ("p1", "p2"):
@@ -563,33 +588,33 @@ class Sketch:
 
         if t == "coincident":
             a, b = R
-            return (lambda g: list(pt(g, a) - pt(g, b))), pkeys(a, b)
+            return (lambda g: _sub(pt(g, a), pt(g, b))), pkeys(a, b)
         if t == "point_on":
             p, e = R
             if typ(1) == "line":
                 l1, l2 = ents[e]["p1"], ents[e]["p2"]
 
                 def f(g):
-                    d = pt(g, l2) - pt(g, l1)
-                    L = np.linalg.norm(d) + 1e-12
-                    w = pt(g, p) - pt(g, l1)
+                    d = _sub(pt(g, l2), pt(g, l1))
+                    L = _norm(d) + 1e-12
+                    w = _sub(pt(g, p), pt(g, l1))
                     return [(d[0] * w[1] - d[1] * w[0]) / L]
                 return f, pkeys(p) + ekeys(e)
             if typ(1) in ("circle", "arc"):
                 cc = ents[e]["c"]
-                return (lambda g: [np.linalg.norm(pt(g, p) - pt(g, cc)) - rad(g, e)]), pkeys(p) + ekeys(e)
+                return (lambda g: [_norm(_sub(pt(g, p), pt(g, cc))) - rad(g, e)]), pkeys(p) + ekeys(e)
             if typ(1) in ("ellipse", "ellipse_arc"):
                 cc, aa = ents[e]["c"], ents[e]["a"]
 
                 def f(g):                   # (x/a)^2 + (y/b)^2 = 1 in the ellipse's own axes, scaled to mm
                     c0 = pt(g, cc)
-                    ax = pt(g, aa) - c0
-                    A = np.linalg.norm(ax) + 1e-12
-                    u = ax / A
-                    w = pt(g, p) - c0
-                    x, y = w @ u, w[0] * -u[1] + w[1] * u[0]
+                    ax = _sub(pt(g, aa), c0)
+                    A = _norm(ax) + 1e-12
+                    u = (ax[0] / A, ax[1] / A)
+                    w = _sub(pt(g, p), c0)
+                    x, y = _dot(w, u) / A, w[0] * -u[1] + w[1] * u[0]
                     B = abs(rad(g, e)) + 1e-12
-                    return [(math.sqrt((x / A) ** 2 + (y / B) ** 2) - 1.0) * min(A, B)]
+                    return [(_norm((x, y / B)) - 1.0) * min(A, B)]
                 return f, pkeys(p) + ekeys(e)
             return None, []
         if t in ("horizontal", "vertical"):
@@ -611,21 +636,21 @@ class Sketch:
             def f(g, n0=n):
                 d1 = line_dir(g, l1)
                 d2 = line_dir(g, l2)
-                n = n0 if n0 else (np.linalg.norm(d1) * np.linalg.norm(d2)) + 1e-12
+                n = n0 if n0 else _norm(d1) * _norm(d2) + 1e-12
                 if t == "parallel":
                     return [(d1[0] * d2[1] - d1[1] * d2[0]) / n]
-                return [(d1 @ d2) / n]
+                return [_dot(d1, d2) / n]
             return f, ekeys(l1) + ekeys(l2)
         if t == "equal":
             a, b = R
             if typ(0) == "line" and typ(1) == "line":
-                return (lambda g: [np.linalg.norm(line_dir(g, a)) - np.linalg.norm(line_dir(g, b))]), ekeys(a) + ekeys(b)
+                return (lambda g: [_norm(line_dir(g, a)) - _norm(line_dir(g, b))]), ekeys(a) + ekeys(b)
             return (lambda g: [rad(g, a) - rad(g, b)]), ekeys(a) + ekeys(b)
         if t == "concentric":
             a, b = R
             ca = ents[a]["c"] if a in ents else a
             cb = ents[b]["c"] if b in ents else b
-            return (lambda g: list(pt(g, ca) - pt(g, cb))), pkeys(ca, cb)
+            return (lambda g: _sub(pt(g, ca), pt(g, cb))), pkeys(ca, cb)
         if t == "normal":
             # a line at right angles to a curve where they meet (Onshape's Normal). A circle or arc: the line runs
             # through its centre. An ellipse: the line lies along the ellipse's normal at `foot`, the line's end
@@ -636,24 +661,25 @@ class Sketch:
                 cc = ents[e]["c"]
 
                 def f(g):
-                    d = pt(g, l2) - pt(g, l1)
-                    w = pt(g, cc) - pt(g, l1)
-                    return [(d[0] * w[1] - d[1] * w[0]) / (np.linalg.norm(d) + 1e-12)]
+                    d = _sub(pt(g, l2), pt(g, l1))
+                    w = _sub(pt(g, cc), pt(g, l1))
+                    return [(d[0] * w[1] - d[1] * w[0]) / (_norm(d) + 1e-12)]
                 return f, ekeys(l) + pkeys(cc)
             foot = R[2] if len(R) > 2 else l1
             cc, aa = ents[e]["c"], ents[e]["a"]
 
             def f(g):
                 c0 = pt(g, cc)
-                ax = pt(g, aa) - c0
-                A = np.linalg.norm(ax) + 1e-12
-                u = ax / A
-                vv = np.array([-u[1], u[0]])
+                ax = _sub(pt(g, aa), c0)
+                A = _norm(ax) + 1e-12
+                u = (ax[0] / A, ax[1] / A)
+                vv = (-u[1], u[0])
                 B = abs(rad(g, e)) + 1e-12
-                w = pt(g, foot) - c0
-                grad = u * ((w @ u) / A ** 2) + vv * ((w @ vv) / B ** 2)       # the ellipse's normal there
-                d = pt(g, l2) - pt(g, l1)
-                return [(d[0] * grad[1] - d[1] * grad[0]) / ((np.linalg.norm(d) * np.linalg.norm(grad)) + 1e-12)]
+                w = _sub(pt(g, foot), c0)
+                gu, gv = _dot(w, u) / (A * A), _dot(w, vv) / (B * B)
+                grad = (u[0] * gu + vv[0] * gv, u[1] * gu + vv[1] * gv)        # the ellipse's normal there
+                d = _sub(pt(g, l2), pt(g, l1))
+                return [(d[0] * grad[1] - d[1] * grad[0]) / (_norm(d) * _norm(grad) + 1e-12)]
             return f, ekeys(l) + ekeys(e)
         if t == "normal_at":
             # arc/circle `a` meets line `l` at point `p` at right angles to the radius (i.e. tangent there).
@@ -663,25 +689,29 @@ class Sketch:
             l1, l2 = ents[l]["p1"], ents[l]["p2"]
 
             def f(g):
-                d = pt(g, l2) - pt(g, l1)
-                return [float((pt(g, p) - pt(g, cc)) @ d) / (np.linalg.norm(d) + 1e-12)]
+                d = _sub(pt(g, l2), pt(g, l1))
+                return [_dot(_sub(pt(g, p), pt(g, cc)), d) / (_norm(d) + 1e-12)]
             return f, pkeys(p, cc, l1, l2)
         if t == "midpoint":
             p, l = R
             a, b = ents[l]["p1"], ents[l]["p2"]
-            return (lambda g: list(pt(g, p) - (pt(g, a) + pt(g, b)) / 2)), pkeys(p, a, b)
+
+            def f(g):
+                (px, py), (ax, ay), (bx, by) = pt(g, p), pt(g, a), pt(g, b)
+                return [px - (ax + bx) / 2, py - (ay + by) / 2]
+            return f, pkeys(p, a, b)
         if t == "arc_midpoint" and typ(1) == "arc":
             p, l = R
             a, b, c = (ents[l][k] for k in ("p1", "p2", "c"))
 
             def f(g):
                 center = pt(g, c)
-                u, w = pt(g, a) - center, pt(g, b) - center
+                u, w = _sub(pt(g, a), center), _sub(pt(g, b), center)
                 start = math.atan2(u[1], u[0])
                 sweep = (math.atan2(w[1], w[0]) - start) % (2 * math.pi)
                 t0 = start + sweep / 2
-                q = center + np.linalg.norm(u) * np.array([math.cos(t0), math.sin(t0)])
-                return list(pt(g, p) - q)
+                rr = _norm(u)
+                return _sub(pt(g, p), (center[0] + rr * math.cos(t0), center[1] + rr * math.sin(t0)))
             return f, pkeys(p, a, b, c)
         if t == "tangent":
             a, b = R
@@ -692,16 +722,16 @@ class Sketch:
                 cc = ents[b]["c"]
 
                 def f(g):
-                    d = pt(g, l2) - pt(g, l1)
-                    L = np.linalg.norm(d) + 1e-12
-                    w = pt(g, cc) - pt(g, l1)
+                    d = _sub(pt(g, l2), pt(g, l1))
+                    L = _norm(d) + 1e-12
+                    w = _sub(pt(g, cc), pt(g, l1))
                     return [abs(d[0] * w[1] - d[1] * w[0]) / L - rad(g, b)]
                 return f, ekeys(a) + ekeys(b)
             ca, cb = ents[a]["c"], ents[b]["c"]
             internal = v < 0  # stored sign chooses internal/external tangency
 
             def f(g):
-                dd = np.linalg.norm(pt(g, ca) - pt(g, cb))
+                dd = _norm(_sub(pt(g, ca), pt(g, cb)))
                 return [dd - (abs(rad(g, a) - rad(g, b)) if internal else rad(g, a) + rad(g, b))]
             return f, ekeys(a) + ekeys(b)
         if t == "symmetric":
@@ -709,11 +739,11 @@ class Sketch:
             l1, l2 = ents[l]["p1"], ents[l]["p2"]
 
             def f(g):
-                d = pt(g, l2) - pt(g, l1)
-                L = np.linalg.norm(d) + 1e-12
-                m = (pt(g, a) + pt(g, b)) / 2 - pt(g, l1)
-                w = pt(g, b) - pt(g, a)
-                return [(d[0] * m[1] - d[1] * m[0]) / L, (w @ d) / L]
+                d = _sub(pt(g, l2), pt(g, l1))
+                L = _norm(d) + 1e-12
+                pa, pb = pt(g, a), pt(g, b)
+                m = _sub(((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2), pt(g, l1))
+                return [(d[0] * m[1] - d[1] * m[0]) / L, _dot(_sub(pb, pa), d) / L]
             return f, pkeys(a, b, l1, l2)
         if t == "pattern":
             # a pattern copy's point sits i steps along the pattern's direction line (and j along its second one)
@@ -724,10 +754,12 @@ class Sketch:
             i, j = (v[0], v[1]) if isinstance(v, (list, tuple)) else (v, 0)
 
             def f(g):
-                off = i * (pt(g, e1["p2"]) - pt(g, e1["p1"]))
+                d = _sub(pt(g, e1["p2"]), pt(g, e1["p1"]))
+                ox, oy = i * d[0], i * d[1]
                 if e2 is not None:
-                    off = off + j * (pt(g, e2["p2"]) - pt(g, e2["p1"]))
-                return list(pt(g, b) - pt(g, a) - off)
+                    d = _sub(pt(g, e2["p2"]), pt(g, e2["p1"]))
+                    ox, oy = ox + j * d[0], oy + j * d[1]
+                return _sub(_sub(pt(g, b), pt(g, a)), (ox, oy))
             keys = pkeys(a, b, e1["p1"], e1["p2"]) + (pkeys(e2["p1"], e2["p2"]) if e2 is not None else [])
             return f, keys
         if t == "cpattern":
@@ -740,11 +772,11 @@ class Sketch:
 
             def f(g):
                 c = pt(g, e1["p1"])
-                u, w = pt(g, e1["p2"]) - c, pt(g, e2["p2"]) - pt(g, e2["p1"])
-                th = i * math.atan2(u[0] * w[1] - u[1] * w[0], u @ w)
-                q = pt(g, a) - c
+                u, w = _sub(pt(g, e1["p2"]), c), _sub(pt(g, e2["p2"]), pt(g, e2["p1"]))
+                th = i * math.atan2(u[0] * w[1] - u[1] * w[0], _dot(u, w))
+                q = _sub(pt(g, a), c)
                 cs, sn = math.cos(th), math.sin(th)
-                return list(pt(g, b) - c - np.array([cs * q[0] - sn * q[1], sn * q[0] + cs * q[1]]))
+                return _sub(_sub(pt(g, b), c), (cs * q[0] - sn * q[1], sn * q[0] + cs * q[1]))
             keys = pkeys(a, b, e1["p1"], e1["p2"], e2["p1"], e2["p2"])
             return f, keys
         if t == "fix":
@@ -762,9 +794,9 @@ class Sketch:
                 l1, l2 = ents[b]["p1"], ents[b]["p2"]
 
                 def f(g):
-                    d = pt(g, l2) - pt(g, l1)
-                    L = np.linalg.norm(d) + 1e-12
-                    w = pt(g, a) - pt(g, l1)
+                    d = _sub(pt(g, l2), pt(g, l1))
+                    L = _norm(d) + 1e-12
+                    w = _sub(pt(g, a), pt(g, l1))
                     return [abs(d[0] * w[1] - d[1] * w[0]) / L - v]
                 return f, pkeys(a, l1, l2)
             if a in ents:
@@ -775,7 +807,7 @@ class Sketch:
                 return (lambda g: [abs(pt(g, a)[0] - pt(g, b)[0]) - v]), pkeys(a, b)
             if t == "vdistance":
                 return (lambda g: [abs(pt(g, a)[1] - pt(g, b)[1]) - v]), pkeys(a, b)
-            return (lambda g: [np.linalg.norm(pt(g, a) - pt(g, b)) - v]), pkeys(a, b)
+            return (lambda g: [_norm(_sub(pt(g, a), pt(g, b))) - v]), pkeys(a, b)
         if t in ("radius", "diameter"):
             e = R[0]
             k = 1.0 if t == "radius" else 2.0
@@ -789,11 +821,11 @@ class Sketch:
                 else (1.0, 1.0)
 
             def f(g):
-                d1 = s1 * line_dir(g, l1)
-                d2 = s2 * line_dir(g, l2)
-                n = (np.linalg.norm(d1) * np.linalg.norm(d2)) + 1e-12
+                (x1, y1), (x2, y2) = line_dir(g, l1), line_dir(g, l2)
+                d1, d2 = (s1 * x1, s1 * y1), (s2 * x2, s2 * y2)
+                n = _norm(d1) * _norm(d2) + 1e-12
                 cr = (d1[0] * d2[1] - d1[1] * d2[0]) / n
-                dt = (d1 @ d2) / n
+                dt = _dot(d1, d2) / n
                 # unsigned angle between the lines (0..180)
                 return [math.atan2(abs(cr), dt) - th]
             return f, ekeys(l1) + ekeys(l2)
@@ -1021,34 +1053,32 @@ class Sketch:
                 if k in idx:
                     w[idx[k]] = val
 
-        def evaluate(x, want_jac):
-            rows, J = [], []
-            for cid, f, keys in eqs:
-                def get(k, x=x):
-                    if k[0] == ORIGIN:
-                        return 0.0
-                    return x[idx[k]]
-                r = np.atleast_1d(np.asarray(f(get), float))
-                rows.append(r)
-                if want_jac:
-                    jr = np.zeros((len(r), n))
-                    for k in set(keys):
-                        if k not in idx:
-                            continue
-                        i = idx[k]
-                        h = 1e-7 * max(1.0, abs(x[i]))
-                        xp = x.copy()
-                        xp[i] += h
+        # each equation with the variables in it and their places
+        eqs = [(cid, f, [(k, idx[k]) for k in set(keys) if k in idx]) for cid, f, keys in eqs]
+        at = {(ORIGIN, 0): 0.0, (ORIGIN, 1): 0.0}
+        get = at.__getitem__
 
-                        def getp(kk, xp=xp):
-                            if kk[0] == ORIGIN:
-                                return 0.0
-                            return xp[idx[kk]]
-                        jr[:, i] = (np.atleast_1d(np.asarray(f(getp), float)) - r) / h
-                    J.append(jr)
-            r = np.concatenate(rows) if rows else np.zeros(0)
-            Jm = np.vstack(J) if (want_jac and J) else np.zeros((0, n))
-            return r, Jm
+        def evaluate(x, want_jac):
+            at.update(zip(idx, x.tolist()))          # (idx: in the order of the columns)
+            res, rows, cols, slopes = [], [], [], []
+            for _cid, f, keys in eqs:
+                r = f(get)
+                if want_jac:
+                    row = len(res)
+                    for k, i in keys:
+                        was = at[k]
+                        h = 1e-7 * max(1.0, abs(was))
+                        at[k] = was + h
+                        for m, v in enumerate(f(get)):
+                            rows.append(row + m)
+                            cols.append(i)
+                            slopes.append((v - r[m]) / h)
+                        at[k] = was
+                res.extend(r)
+            J = np.zeros((len(res) if want_jac else 0, n))
+            if rows:
+                J[rows, cols] = slopes
+            return np.array(res, float), J
 
         r, J = evaluate(x, True)
         for _ in range(iters):
@@ -1096,14 +1126,15 @@ class Sketch:
         # ---- diagnostics: which constraints fail, which variables remain free
         bad = set()
         pos = 0
+        at.update(zip(idx, x.tolist()))
         for cid, f, keys in eqs:
-            k = len(np.atleast_1d(f(lambda kk: 0.0 if kk[0] == ORIGIN else x[idx[kk]])))
+            k = len(f(get))
             if cid and np.any(np.abs(r[pos:pos + k]) > 1e-6):
                 bad.add(cid)
             pos += k
         bad |= unreadable
         for cid, f, keys in set_aside:          # left out of the solve, but still say whether they're met
-            if np.any(np.abs(np.atleast_1d(f(lambda kk: 0.0 if kk[0] == ORIGIN else x[idx[kk]]))) > 1e-6):
+            if any(abs(v) > 1e-6 for v in f(get)):
                 bad.add(cid)
         # a circle that the solve shrank to (almost) nothing to meet its constraints has gone: regions skip it, so
         # say so rather than report success — its constraints are what can't be met with a real circle

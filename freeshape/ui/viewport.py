@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import numpy as np
 from OpenGL import GL
@@ -317,6 +318,17 @@ class Viewport(QOpenGLWidget):
         self._mesh_cache[key] = (shape, m)
         return m
 
+    def region_mesh(self, face):
+        """Mesh of a sketch's area. Kept by its outline: every change to a sketch makes all its areas anew, though most
+        are as they were."""
+        key = (K.outline_key(face), self.high_quality)
+        kept = self.__dict__.setdefault("_region_meshes", {})
+        m = kept.pop(key, None) or self.mesh_for(face, "region")
+        kept[key] = m                                    # (now the one used last)
+        if len(kept) > 1000:
+            del kept[next(iter(kept))]
+        return m
+
     def placed_mesh(self, local_shape, M):
         """Mesh of a part placed by a 4x4 transform (assemblies): the part is tessellated once in its own
         coordinates and only the vertices move, so dragging stays fast."""
@@ -359,7 +371,7 @@ class Viewport(QOpenGLWidget):
         self._part_segs = {}
         self._section_cache_key = None
         self.planes = planes
-        self.sketches = [(fid, sr, [self.mesh_for(f, "region") for f in sr.regions]) for fid, sr in sketches]
+        self.sketches = [(fid, sr, [self.region_mesh(f) for f in sr.regions]) for fid, sr in sketches]
         self._segs = None
         self._spts = None
         valid = []
@@ -641,6 +653,8 @@ class Viewport(QOpenGLWidget):
     def resizeGL(self, w, h):
         self.cam.w, self.cam.h = max(w, 1), max(h, 1)
 
+    _overlay_picture = None              # (while sketching: what the overlay is drawn in, kept for the next frame)
+
     def paintGL(self):
         dpr = self.devicePixelRatioF()
         W, H = int(self.width() * dpr), int(self.height() * dpr)
@@ -657,10 +671,27 @@ class Viewport(QOpenGLWidget):
             self._reset_gl()
             return
         self._reset_gl()
+        hints = QPainter.Antialiasing | QPainter.TextAntialiasing
+        im = None
+        if self.sketcher is not None:
+            # into a picture first, then that on the view: a sketch's dimensions and badges are hundreds of small
+            # shapes, and Qt takes several times as long to draw them straight onto an OpenGL view
+            im = self._overlay_picture
+            if im is None or (im.width(), im.height(), im.devicePixelRatio()) != (max(W, 1), max(H, 1), dpr):
+                im = QImage(max(W, 1), max(H, 1), QImage.Format_ARGB32_Premultiplied)
+                im.setDevicePixelRatio(dpr)
+            im.fill(Qt.transparent)
+            q = QPainter(im)
+            q.setRenderHints(hints)
+            self._draw_overlay(q)
+            q.end()
+        self._overlay_picture = im
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setRenderHint(QPainter.TextAntialiasing)
-        self._draw_overlay(p)
+        p.setRenderHints(hints)
+        if im is not None:
+            p.drawImage(QPointF(0, 0), im)
+        else:
+            self._draw_overlay(p)
         p.end()
 
     def _reset_gl(self):
@@ -1164,6 +1195,24 @@ class Viewport(QOpenGLWidget):
                 for _pid, m, _c in self.preview:
                     self._draw_mesh(m)
             GL.glColorMask(GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE, GL.GL_TRUE)
+
+    def _joined(self, meshes):
+        """Several meshes as one to draw (kept, as they rarely change from one frame to the next)."""
+        if len(meshes) == 1:
+            return meshes[0]
+        kept = self.__dict__.setdefault("_joined_meshes", {})
+        key = tuple(map(id, meshes))
+        hit = kept.get(key)
+        if hit is None:
+            if len(kept) > 32:
+                kept.clear()
+            starts = np.cumsum([0] + [len(m.verts) for m in meshes[:-1]])
+            tris = [np.asarray(m.tris, np.uint32).reshape(-1, 3) + np.uint32(k) for m, k in zip(meshes, starts)]
+            hit = (SimpleNamespace(verts=np.concatenate([m.verts for m in meshes]).astype(np.float32),
+                                   normals=np.concatenate([m.normals for m in meshes]).astype(np.float32),
+                                   tris=np.concatenate(tris)), list(meshes))   # (and them, so no id is used again)
+            kept[key] = hit
+        return hit[0]
 
     def _draw_mesh(self, m, tris=None):
         if len(m.verts) == 0:
@@ -1721,16 +1770,17 @@ class Viewport(QOpenGLWidget):
             # the areas picked inside the sketch being edited (for Extrude / Revolve / Sweep from it, #121)
             picked = self.sketcher.area_indices(self) if self.sketcher and self.sketcher.fid == fid and \
                 getattr(self.sketcher, "area_picks", None) else ()
+            looks = {}                       # areas that look the same are drawn together
             for ri, m in enumerate(meshes):
-                pk = Pick("region", (fid, ri))
-                col = theme.SELECT if ri in picked else self._sel_color(pk)
-                if col:
-                    GL.glColor4f(*col, 0.75)
-                else:
-                    GL.glColor4f(*theme.REGION, 0.42 if (self.sketcher and self.sketcher.fid == fid) else 0.32)
-                GL.glDepthRange(0, 0.9993)
-                self._draw_mesh(m)
-                GL.glDepthRange(0, 1)
+                col = theme.SELECT if ri in picked else self._sel_color(Pick("region", (fid, ri)))
+                look = (*col, 0.75) if col else \
+                    (*theme.REGION, 0.42 if (self.sketcher and self.sketcher.fid == fid) else 0.32)
+                looks.setdefault(look, []).append(m)
+            GL.glDepthRange(0, 0.9993)
+            for look, ms in looks.items():
+                GL.glColor4f(*look)
+                self._draw_mesh(self._joined(ms))
+            GL.glDepthRange(0, 1)
         if self.preview_tool is not None:
             GL.glColor4f(0.9, 0.25, 0.2, 0.25)
             self._draw_mesh(self.preview_tool)

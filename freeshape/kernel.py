@@ -796,6 +796,21 @@ def sketch_regions(plane: Plane, curves) -> list:
     return regions
 
 
+def outline_key(face) -> tuple:
+    """What tells one flat face from another: the way it faces and points along its edges, to 1e-6 mm."""
+    def at(p):
+        return round(p.X(), 6) + 0.0, round(p.Y(), 6) + 0.0, round(p.Z(), 6) + 0.0
+    out = []
+    for e in edges(face):
+        c = BRepAdaptor_Curve(e)
+        a, b = c.FirstParameter(), c.LastParameter()
+        kind = c.GetType()
+        n = 1 if kind == GeomAbs_Line else 3 if kind == GeomAbs_Circle else 24    # (a spline can change in one part)
+        out.append(tuple(at(c.Value(a + (b - a) * k / n)) for k in range(n + 1)))
+    return (at(BRepAdaptor_Surface(face).Plane().Axis().Direction()), face.Orientation() == TopAbs_REVERSED,
+            tuple(sorted(out)))
+
+
 def _join_split_edges(face):
     """A region with its boundary pieces of one curve joined where nothing else meets them — chiefly a circle's
     own start point, which isn't a corner: without this an extruded round wall is two faces with an edge between

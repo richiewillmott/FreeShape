@@ -5,8 +5,8 @@ import math
 
 import numpy as np
 from OpenGL import GL
-from PySide6.QtCore import Qt, QPointF, QRectF
-from PySide6.QtGui import QColor, QFont, QPen, QPainterPath, QPolygonF, QFontMetricsF
+from PySide6.QtCore import Qt, QPointF, QRectF, QLineF
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPainterPath, QPolygonF, QFontMetricsF
 from PySide6.QtWidgets import QLineEdit
 
 from .. import kernel as K
@@ -134,6 +134,18 @@ def _gl_draw(mode, world_pts):
     finally:
         GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
 
+
+def _gl_draw_strips(world_pts, counts):
+    """Draw several runs of joined 3D points, one after another in world_pts and all looking the same, in one call."""
+    count = np.array(counts, np.int32)
+    first = np.concatenate([[0], np.cumsum(count)[:-1]]).astype(np.int32)
+    pts = np.ascontiguousarray(world_pts, np.float32)
+    GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
+    try:
+        GL.glVertexPointer(3, GL.GL_FLOAT, 0, pts)
+        GL.glMultiDrawArrays(GL.GL_LINE_STRIP, first, count, len(count))
+    finally:
+        GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
 
 
 _DIM_CURSOR = []
@@ -480,26 +492,35 @@ class Sketcher:
                     return ("point", pids[i])
         if "entity" in kinds:
             best = (7.0, None)
+            near, runs, owners = [], [], []          # near: (distance, curve), or its place among the runs
             for eid, ent in self.sk.entities.items():
                 if eid in exclude:
                     continue
                 if ent["type"] == "text":            # text: anywhere inside its box
                     box = self.scr_many(vp, self.sk.text_box(eid))
                     if _inside_poly(box[:-1], (x, y)):
-                        if 2.0 < best[0]:
-                            best = (2.0, eid)
+                        near.append((2.0, eid))
                         continue
                 for pts in self.sk.polylines(eid, 64):
-                    if len(pts) < 2:
-                        continue
-                    S = self.scr_many(vp, pts)
-                    A, B = S[:-1], S[1:]
-                    ab = B - A
-                    L2 = np.maximum((ab ** 2).sum(1), 1e-12)
-                    t = np.clip(((x - A[:, 0]) * ab[:, 0] + (y - A[:, 1]) * ab[:, 1]) / L2, 0, 1)
-                    d = np.hypot(A[:, 0] + t * ab[:, 0] - x, A[:, 1] + t * ab[:, 1] - y).min()
-                    if d < best[0]:
-                        best = (d, eid)
+                    if len(pts) >= 2:
+                        near.append((len(runs), None))
+                        runs.append(pts)
+                        owners.append(eid)
+            if runs:                                 # every curve's distance at once, not one by one
+                S = self.scr_many(vp, np.concatenate(runs))
+                size = np.array([len(r) for r in runs])
+                start = np.concatenate([[0], np.cumsum(size)[:-1]])
+                A = S
+                ab = np.concatenate([S[1:], S[-1:]]) - A
+                ab[start + size - 1] = 0.0           # a run's last point: nothing joins it to the next run
+                L2 = np.maximum((ab ** 2).sum(1), 1e-12)
+                t = np.clip(((x - A[:, 0]) * ab[:, 0] + (y - A[:, 1]) * ab[:, 1]) / L2, 0, 1)
+                d = np.minimum.reduceat(np.hypot(A[:, 0] + t * ab[:, 0] - x, A[:, 1] + t * ab[:, 1] - y), start)
+            for dist, eid in near:
+                if eid is None:
+                    dist, eid = float(d[dist]), owners[dist]
+                if dist < best[0]:
+                    best = (dist, eid)
             if best[1]:
                 return ("entity", best[1])
         return None
@@ -3415,7 +3436,6 @@ class Sketcher:
         points, so dimension between the bottom two to set its size. Returns the entity id."""
         import base64
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-        from PySide6.QtGui import QImage
         img = QImage(path)
         if img.isNull():
             raise ValueError("That file isn't a picture FreeShape can read")
@@ -3625,17 +3645,19 @@ class Sketcher:
         z, m = getattr(self, "_badge_zone", None), getattr(self, "_mouse_xy", None)
         return self.show_constraints and z is not None and m is not None and z.contains(QPointF(*m))
 
-    def _color(self, i):
+    def _bad_refs(self) -> set:
+        """What the constraints that can't be met apply to."""
+        bad = self.sk.status.get("bad", ())
+        return {ref for c in self.sk.constraints if c["id"] in bad for ref in c["refs"]} if bad else set()
+
+    def _color(self, i, lit=None, bad_refs=None):
+        """lit, bad_refs: _hover_refs() and _bad_refs(), when many colours are asked for at once."""
         st = self.sk.status
         if i in self.selection:
             return theme.SELECT
-        if i == self.hover or i in self._hover_refs():
+        if i == self.hover or i in (self._hover_refs() if lit is None else lit):
             return theme.HOVER
-        bad_refs = set()
-        for c in self.sk.constraints:
-            if c["id"] in st.get("bad", ()):
-                bad_refs.update(c["refs"])
-        if i in bad_refs:
+        if i in (self._bad_refs() if bad_refs is None else bad_refs):
             return theme.SKETCH_BAD
         if i in self.sk.entities:
             e = self.sk.entities[i]
@@ -3690,6 +3712,63 @@ class Sketcher:
         b = np.stack([np.stack([np.full_like(vv, u0), vv], 1), np.stack([np.full_like(vv, u1), vv], 1)], 1)
         return np.concatenate([a, b])
 
+    # What's drawn for a sketch is worked out when something about it changes, then kept: turning, moving and zooming
+    # the view only place it anew. The key is everything it's worked out from, so nothing has to say it changed.
+    def _state(self):
+        sk = self.sk
+        return repr((sk.points, sk.entities, sk.constraints, sk.status, self.selection, self.hover, U.CURRENT,
+                     theme.ERROR))
+
+    def _kept(self, name, state, make, *extra):
+        key = (state, extra)
+        kept = self.__dict__.setdefault("_kept_shapes", {})
+        if name not in kept or kept[name][0] != key:
+            kept[name] = (key, make(*extra))
+        return kept[name][1]
+
+    def _gl_shapes(self):
+        """The sketch's curves [((stipple, width, colour), points, lengths of the runs)], its virtual sharps [(u, v)]
+        and its points [((size, colour), points)]; those in a row that look the same are drawn together."""
+        sk = self.sk
+        lit, bad = self._hover_refs(), self._bad_refs()  # (lit: a hovered badge's curves and points)
+        curves, points = [], []
+
+        def add(look, polys):
+            polys = [q for q in polys if len(q)]
+            if polys and curves and curves[-1][0] == look:
+                curves[-1][1].extend(polys)
+            elif polys:
+                curves.append((look, polys))
+        for e in sk.entities.values():
+            if e["type"] == "spline" and e.get("poles"):      # a control-point curve: show its control polygon
+                add(((2, 0x3333), 1.0, tuple(theme.SKETCH_CONSTRUCTION)),
+                    [np.array([sk.P(q) for q in e["pts"]] + ([sk.P(e["pts"][0])] if e.get("closed") else []))])
+        for eid, e in sk.entities.items():
+            if e["type"] == "point":
+                continue
+            col = self._color(eid, lit, bad)
+            add(((3, 0x0F0F) if e.get("construction") else None,
+                 3.0 if col in (theme.SELECT, theme.HOVER) else 2.0, tuple(col)), sk.polylines(eid, 96))
+            if e["type"] == "text" and (eid == self.hover or eid in self.selection):
+                # the text's box, while hovered or selected
+                add(((3, 0x0F0F) if e.get("construction") else None, 1.0, tuple(col)), [np.array(sk.text_box(eid))])
+        curves = [(look, self.world_many(np.concatenate(q)).astype(np.float32), [len(x) for x in q])
+                  for look, q in curves]
+        # points (endpoints, centres, sketch points); a hovered badge's show as big as a hovered point (#169)
+        virtual = {e["p"] for e in sk.entities.values() if e["type"] == "point" and e.get("virtual")}
+        ent_pts = {e["p"] for e in sk.entities.values() if e["type"] == "point"}
+        for pid, uv in sk.points.items():
+            if pid in virtual:
+                continue
+            look = (9 if pid == self.hover or pid in self.selection or pid in lit else (7 if pid in ent_pts else 5),
+                    tuple(self._color(pid, lit, bad)))
+            if points and points[-1][0] == look:
+                points[-1][1].append(uv)
+            else:
+                points.append((look, [uv]))
+        return (curves, [tuple(sk.points[q]) for q in virtual],
+                [(look, self.world_many(q).astype(np.float32)) for look, q in points])
+
     def draw_gl(self, vp):
         pl = self.plane
         GL.glDisable(GL.GL_DEPTH_TEST)
@@ -3700,60 +3779,30 @@ class Sketcher:
         grid = self.grid_lines(vp)
         if grid is not None:
             _gl_draw(GL.GL_LINES, self.world_many(grid.reshape(-1, 2)))
-        sk = self.sk
         self._draw_images_gl()
-        for eid, e in sk.entities.items():
-            if e["type"] == "spline" and e.get("poles"):      # a control-point curve: show its control polygon
+        curves, virtual, points = self._kept("gl", self._state(), self._gl_shapes)
+        for (stipple, width, colour), pts, counts in curves:
+            if stipple:
                 GL.glEnable(GL.GL_LINE_STIPPLE)
-                GL.glLineStipple(2, 0x3333)
-                GL.glLineWidth(1.0)
-                GL.glColor3f(*theme.SKETCH_CONSTRUCTION)
-                ctrl = [sk.P(q) for q in e["pts"]] + ([sk.P(e["pts"][0])] if e.get("closed") else [])
-                _gl_draw(GL.GL_LINE_STRIP, self.world_many(np.array(ctrl)))
-                GL.glDisable(GL.GL_LINE_STIPPLE)
-        for eid, e in sk.entities.items():
-            if e["type"] == "point":
-                continue
-            col = self._color(eid)
-            if e.get("construction"):
-                GL.glEnable(GL.GL_LINE_STIPPLE)
-                GL.glLineStipple(3, 0x0F0F)
-            GL.glLineWidth(3.0 if col in (theme.SELECT, theme.HOVER) else 2.0)
-            GL.glColor3f(*col)
-            for poly in sk.polylines(eid, 96):
-                if len(poly):
-                    _gl_draw(GL.GL_LINE_STRIP, self.world_many(poly))
-            if e["type"] == "text" and (eid == self.hover or eid in self.selection):
-                GL.glLineWidth(1.0)            # the text's box, while hovered or selected
-                GL.glBegin(GL.GL_LINE_STRIP)
-                for u, v in sk.text_box(eid):
-                    GL.glVertex3f(*pl.to_world(u, v))
-                GL.glEnd()
+                GL.glLineStipple(*stipple)
+            GL.glLineWidth(width)
+            GL.glColor3f(*colour)
+            _gl_draw_strips(pts, counts)
             GL.glDisable(GL.GL_LINE_STIPPLE)
-        # points (endpoints, centres, sketch points)
-        virtual = {e["p"] for e in sk.entities.values() if e["type"] == "point" and e.get("virtual")}
         if virtual:
             GL.glLineWidth(1.2)
             GL.glColor3f(*theme.SKETCH_CONSTRUCTION)
             k = vp.cam.scale * 4
             GL.glBegin(GL.GL_LINES)
-            for pid in virtual:
-                u, v = sk.points[pid]
+            for u, v in virtual:
                 for du, dv in ((k, k), (k, -k)):
                     GL.glVertex3f(*pl.to_world(u - du, v - dv))
                     GL.glVertex3f(*pl.to_world(u + du, v + dv))
             GL.glEnd()
-        lit = self._hover_refs()                      # a hovered badge's points show as big as a hovered point (#169)
-        for pid, p in sk.points.items():
-            if pid in virtual:
-                continue
-            col = self._color(pid)
-            ent_pt = any(e["type"] == "point" and e["p"] == pid for e in sk.entities.values())
-            GL.glPointSize(9 if pid in (self.hover,) or pid in self.selection or pid in lit else (7 if ent_pt else 5))
-            GL.glColor3f(*col)
-            GL.glBegin(GL.GL_POINTS)
-            GL.glVertex3f(*pl.to_world(*p))
-            GL.glEnd()
+        for (size, colour), pts in points:
+            GL.glPointSize(size)
+            GL.glColor3f(*colour)
+            _gl_draw(GL.GL_POINTS, pts)
         self._draw_preview_gl(vp)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
@@ -3945,15 +3994,14 @@ class Sketcher:
         f.setPixelSize(12)
         f.setBold(True)
         p.setFont(f)
-        fm = QFontMetricsF(f)
+        fm = self.__dict__.setdefault("_dim_fm", QFontMetricsF(f))     # (one: label widths are kept with it)
         # ---- dimensions
-        for c in sk.constraints:
-            if c["type"] not in DIMENSIONS:
-                continue
-            try:
-                self._draw_dimension(vp, p, c, fm)
-            except (KeyError, IndexError, ValueError):
-                continue
+        state = self._state()
+        shapes = self._kept("dimensions", state, self._all_dimension_shapes)
+        if any("type" in d for d in shapes):         # (not placed yet: where it goes depends on the zoom)
+            shapes = self._kept("unplaced", state, lambda scale: [
+                q for d in shapes for q in (self._dimension_shapes_of(d, scale) if "type" in d else [d])], vp.cam.scale)
+        self._paint_dimensions(vp, p, shapes, fm)
         try:
             self._draw_pattern_counts(vp, p, fm)
         except (KeyError, IndexError, ValueError):
@@ -3976,67 +4024,25 @@ class Sketcher:
             f2.setPixelSize(11)
             f2.setBold(True)
             p.setFont(f2)
-            slots = {}
-            linked = set()
             shown = self._badge_point()                  # the point whose own badges show (#168)
-            extra = []
-            if shown is not None and len(sk.curves_at(shown)) >= 2:
-                extra.append({"id": JOIN + shown, "type": "coincident", "refs": [shown]})   # the join itself
-            self._shown_badges = {JOIN + shown} if extra else set()
-            for c in list(sk.constraints) + extra:
-                t = c["type"]
-                if t in ("coincident", "point_on"):
-                    # hidden as a rule (there'd be one at every corner): shown for the point under the mouse, or
-                    # while picked, so one can be taken away on its own
-                    if not (shown in c["refs"] or c["id"] in self.selection or c["id"] == self.hover):
-                        continue
-                    self._shown_badges.add(c["id"])
-                    if shown is not None and c["id"] != JOIN + shown:
-                        c = dict(c, refs=[shown])          # (its badge at that point)
-                elif t in DIMENSIONS or t in ("normal_at", "pattern", "cpattern"):
-                    continue
-                at = c["refs"][:2]
-                key = self._link_key(c)
-                if key is not None:                      # #161: one badge per projected / intersected curve
-                    if key in linked:
-                        continue
-                    linked.add(key)
-                    ent = self._link_entity(c)
-                    at = [ent] if ent is not None else at
-                for ref in at:
-                    anchor = self._anchor_screen(vp, ref)
-                    if anchor is None:
-                        continue
-                    k = slots.get(ref, 0)
-                    slots[ref] = k + 1
-                    r = QRectF(anchor[0] + 8 + 17 * k, anchor[1] + 6, 16, 16)
-                    sel = c["id"] in self.selection or c["id"] == self.hover
-                    bad = c["id"] in sk.status.get("bad", ())
-                    p.setPen(QPen(QColor(theme.ERROR if bad else ("#d98a1e" if sel else "#9aa4b1")), 1))
-                    p.setBrush(QColor("#fff4dc" if sel else "white"))
-                    p.drawRoundedRect(r, 3, 3)
-                    look = LINKS.glyph_kind(c)               # #123: projected / intersected, not fixed
-                    # the constraint's icon (#160: yours from the icons folder, else the same drawing as its tool)
-                    pm = constraint_badge(look, 14)
-                    if pm is not None and not bad:
-                        p.drawPixmap(QRectF(r.x() + 1, r.y() + 1, 14, 14).toRect(), pm)
-                    else:
-                        p.setPen(QColor(theme.ERROR if bad else "#374151"))
-                        p.drawText(r, Qt.AlignCenter, CONSTRAINT_GLYPHS.get(look, "?"))
-                    self._glyph_rects.append((r, c["id"]))
-                    if c["id"] == self.hover and look != t:
-                        tip = self._link_text(c)
-                        f_tip = QFont(f2)
-                        f_tip.setBold(False)
-                        p.setFont(f_tip)
-                        tw = QFontMetricsF(f_tip).horizontalAdvance(tip) + 10
-                        tr_ = QRectF(r.right() + 4, r.top(), tw, 16)
-                        p.setPen(QPen(QColor("#9aa4b1"), 1))
-                        p.setBrush(QColor(255, 255, 255, 235))
-                        p.drawRoundedRect(tr_, 3, 3)
-                        p.setPen(QColor("#374151"))
-                        p.drawText(tr_, Qt.AlignCenter, tip)
-                        p.setFont(f2)
+            badges, self._shown_badges = self._kept("badges", state, self._badges, shown)
+            screen = self.scr_many(vp, [b[0] for b in badges]).tolist() if badges else []
+            for (_uv, k, cid, look, sel, bad, tip), (x, y) in zip(badges, screen):
+                r = QRectF(x + 8 + 17 * k, y + 6, 16, 16)
+                self._draw_small(p, r, ("badge", look, sel, bad), self._paint_badge, look, sel, bad)
+                self._glyph_rects.append((r, cid))
+                if tip:
+                    f_tip = QFont(f2)
+                    f_tip.setBold(False)
+                    p.setFont(f_tip)
+                    tw = QFontMetricsF(f_tip).horizontalAdvance(tip) + 10
+                    tr_ = QRectF(r.right() + 4, r.top(), tw, 16)
+                    p.setPen(QPen(QColor("#9aa4b1"), 1))
+                    p.setBrush(QColor(255, 255, 255, 235))
+                    p.drawRoundedRect(tr_, 3, 3)
+                    p.setPen(QColor("#374151"))
+                    p.drawText(tr_, Qt.AlignCenter, tip)
+                    p.setFont(f2)
             # the point with its own badges, and those badges: the mouse can cross from one to the other (#168)
             # (worked out after they're drawn: drawing them asks the last one)
             self._badge_zone = None
@@ -4075,43 +4081,199 @@ class Sketcher:
                 p.setPen(QColor(theme.TEXT_MUTED))
                 p.drawText(QPointF(s[0] + 14, s[1] - 10), txt)
 
-    def _anchor_screen(self, vp, ref):
+    def _anchor_uv(self, ref):
+        """Where a curve's or point's badges go, on the sketch plane (None: neither)."""
         sk = self.sk
         if ref in sk.entities:
             e = sk.entities[ref]
             if e["type"] == "line":
-                m = (sk.P(e["p1"]) + sk.P(e["p2"])) / 2
-            elif e["type"] == "circle":
-                m = sk.P(e["c"]) + np.array([e["r"] * 0.707, e["r"] * 0.707])
-            elif e["type"] == "arc":
+                return (sk.P(e["p1"]) + sk.P(e["p2"])) / 2
+            if e["type"] == "circle":
+                return sk.P(e["c"]) + np.array([e["r"] * 0.707, e["r"] * 0.707])
+            if e["type"] == "arc":
                 a1, a2 = sk.arc_angles(ref)
                 am = (a1 + a2) / 2
-                m = sk.P(e["c"]) + sk.radius(ref) * np.array([math.cos(am), math.sin(am)])
-            else:
-                m = sk.P(e["p"])
-            return self.scr(vp, m)
-        if ref in sk.points:
-            return self.scr(vp, sk.P(ref))
-        return None
+                return sk.P(e["c"]) + sk.radius(ref) * np.array([math.cos(am), math.sin(am)])
+            return sk.P(e["p"])
+        return sk.P(ref) if ref in sk.points else None
+
+    def _anchor_screen(self, vp, ref):
+        uv = self._anchor_uv(ref)
+        return None if uv is None else self.scr(vp, uv)
+
+    def _badges(self, shown):
+        """The constraint badges to show: [(anchor uv, place in the row there, constraint id, look, lit, failing,
+        text beside it)], and which of them are there because of the point `shown`."""
+        sk = self.sk
+        out, slots, linked, own, extra = [], {}, set(), set(), []
+        if shown is not None and len(sk.curves_at(shown)) >= 2:
+            extra.append({"id": JOIN + shown, "type": "coincident", "refs": [shown]})   # the join itself
+            own.add(JOIN + shown)
+        failing = sk.status.get("bad", ())
+        for c in list(sk.constraints) + extra:
+            t = c["type"]
+            if t in ("coincident", "point_on"):
+                # hidden as a rule (there'd be one at every corner): shown for the point under the mouse, or
+                # while picked, so one can be taken away on its own
+                if not (shown in c["refs"] or c["id"] in self.selection or c["id"] == self.hover):
+                    continue
+                own.add(c["id"])
+                if shown is not None and c["id"] != JOIN + shown:
+                    c = dict(c, refs=[shown])          # (its badge at that point)
+            elif t in DIMENSIONS or t in ("normal_at", "pattern", "cpattern"):
+                continue
+            at = c["refs"][:2]
+            key = self._link_key(c)
+            if key is not None:                      # #161: one badge per projected / intersected curve
+                if key in linked:
+                    continue
+                linked.add(key)
+                ent = self._link_entity(c)
+                at = [ent] if ent is not None else at
+            look = LINKS.glyph_kind(c)               # #123: projected / intersected, not fixed
+            for ref in at:
+                uv = self._anchor_uv(ref)
+                if uv is None:
+                    continue
+                k = slots.get(ref, 0)
+                slots[ref] = k + 1
+                out.append((uv, k, c["id"], look, c["id"] in self.selection or c["id"] == self.hover,
+                            c["id"] in failing, self._link_text(c) if c["id"] == self.hover and look != t else ""))
+        return out, own
+
+    def _paint_badge(self, p, r, look, sel, bad):
+        p.setPen(QPen(QColor(theme.ERROR if bad else ("#d98a1e" if sel else "#9aa4b1")), 1))
+        p.setBrush(QColor("#fff4dc" if sel else "white"))
+        p.drawRoundedRect(r, 3, 3)
+        # the constraint's icon (#160: yours from the icons folder, else the same drawing as its tool)
+        pm = constraint_badge(look, 14)
+        if pm is not None and not bad:
+            p.drawPixmap(QRectF(r.x() + 1, r.y() + 1, 14, 14).toRect(), pm)
+        else:
+            p.setPen(QColor(theme.ERROR if bad else "#374151"))
+            p.drawText(r, Qt.AlignCenter, CONSTRAINT_GLYPHS.get(look, "?"))
+
+    _small = {}                # little pictures of the labels and badges, by what's in them
+
+    def _draw_small(self, p, r, key, paint, *args):
+        """Draw paint(painter, box, *args) in the box r by way of a kept picture, placed on whole pixels: a sketch has dozens
+        of these, and copying one is much quicker than drawing its frame and text again."""
+        dev = p.device() if isinstance(p, QPainter) else None
+        if not isinstance(dev, QImage):                    # (printing, a stand-in: as it is)
+            paint(p, r, *args)
+            return
+        dpr = dev.devicePixelRatio()
+        w = math.ceil(r.width())
+        key = (key, w, dpr)
+        im = self._small.get(key)
+        if im is None:
+            if len(self._small) > 2000:
+                self._small.clear()
+            im = QImage(math.ceil((w + 3) * dpr), math.ceil((r.height() + 3) * dpr), QImage.Format_ARGB32_Premultiplied)
+            im.setDevicePixelRatio(dpr)
+            im.fill(Qt.transparent)
+            q = QPainter(im)
+            q.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+            q.setFont(p.font())
+            paint(q, QRectF(1.5, 1.5, w, r.height()), *args)
+            q.end()
+            self._small[key] = im
+        x, y = r.center().x() - w / 2 - 1.5, r.y() - 1.5
+        p.drawImage(QPointF(round(x * dpr) / dpr, round(y * dpr) / dpr), im)
 
     @staticmethod
-    def _dim_label_at(S, A, B, pos):
+    def _dim_label_at(A, B, pos):
         """Where a distance's number goes: the middle of its dimension line (like Onshape), unless it was
         placed off past one end — then out there, in line with the dimension."""
-        mid = (A + B) / 2
-        if pos is None:
-            return S(mid)
-        d = B - A
-        L = float(np.linalg.norm(d))
-        if L < 1e-12:
-            return S(mid)
-        u = d / L
-        t = float((pos - A) @ u)
-        if 0 <= t <= L:
-            return S(mid)
-        return S(A + u * t)
+        (ax, ay), (bx, by) = A, B
+        mid = ((ax + bx) / 2, (ay + by) / 2)
+        L = math.hypot(bx - ax, by - ay)
+        if pos is None or L < 1e-12:
+            return mid
+        ux, uy = (bx - ax) / L, (by - ay) / L
+        t = (pos[0] - ax) * ux + (pos[1] - ay) * uy
+        return mid if 0 <= t <= L else (ax + ux * t, ay + uy * t)
 
     def _draw_dimension(self, vp, p, c, fm):
+        self._paint_dimensions(vp, p, [self._dimension_shapes(c, vp.cam.scale)], fm)
+
+    def _all_dimension_shapes(self):
+        """_dimension_shapes of every dimension that can be drawn; for one that needs the zoom, its constraint."""
+        out = []
+        for c in self.sk.constraints:
+            if c["type"] in DIMENSIONS:
+                if not c.get("pos") and c["type"] not in ("radius", "diameter"):
+                    out.append(c)
+                else:
+                    out.extend(self._dimension_shapes_of(c, None))
+        return out
+
+    def _dimension_shapes_of(self, c, scale):
+        try:
+            return [self._dimension_shapes(c, scale)]
+        except (KeyError, IndexError, ValueError):
+            return []
+
+    def _paint_dimensions(self, vp, p, shapes, fm):
+        """Draw what _dimension_shapes gave, for the view as it is now."""
+        uvs = [uv for d in shapes for uv in d["uv"]]
+        if not uvs:
+            return
+        screen = self.scr_many(vp, uvs).tolist()
+        first = 0
+        for d in shapes:
+            at = screen[first:first + len(d["uv"])]
+            first += len(d["uv"])
+            col = d["col"]
+            lines, arrows = {}, []
+            for kind, style, ends in d["draw"]:
+                if kind == "arrow":
+                    (x, y), (fx, fy) = at[ends[0]], at[ends[1]]
+                    dx, dy = x - fx, y - fy
+                    n = math.hypot(dx, dy)
+                    if n >= 1e-6:
+                        dx, dy = dx / n, dy / n
+                        bx, by = x - dx * 8, y - dy * 8
+                        arrows.append((style, QPolygonF([QPointF(x, y), QPointF(bx - dy * 3, by + dx * 3),
+                                                         QPointF(bx + dy * 3, by - dx * 3)])))
+                elif kind == "line":
+                    lines.setdefault(id(style), (style, []))[1].append(QLineF(*at[ends[0]], *at[ends[1]]))
+                else:
+                    p.setPen(style)
+                    p.drawPolyline(QPolygonF([QPointF(*at[i]) for i in ends]))
+            for style, ls in lines.values():
+                p.setPen(style)
+                p.drawLines(ls)
+            if arrows:
+                p.setPen(arrows[0][0])
+                p.setBrush(col)
+                for _pen, shape in arrows:
+                    p.drawPolygon(shape)
+                p.setBrush(Qt.NoBrush)
+            if d["label"] is None:
+                continue
+            x, y = at[d["label"]]
+            text = d["text"]
+            if d.get("fm") is not fm:
+                d["fm"], d["width"] = fm, fm.horizontalAdvance(text) + 10
+            w = d["width"]
+            r = QRectF(x - w / 2, y - 10, w, 20)
+            self._draw_small(p, r, ("label", text, col.rgba()), self._paint_label, col, text)
+            self._dim_rects[d["id"]] = r
+
+    @staticmethod
+    def _paint_label(p, r, col, text):
+        p.setPen(QPen(col, 1))
+        p.setBrush(QColor(255, 255, 255, 235))
+        p.drawRoundedRect(r, 3, 3)
+        p.setPen(col)
+        p.drawText(r, Qt.AlignCenter, text)
+        p.setBrush(Qt.NoBrush)
+
+    def _dimension_shapes(self, c, scale):
+        """What a dimension is drawn with, in the sketch plane, so that it can be kept while the view moves: "uv" its
+        points, "draw" the lines, arrows and arcs between them (by their numbers), "label" where its text goes.
+        scale: mm to a pixel, for one that hasn't been placed (its distance from what it measures)."""
         sk = self.sk
         t = c["type"]
         R = c["refs"]
@@ -4119,8 +4281,19 @@ class Sketcher:
         bad = c["id"] in sk.status.get("bad", ())
         col = QColor(theme.ERROR if bad else ("#d98a1e" if sel else ("#8a94a3" if c.get("driven") else "#1f2937")))
         pen = QPen(col, 1)                       # (a driven dimension in grey: it only shows the size, #131)
-        p.setPen(pen)
-        S = lambda uv: QPointF(*self.scr(vp, uv))
+        faint = QPen(QColor(col.red(), col.green(), col.blue(), 150), 1)
+        dashed = QPen(col, 1, Qt.DashLine)
+        uv, draw = [], []
+
+        def at(q):
+            uv.append((float(q[0]), float(q[1])))
+            return len(uv) - 1
+
+        def line(style, a, b):
+            draw.append(("line", style, (at(a), at(b))))
+
+        def arrow(tip, frm):
+            draw.append(("arrow", pen, (at(tip), at(frm))))
         val = c["value"]
         if t == "angle":
             text = fmt(val) + "°"
@@ -4133,21 +4306,7 @@ class Sketcher:
         if c.get("expr"):
             text = f"{c['expr']} ({text})"
         pos = np.array(c["pos"]) if c.get("pos") else None
-
-        def arrow(tip: QPointF, frm: QPointF):
-            d = np.array([tip.x() - frm.x(), tip.y() - frm.y()])
-            n = np.linalg.norm(d)
-            if n < 1e-6:
-                return
-            d /= n
-            q = np.array([-d[1], d[0]])
-            a = np.array([tip.x(), tip.y()])
-            pts = [a, a - d * 8 + q * 3, a - d * 8 - q * 3]
-            p.setBrush(col)
-            p.drawPolygon(QPolygonF([QPointF(*x) for x in pts]))
-            p.setBrush(Qt.NoBrush)
-
-        label_at = None
+        label = None
         if t in ("distance", "hdistance", "vdistance"):
             refs = list(R)
             if len(refs) == 1:
@@ -4165,21 +4324,16 @@ class Sketcher:
                 du = d / max(np.linalg.norm(d), 1e-12)
                 off = float((pos - P) @ du) if pos is not None else 0.0
                 P2, F2 = P + du * off, F + du * off
-                sp, sf = S(P2), S(F2)
-                p.setPen(QPen(col, 1, Qt.DashLine))
                 # extension of the reference line out to the dimension, and from the point if it was slid
-                ends = [A, B]
-                near = min(ends, key=lambda q: np.linalg.norm(q - F2))
+                near = min([A, B], key=lambda q: np.linalg.norm(q - F2))
                 if not (min(A @ du, B @ du) - 1e-9 <= F2 @ du <= max(A @ du, B @ du) + 1e-9):
-                    p.drawLine(S(near), sf)
-                p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 150), 1))
+                    line(dashed, near, F2)
                 if abs(off) > 1e-9:
-                    p.drawLine(S(P), sp)
-                p.setPen(pen)
-                p.drawLine(sp, sf)
-                arrow(sp, sf)
-                arrow(sf, sp)
-                label_at = self._dim_label_at(S, P2, F2, pos)
+                    line(faint, P, P2)
+                line(pen, P2, F2)
+                arrow(P2, F2)
+                arrow(F2, P2)
+                label = self._dim_label_at(P2, F2, pos)
             else:
                 def ptof(i):
                     if i in sk.entities:
@@ -4187,28 +4341,23 @@ class Sketcher:
                         return sk.P(e.get("c", e.get("p")))
                     return sk.P(i)
                 A, B = ptof(a_id), ptof(b_id)
+                d = B - A
+                nrm = np.array([-d[1], d[0]]) / max(np.linalg.norm(d), 1e-12)
                 if pos is None:
-                    mid = (A + B) / 2
-                    d = B - A
-                    nrm = np.array([-d[1], d[0]]) / max(np.linalg.norm(d), 1e-12)
-                    pos = mid + nrm * max(np.linalg.norm(d) * 0.15, vp.cam.scale * 20)
+                    pos = (A + B) / 2 + nrm * max(np.linalg.norm(d) * 0.15, scale * 20)
                 if t == "hdistance":
                     A2, B2 = np.array([A[0], pos[1]]), np.array([B[0], pos[1]])
                 elif t == "vdistance":
                     A2, B2 = np.array([pos[0], A[1]]), np.array([pos[0], B[1]])
                 else:
-                    d = B - A
-                    nrm = np.array([-d[1], d[0]]) / max(np.linalg.norm(d), 1e-12)
                     off = (pos - A) @ nrm
                     A2, B2 = A + nrm * off, B + nrm * off
-                p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 150), 1))
-                p.drawLine(S(A), S(A2))
-                p.drawLine(S(B), S(B2))
-                p.setPen(pen)
-                p.drawLine(S(A2), S(B2))
-                arrow(S(A2), S(B2))
-                arrow(S(B2), S(A2))
-                label_at = self._dim_label_at(S, A2, B2, pos)
+                line(faint, A, A2)
+                line(faint, B, B2)
+                line(pen, A2, B2)
+                arrow(A2, B2)
+                arrow(B2, A2)
+                label = self._dim_label_at(A2, B2, pos)
         elif t in ("radius", "diameter"):
             e = sk.entities[R[0]]
             C = sk.P(e["c"])
@@ -4220,13 +4369,13 @@ class Sketcher:
             u = v / n if n > 1e-12 else np.array([1.0, 0])
             edge = C + u * r
             start = C - u * r if t == "diameter" else C
-            p.drawLine(S(start), S(edge))
+            line(pen, start, edge)
             if n > r:
-                p.drawLine(S(edge), S(pos))
-            arrow(S(edge), S(C))
+                line(pen, edge, pos)
+            arrow(edge, C)
             if t == "diameter":
-                arrow(S(start), S(C))
-            label_at = S(pos)
+                arrow(start, C)
+            label = pos
         elif t == "angle":
             l1, l2 = sk.entities[R[0]], sk.entities[R[1]]
             m1 = (sk.P(l1["p1"]) + sk.P(l1["p2"])) / 2
@@ -4235,11 +4384,9 @@ class Sketcher:
             if X is None:                                # (parallel now: no corner to draw an arc in)
                 if pos is None:
                     pos = (m1 + m2) / 2
-                p.setPen(QPen(col, 1, Qt.DashLine))
-                p.drawLine(S(m1), S(pos))
-                p.drawLine(S(m2), S(pos))
-                p.setPen(pen)
-                label_at = S(pos)
+                line(dashed, m1, pos)
+                line(dashed, m2, pos)
+                label = pos
             else:
                 # #138: an arc across the corner it measures, from one line to the other, as Onshape
                 s1, s2 = (c.get("sides") or [1, 1])[:2]
@@ -4249,36 +4396,23 @@ class Sketcher:
                 if pos is None:
                     mid = u1 + u2
                     mid = mid / np.linalg.norm(mid) if np.linalg.norm(mid) > 1e-9 else np.array([-u1[1], u1[0]])
-                    pos = X + mid * max(vp.cam.scale * 40, 1e-6)
+                    pos = X + mid * max(scale * 40, 1e-6)
                 rad = max(float(np.linalg.norm(np.asarray(pos, float) - X)), 1e-9)
                 a1, a2 = math.atan2(u1[1], u1[0]), math.atan2(u2[1], u2[0])
                 sweep = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
                 arc = [X + rad * np.array([math.cos(a1 + sweep * k / 40), math.sin(a1 + sweep * k / 40)])
                        for k in range(41)]
-                p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 150), 1))
                 for ln, u in ((l1, u1), (l2, u2)):     # out from the line to the arc, if it ends short of it
                     A, B = sk.P(ln["p1"]), sk.P(ln["p2"])
-                    E = X + u * rad
                     ta, tb = float((A - X) @ u), float((B - X) @ u)
                     if not (min(ta, tb) - 1e-9 <= rad <= max(ta, tb) + 1e-9):
-                        near = A if abs(ta - rad) < abs(tb - rad) else B
-                        p.drawLine(S(near), S(E))
-                p.setPen(pen)
-                p.drawPolyline(QPolygonF([S(q) for q in arc]))
-                arrow(S(arc[0]), S(arc[2]))
-                arrow(S(arc[-1]), S(arc[-3]))
-                label_at = S(pos)
-        if label_at is None:
-            return
-        w = fm.horizontalAdvance(text) + 10
-        r = QRectF(label_at.x() - w / 2, label_at.y() - 10, w, 20)
-        p.setPen(QPen(col, 1))
-        p.setBrush(QColor(255, 255, 255, 235))
-        p.drawRoundedRect(r, 3, 3)
-        p.setPen(col)
-        p.drawText(r, Qt.AlignCenter, text)
-        p.setBrush(Qt.NoBrush)
-        self._dim_rects[c["id"]] = r
+                        line(faint, A if abs(ta - rad) < abs(tb - rad) else B, X + u * rad)
+                draw.append(("arc", pen, [at(q) for q in arc]))
+                arrow(arc[0], arc[2])
+                arrow(arc[-1], arc[-3])
+                label = pos
+        return {"id": c["id"], "col": col, "uv": uv, "draw": draw, "text": text,
+                "label": None if label is None else at(label)}
 
 
 # ---------------------------------------------------------------------- geometry helpers

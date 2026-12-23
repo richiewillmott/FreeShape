@@ -62,6 +62,9 @@ def _sep():
     return f
 
 
+LIVE_REGIONS_BUDGET = 0.008       # seconds a drag in a sketch spends on its areas at a time
+
+
 class _ToolStrip(QWidget):
     """A toolbar row that never makes the window wider than the screen: when its buttons don't fit, it scrolls
     sideways (mouse wheel over it, or the ‹ › buttons at its ends)."""
@@ -2030,10 +2033,11 @@ class MainWindow(QMainWindow):
             return
         ctx["feature"]["params"]["sketch"] = self.sketcher.sk.to_dict()
         if final:
+            self._live_regions_job = None
             st, err = self.doc.preview(ctx["feature"], ctx["index"], ctx.get("extra", ()))
             self._show_state(st, active_sketch=ctx["feature"]["id"])
         else:
-            self._live_regions()
+            self._live_regions(LIVE_REGIONS_BUDGET)
         st = self.sketcher.sk.status
         if not st.get("ok", True):
             msg, ok = "Conflicting constraints (shown in red)", False
@@ -2048,22 +2052,51 @@ class MainWindow(QMainWindow):
         self.viewport.status_text = self.sketcher.hint()
         self.viewport.update()
 
-    def _live_regions(self):
+    def _live_regions(self, budget=None):
         """While dragging in a sketch, its filled regions follow the geometry (#99) — just this sketch's: the model
-        itself updates when the mouse is let go. After a slow one it waits a moment, so a big sketch stays smooth."""
+        itself updates when the mouse is let go. budget: about how long to spend on it now (seconds; None: all it
+        takes). A big sketch's areas take several goes, so that none of them holds the drag up; the timer does what's
+        left when the mouse stops."""
         import time
         now = time.monotonic()
         if self.sketcher is None or now < getattr(self, "_live_regions_next", 0.0):
             return
-        try:
-            regions = K.sketch_regions(self.sketcher.plane, self.sketcher.sk.curves())
-            meshes = [self.viewport.mesh_for(f, "region") for f in regions]
-        except Exception:
-            return
         fid = self.sketcher.fid
-        self.viewport.sketches = [(f_, sr, meshes if f_ == fid else ms) for f_, sr, ms in self.viewport.sketches]
-        took = time.monotonic() - now
-        self._live_regions_next = now + (3 * took if took > 0.03 else 0.0)
+        shown = next((ms for f_, _sr, ms in self.viewport.sketches if f_ == fid), None)
+        job = getattr(self, "_live_regions_job", None)
+        try:
+            if job is None or job["for"] is not self.sketcher or budget is None:
+                curves = self.sketcher.sk.curves()
+                last = getattr(self, "_live_regions_last", None)
+                if last is not None and last[0] is shown and last[1] == repr(curves):
+                    self._live_regions_job = None
+                    return                             # (only a dimension's label moved)
+                job = self._live_regions_job = {"for": self.sketcher, "curves": repr(curves), "meshes": [],
+                                                "left": K.sketch_regions(self.sketcher.plane, curves)[::-1]}
+            while job["left"] and (budget is None or time.monotonic() - now < budget):
+                job["meshes"].append(self.viewport.region_mesh(job["left"].pop()))
+        except Exception:
+            self._live_regions_job = None
+            return
+        if not job["left"]:
+            self._live_regions_job = None
+            meshes = job["meshes"]
+            self.viewport.sketches = [(f_, sr, meshes if f_ == fid else ms) for f_, sr, ms in self.viewport.sketches]
+            self._live_regions_last = (meshes, job["curves"])
+            self.viewport.update()
+        if budget is not None:
+            self._live_regions_next = now + 3 * (time.monotonic() - now)
+            t = getattr(self, "_live_regions_timer", None)
+            if t is None:
+                t = self._live_regions_timer = QTimer(self)
+                t.setSingleShot(True)
+                t.timeout.connect(self._live_regions_rest)
+            t.start(60)
+
+    def _live_regions_rest(self):
+        """The mouse has stopped part way through a drag: bring the areas up to date with where it is."""
+        if self.sketcher is not None and self.sketcher._drag is not None:
+            self._live_regions(LIVE_REGIONS_BUDGET)
 
     def _sketch_tool_changed(self, tool):
         on = {}
