@@ -3,6 +3,9 @@
 
 ## Unreleased
 
+- **Stress simulation is about ten times faster**, and takes far less memory: solving a small bracket took over 20
+  seconds and now takes about 2. The mesh and the answers are the same. If a part has a separate piece that is pushed
+  but not held, it now says so, where it used to show a movement of trillions of millimetres.
 - **Clicking in big models is quick again** (#181): in a model of more than about 400 features, every click on a face
   or edge froze the window, from several seconds to over a minute. To mark the feature that made what you picked,
   FreeShape rebuilt the model around every feature. Now it reads what each feature did from the model it already has.

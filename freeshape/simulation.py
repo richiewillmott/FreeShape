@@ -7,10 +7,11 @@
 
 Faces are indices into kernel.faces(shape). Units: millimetres, newtons, megapascals (N/mm²).
 
-How it works: gmsh fills the solid with tetrahedra; scikit-fem solves linear elasticity on them with quadratic
-(10-node) elements, which bend correctly where 4-node ones are far too stiff; the stress is projected onto the mesh
-nodes for the colour plot. Linear means small deflections and stresses below yield — the safety factor tells you
-whether that held. Each material is isotropic: a 3D-printed part is weaker across its layers than this assumes.
+How it works: gmsh fills the solid with tetrahedra; elasticity.py solves linear elasticity on them with quadratic
+(10-node) elements, which bend correctly where 4-node ones are far too stiff; the stress is averaged at the mesh
+nodes for the colour plot. Heat flow is solved with scikit-fem. Linear means small deflections and stresses below
+yield — the safety factor tells you whether that held. Each material is isotropic: a 3D-printed part is weaker across
+its layers than this assumes.
 """
 from __future__ import annotations
 
@@ -205,9 +206,7 @@ def _facet_ids(mesh, tris):
 
 def run(shape, setup: Setup, progress=None) -> Result:
     """Solve; progress(text) is called between the steps."""
-    from skfem import Basis, ElementTetP2, ElementVector, FacetBasis, LinearForm, MeshTet, asm, condense, solve
-    from skfem.helpers import dot, sym_grad
-    from skfem.models.elasticity import lame_parameters, linear_elasticity, linear_stress
+    from . import elasticity
 
     say = progress or (lambda text: None)
     try:
@@ -227,56 +226,31 @@ def run(shape, setup: Setup, progress=None) -> Result:
             raise SimulationError(f"Face {i} isn't on this part")
 
     say(f"Solving ({len(tets)} elements)")
-    mesh = MeshTet(nodes.T.copy(), tets.T.copy())
-    elem = ElementVector(ElementTetP2())
-    basis = Basis(mesh, elem, intorder=2)
-    lam, mu = lame_parameters(mat.E, mat.nu)
-    K = asm(linear_elasticity(lam, mu), basis)
-
-    f = np.zeros(K.shape[0])
+    mesh = elasticity.Quadratic(nodes, tets)
+    force = np.zeros((mesh.n, 3))
     for ld in setup.loads:
-        tris = np.vstack([tris_by_face[i] for i in ld.faces])
-        facets = _facet_ids(mesh, tris)
-        if len(facets) == 0:
+        tris, middles = mesh.triangles(np.vstack([tris_by_face[i] for i in ld.faces]))
+        if len(tris) == 0:
             raise SimulationError("A loaded face has no mesh on it")
-        fb = FacetBasis(mesh, elem, facets=facets, intorder=3)
-        a, b, c = (nodes[tris[:, k]] for k in range(3))
-        area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1).sum()
-        p = float(ld.pressure or 0.0) + float(ld.normal_force or 0.0) / area
-        if p:
+        a, b, c = (nodes[t] for t in _orient_outward(nodes, tets, tris).T)
+        out = 0.5 * np.cross(b - a, c - a)                 # each triangle's area, pointing out of the part
+        areas = np.linalg.norm(out, axis=1)
+        area = areas.sum()
+        p = float(ld.pressure or 0.0) + float(ld.normal_force or 0.0) / area             # pushes into the part
+        push = areas[:, None] * (np.asarray(ld.force, float) / area) - p * out
+        np.add.at(force, middles, push[:, None, :] / 3)    # spread evenly: a third to the middle of each side
 
-            @LinearForm
-            def push(v, w):
-                return -p * dot(w.n, v)                    # w.n points out of the part: pressure pushes in
-            f += asm(push, fb)
-        if any(ld.force):
-            t = np.asarray(ld.force, float) / area        # traction, MPa
-
-            @LinearForm
-            def pull(v, w, t=t):
-                return t[0] * v[0] + t[1] * v[1] + t[2] * v[2]
-            f += asm(pull, fb)
-
-    fixed = _facet_ids(mesh, np.vstack([tris_by_face[i] for i in setup.supports]))
-    if len(fixed) == 0:
+    tris, middles = mesh.triangles(np.vstack([tris_by_face[i] for i in setup.supports]))
+    if len(tris) == 0:
         raise SimulationError("A fixed face has no mesh on it")
-    D = basis.get_dofs(facets=fixed).all()
-    u = solve(*condense(K, f, D=D), solver=_spd_solver)
-
-    say("Working out the stress")
-    # the stress at each element's corners, averaged at every mesh vertex over the elements round it (a projection
-    # overshoots beside a rigid support, leaving blue patches in the red there)
-    corners = np.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]])
-    at_corners = Basis(mesh, elem, quadrature=(corners, np.full(4, 1.0 / 24.0)))
-    s = linear_stress(lam, mu)(sym_grad(at_corners.interpolate(u)))         # (3, 3, elements, 4 corners)
-    vm = np.sqrt(0.5 * ((s[0, 0] - s[1, 1]) ** 2 + (s[1, 1] - s[2, 2]) ** 2 + (s[2, 2] - s[0, 0]) ** 2)
-                 + 3.0 * (s[0, 1] ** 2 + s[1, 2] ** 2 + s[2, 0] ** 2))
-    vm_nodes = np.zeros(mesh.nvertices)
-    count = np.zeros(mesh.nvertices)
-    np.add.at(vm_nodes, mesh.t.T, vm)
-    np.add.at(count, mesh.t.T, 1.0)
-    vm_nodes /= np.maximum(count, 1.0)
-    disp = u[basis.nodal_dofs].T                           # vertex displacements
+    fixed = np.zeros(mesh.n, bool)
+    fixed[tris] = fixed[middles] = True
+    try:
+        disp, vm_nodes = elasticity.solve(mesh, fixed, force, mat.E, mat.nu)
+    except elasticity.NotHeld:
+        raise SimulationError("A separate piece of this part is pushed but not held: fix a face on it too") from None
+    except elasticity.NoAnswer:
+        raise SimulationError("The solver didn't settle on an answer — try a coarser mesh") from None
 
     surface = np.vstack([t for t in tris_by_face if len(t)]) if any(len(t) for t in tris_by_face) \
         else np.zeros((0, 3), np.int64)
