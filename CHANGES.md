@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Drawings export as SVG and PNG**: two new buttons beside Export DXF and Export PDF on the Drawing toolbar. The
+  SVG is vector, at the sheet's exact size in millimetres, with its text kept as text, so it suits web pages,
+  Inkscape and documents. The PNG is the sheet on white at 200 dpi. Both show what the PDF shows: views, sections
+  and their hatching, dimensions, the parts list and the title block.
 - **Sketches with many dimensions are quicker to work in**: in a sketch with about 50 dimensions, zooming and moving
   the view is around three times as fast, and dragging a point or line two to three times as fast, with a much
   shorter hitch when a drag starts. What a sketch is drawn with is kept until it changes, not worked out again for

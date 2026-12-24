@@ -549,6 +549,8 @@ plan, side and isometric views at the biggest standard scale that fits, with a b
   text and layers (VISIBLE, HIDDEN, CENTER, DIM, NOTE, BORDER, TITLE …), at paper size or with the views at
   true 1:1 size (each view, detail views and views with their own scale included; dimensions read the model's
   sizes either way). **Export PDF** — vector, at the exact sheet size, ready to print.
+- **Export SVG** — vector, at the exact sheet size in mm, with the text kept as text: for web pages, Inkscape and
+  documents. **Export PNG** — a picture of the sheet on white, at 200 dpi.
 
 Drawings save as `.fdwg` and keep a copy of the model, so they still open if the Part Studio is missing.
 

@@ -1059,6 +1059,8 @@ class MainWindow(QMainWindow):
         h.addWidget(_sep())
         self._tb(h, "dxf", "Export DXF — opens in AutoCAD", lambda: d.export("dxf"))
         self._tb(h, "pdf", "Export PDF", lambda: d.export("pdf"))
+        self._tb(h, "svg", "Export SVG — a vector picture at the sheet's size", lambda: d.export("svg"))
+        self._tb(h, "png", "Export PNG — a picture of the sheet", lambda: d.export("png"))
         h.addStretch(1)
         self._tb(h, "fit", "Zoom to fit (F)", lambda: d.canvas.fit())
         return w
@@ -5141,7 +5143,7 @@ class MainWindow(QMainWindow):
 
     def export(self, part_ids, fmt_=None):
         if self.is_dwg:
-            self.dwg.export(fmt_ if fmt_ in ("dxf", "pdf") else None)
+            self.dwg.export(fmt_ if fmt_ in ("dxf", "pdf", "svg", "png") else None)
             return
         if self.is_asm:
             if not self.doc.instances:

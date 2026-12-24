@@ -1273,6 +1273,9 @@ def draw(name: str, p: QPainter):
     elif name == "dxf":
         _doc(p, 7, 3, 19, 26)
         _badge(p, "DXF", QRectF(3, 15, 22, 10), BLUE)
+    elif name in ("svg", "png"):
+        _doc(p, 7, 3, 19, 26)
+        _badge(p, name.upper(), QRectF(3, 15, 22, 10), QColor("#5d6878"))
     # ----- files
     elif name == "folder":
         p.setPen(_pen(INK, 1.6))
@@ -1544,11 +1547,11 @@ BUILTIN_NAMES = (
     "line_mid", "linear_pattern", "loft", "m_ball", "m_cylindrical", "m_fastened", "m_planar", "m_revolute",
     "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",
     "new_folder", "normal_to", "note", "offset", "offset_surface", "origin", "part", "pdf", "plane", "plugin",
-    "point", "point_pattern", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
+    "png", "point", "point_pattern", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
     "revolve", "rib", "search", "section", "section_view", "sheet", "shell", "sk_chamfer", "sk_copy",
     "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_split", "sk_text", "sk_transform",
     "simulation", "sketch", "slot", "sm_base", "sm_convert", "sm_flange", "sm_hem", "sm_jog", "sm_tab", "spline",
-    "spline_cp",
+    "spline_cp", "svg",
     "split", "sweep", "thicken", "thread", "trim", "undo", "use", "use_intersect", "variable", "variables_table",
     # Customize toolbar's menu entries and window (#45)
     "tb_customize", "tb_divider", "tb_group", "tb_move_down", "tb_move_up", "tb_reset", "tb_space", "tb_ungroup",
