@@ -1114,6 +1114,14 @@
         <translation>将 {n} 个零件导出为 STL…</translation>
     </message>
     <message>
+        <source>Export {n} parts as 3MF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export {n} parts as OBJ…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Export {n} parts as BREP…</source>
         <translation>将 {n} 个零件导出为 BREP…</translation>
     </message>
@@ -1160,6 +1168,14 @@
     <message>
         <source>Export STL…</source>
         <translation>导出 STL…</translation>
+    </message>
+    <message>
+        <source>Export 3MF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export OBJ…</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Export BREP…</source>
@@ -1274,6 +1290,10 @@
         <translation>STL 分辨率</translation>
     </message>
     <message>
+        <source>Mesh resolution</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation>分辨率</translation>
     </message>
@@ -1284,6 +1304,10 @@
     <message>
         <source>Angle (between neighbouring facets)</source>
         <translation>角度（相邻面片之间）</translation>
+    </message>
+    <message>
+        <source>Text (ASCII) STL — for programs that can&apos;t read binary; about five times the size</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>

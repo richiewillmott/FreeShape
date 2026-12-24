@@ -314,9 +314,10 @@ arrow of its own, pointing the other way: drag it to set the Second depth.
   Onshape's *subtract complement*). *Keep tools* leaves the tools (for Union: the parts stay and the union is a new
   part). *Offset the tools* grows them (or, with the arrow, shrinks them) before Subtract or Intersect — all their
   faces or the ones you pick — for a clearance round a part.
-- **Import STEP / BREP / STL** and **Export STEP / STL / BREP** (whole studio, or selected parts from the Parts list).
-  STL asks for the resolution: Coarse, Medium, Fine or Custom (the largest distance from the true surface, and the
-  largest angle between neighbouring facets).
+- **Import STEP / BREP / STL** and **Export STEP / STL / 3MF / OBJ / BREP** (whole studio, or selected parts from the
+  Parts list). STL, 3MF and OBJ ask for the resolution: Coarse, Medium, Fine or Custom (the largest distance from the
+  true surface, and the largest angle between neighbouring facets). 3MF keeps each part's name and colour, and is what
+  current slicers prefer. STL is binary; tick *Text (ASCII) STL* for a program that can't read that.
 
 **Feature list** — the eyes beside the origin, the planes and sketches hide and show them. A feature or sketch you're
 making shows in the list (in bold) where it will go, and the parts it makes appear in Parts in italics, before you
@@ -442,7 +443,8 @@ tab puts parts together and lets them move the way the real thing would — like
   duplicate, open its Part Studio, mass properties and the degrees of freedom it has left.
 - **Interference check** — shows in red where parts overlap, with the overlap volume.
 - **Bill of materials** — each different part with its quantity, volume and mass; copy it or save it as CSV.
-- **Export** — STEP keeps the assembly structure, part names and colours; STL is one mesh; BREP is the exact
+- **Export** — STEP keeps the assembly structure, part names and colours; STL is one mesh; 3MF keeps each part's
+  name and colour and stores a repeated part once; OBJ has an object for each part; BREP is the exact
   OpenCascade geometry (no names or colours).
 
 Assemblies save as `.fasm`. The file links to the Part Studio files and also keeps a copy of every part, so it

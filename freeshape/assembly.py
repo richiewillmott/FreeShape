@@ -1657,6 +1657,11 @@ class AssemblyDoc:
             raise K.KernelError("Nothing to export")
         if str(path).lower().endswith(".stl"):
             K.export_stl([self.world_shape(i["id"]) for i in insts], path, *(stl or K.STL_RESOLUTIONS["medium"]))
+        elif str(path).lower().endswith((".3mf", ".obj")):
+            from . import meshexport
+            meshexport.export_instances([(self.parts[i["id"]].shape, self.T(i["id"]), i["name"],
+                                          self.instance_color(i)) for i in insts], path,
+                                        *(stl or K.STL_RESOLUTIONS["medium"])[:2], title=self.name)
         elif str(path).lower().endswith((".brep", ".brp")):
             K.export_brep([self.world_shape(i["id"]) for i in insts], path)
         else:

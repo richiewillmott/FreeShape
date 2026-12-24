@@ -194,7 +194,8 @@ library works on them too, but the functions below are the ones FreeShape promis
 - **Moving:** `move(shape, dx, dy, dz)`, `rotate(shape, angle, axis, about)`, `mirror(shape, about="Right")`
 - **Edges and faces:** `fillet(shape, edges, r)`, `chamfer(shape, edges, d)`, `shell(shape, open_faces, t)`
 - **Looking:** `faces`, `edges`, `solids`, `volume`, `bbox`, `centre_of_mass`, `is_valid`
-- **Files:** `save_step(shapes, path)`, `save_stl(shapes, path)`
+- **Files:** `save_step(shapes, path)`, `save_stl(shapes, path, resolution="medium", ascii=False)`,
+  `save_3mf(shapes, path, resolution="medium")`, `save_obj(shapes, path, resolution="medium")`
 - `plane("Top")` or `plane(origin, normal, xdir)`; `KernelError`
 
 ## Opening files without the plugin
