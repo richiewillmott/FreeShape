@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+- **Export 3MF and OBJ, and STL as text**: Document → *Export 3MF…* and *Export OBJ…*, the same two in the Parts
+  list's right-click menu, and both in the Export dialog's list of file types, for Part Studios and assemblies. 3MF is
+  what current slicers prefer: it keeps each part as an object of its own with its name and colour, in millimetres,
+  and an assembly's repeated parts are stored once and placed many times. Both ask for the resolution as STL does, and
+  mesh a copy, so the model on screen is untouched. Parts come out as closed meshes, with the corners that faces share
+  joined. The STL resolution box has a new tick box, *Text (ASCII) STL*, for programs that can't read binary STL;
+  binary is still what you get unless you tick it. For plugins: `save_3mf`, `save_obj` and `save_stl(…, ascii=True)`.
 - **Sketches with many dimensions are quicker to work in**: in a sketch with about 50 dimensions, zooming and moving
   the view is around three times as fast, and dragging a point or line two to three times as fast, with a much
   shorter hitch when a drag starts. What a sketch is drawn with is kept until it changes, not worked out again for

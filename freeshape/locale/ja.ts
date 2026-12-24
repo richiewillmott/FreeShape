@@ -3708,6 +3708,14 @@
         <translation>{n} 個のパーツを STL でエクスポート…</translation>
     </message>
     <message>
+        <source>Export {n} parts as 3MF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export {n} parts as OBJ…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Export {n} parts as BREP…</source>
         <translation>{n} 個のパーツを BREP でエクスポート…</translation>
     </message>
@@ -3754,6 +3762,14 @@
     <message>
         <source>Export STL…</source>
         <translation>STL をエクスポート…</translation>
+    </message>
+    <message>
+        <source>Export 3MF…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Export OBJ…</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Export BREP…</source>
@@ -3868,6 +3884,10 @@
         <translation>STL の解像度</translation>
     </message>
     <message>
+        <source>Mesh resolution</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation>解像度</translation>
     </message>
@@ -3878,6 +3898,10 @@
     <message>
         <source>Angle (between neighbouring facets)</source>
         <translation>角度 (隣り合う面の間)</translation>
+    </message>
+    <message>
+        <source>Text (ASCII) STL — for programs that can&apos;t read binary; about five times the size</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Copied {n} sketch item(s) — Ctrl+V pastes them, following the mouse</source>

@@ -2663,9 +2663,9 @@ def export_step(shapes, path):
 STL_RESOLUTIONS = {"coarse": (0.2, 30.0), "medium": (0.05, 17.0), "fine": (0.01, 6.0)}
 
 
-def export_stl(shapes, path, defl=0.05, angle=17.0):
-    """Binary STL. defl: the facets stay within this distance (mm) of the true surface; angle: the most two
-    neighbouring facets on a curve may turn (degrees)."""
+def export_stl(shapes, path, defl=0.05, angle=17.0, ascii=False):
+    """STL, binary unless ascii. defl: the facets stay within this distance (mm) of the true surface; angle: the
+    most two neighbouring facets on a curve may turn (degrees)."""
     import math
     shp = compound(shapes) if len(shapes) != 1 else shapes[0]
     if defl <= 0 or angle <= 0:
@@ -2674,7 +2674,7 @@ def export_stl(shapes, path, defl=0.05, angle=17.0):
     shp = BRepBuilderAPI_Copy(shp, True, False).Shape()     # a fresh copy: a finer mesh from before isn't reused
     BRepMesh_IncrementalMesh(shp, float(defl), False, math.radians(float(angle)), True)
     w = StlAPI_Writer()
-    w.ASCIIMode = False            # binary STL: about a fifth of the size of text STL for curved parts
+    w.ASCIIMode = bool(ascii)      # binary unless asked: about a fifth of the size of text STL for curved parts
     if not w.Write(shp, str(path)):
         raise KernelError("STL export failed")
 

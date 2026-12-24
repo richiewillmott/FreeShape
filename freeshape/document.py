@@ -896,13 +896,18 @@ class Document:
         return [p for p in self.state.parts.values() if p.id not in self.hidden_parts]
 
     def export(self, path, part_ids=None, stl=None):
-        """stl: (deviation mm, angle °) for STL files; the medium resolution if not given."""
+        """stl: (deviation mm, angle °) for STL, 3MF and OBJ files, the medium resolution if not given; a third
+        value, True, makes an STL file text (ASCII), not binary."""
         parts = [p for p in self.state.parts.values() if part_ids is None or p.id in part_ids]
         if not parts:
             raise K.KernelError("Nothing to export")
         shapes = [p.shape for p in parts]
         if str(path).lower().endswith((".stl",)):
             K.export_stl(shapes, path, *(stl or K.STL_RESOLUTIONS["medium"]))
+        elif str(path).lower().endswith((".3mf", ".obj")):
+            from . import meshexport
+            meshexport.export_parts([(p.shape, p.name, p.color) for p in parts], path,
+                                    *(stl or K.STL_RESOLUTIONS["medium"])[:2])
         elif str(path).lower().endswith((".brep", ".brp")):
             K.export_brep(shapes, path)
         else:

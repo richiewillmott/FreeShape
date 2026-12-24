@@ -423,6 +423,8 @@ class MainWindow(QMainWindow):
         self._add_action(m, "Import STEP / BREP / STL into this tab…", lambda: self.import_step(into_current=True))
         self._add_action(m, "Export STEP…", lambda: self.export(None, "step"))
         self._add_action(m, "Export STL…", lambda: self.export(None, "stl"))
+        self._add_action(m, "Export 3MF…", lambda: self.export(None, "3mf"))
+        self._add_action(m, "Export OBJ…", lambda: self.export(None, "obj"))
         self._add_action(m, "Export BREP…", lambda: self.export(None, "brep"))
         self._add_action(m, "Save image (PNG)…", self.save_image)
         self._add_action(m, "Nest sheet metal for cutting…", self.nest_for_cutting)
@@ -3680,6 +3682,8 @@ class MainWindow(QMainWindow):
             m.addSeparator()
             m.addAction(tr("Export {n} parts as STEP…").format(n=len(ids)), lambda: self.export(ids, "step"))
             m.addAction(tr("Export {n} parts as STL…").format(n=len(ids)), lambda: self.export(ids, "stl"))
+            m.addAction(tr("Export {n} parts as 3MF…").format(n=len(ids)), lambda: self.export(ids, "3mf"))
+            m.addAction(tr("Export {n} parts as OBJ…").format(n=len(ids)), lambda: self.export(ids, "obj"))
             m.addAction(tr("Export {n} parts as BREP…").format(n=len(ids)), lambda: self.export(ids, "brep"))
             m.exec(gpos)
             return
@@ -3701,6 +3705,8 @@ class MainWindow(QMainWindow):
                 {"kind": "studio", "uid": self.doc.uid, "part": pid, "flat": True}))
         m.addAction(tr("Export STEP…"), lambda: self.export([pid], "step"))
         m.addAction(tr("Export STL…"), lambda: self.export([pid], "stl"))
+        m.addAction(tr("Export 3MF…"), lambda: self.export([pid], "3mf"))
+        m.addAction(tr("Export OBJ…"), lambda: self.export([pid], "obj"))
         m.addAction(tr("Export BREP…"), lambda: self.export([pid], "brep"))
         m.exec(gpos)
 
@@ -5071,11 +5077,13 @@ class MainWindow(QMainWindow):
         return True
 
     EXPORT_FORMATS = (("step", "STEP (*.step *.stp)", ".step"), ("stl", "STL (*.stl)", ".stl"),
+                      ("3mf", "3MF — 3D printing, keeps part names and colours (*.3mf)", ".3mf"),
+                      ("obj", "OBJ — mesh (*.obj)", ".obj"),
                       ("brep", "BREP — OpenCascade, exact (*.brep *.brp)", ".brep"))
 
     def _export_path(self, title, base, fmt_):
         """Ask where to save; returns a path with the chosen format's extension, or None."""
-        fmt_ = fmt_ if fmt_ in ("step", "stl", "brep") else "step"
+        fmt_ = fmt_ if fmt_ in [k for k, _f, _e in self.EXPORT_FORMATS] else "step"
         filters = ";;".join(f for _k, f, _e in self.EXPORT_FORMATS)
         sel = next(f for k, f, _e in self.EXPORT_FORMATS if k == fmt_)
         ext = next(e for k, _f, e in self.EXPORT_FORMATS if k == fmt_)
@@ -5087,13 +5095,15 @@ class MainWindow(QMainWindow):
         return path
 
     def _stl_options(self, path):
-        """For an .stl path: ask for the resolution (Coarse / Medium / Fine / Custom, remembered). Returns
-        (deviation, angle), None for a file that isn't STL, or False if cancelled."""
-        if not str(path).lower().endswith(".stl"):
+        """For an .stl, .3mf or .obj path: ask for the resolution (Coarse / Medium / Fine / Custom, remembered) and,
+        for STL, whether to write text (ASCII) in place of binary. Returns (deviation, angle), or (deviation, angle,
+        True) for a text STL; None for a file that isn't a mesh; False if cancelled."""
+        is_stl = str(path).lower().endswith(".stl")
+        if not is_stl and not str(path).lower().endswith((".3mf", ".obj")):
             return None
-        from PySide6.QtWidgets import QComboBox, QDialogButtonBox, QDoubleSpinBox, QFormLayout
+        from PySide6.QtWidgets import QCheckBox, QComboBox, QDialogButtonBox, QDoubleSpinBox, QFormLayout
         dlg = QDialog(self)
-        dlg.setWindowTitle(tr("STL resolution"))
+        dlg.setWindowTitle(tr("STL resolution") if is_stl else tr("Mesh resolution"))
         form = QFormLayout(dlg)
         combo = QComboBox()
         for key, label in (("coarse", "Coarse — small files, visible facets"),
@@ -5112,6 +5122,10 @@ class MainWindow(QMainWindow):
         form.addRow(tr("Resolution"), combo)
         form.addRow(tr("Deviation (distance from the true surface)"), dev)
         form.addRow(tr("Angle (between neighbouring facets)"), ang)
+        text = QCheckBox(tr("Text (ASCII) STL — for programs that can't read binary; about five times the size"))
+        text.setChecked(str(self.settings.value("stl/ascii", "false")).lower() == "true")
+        if is_stl:
+            form.addRow(text)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(dlg.accept)
         bb.rejected.connect(dlg.reject)
@@ -5137,6 +5151,10 @@ class MainWindow(QMainWindow):
         self.settings.setValue("stl/resolution", combo.currentData())
         self.settings.setValue("stl/deviation", dev.value())
         self.settings.setValue("stl/angle", ang.value())
+        if is_stl:
+            self.settings.setValue("stl/ascii", "true" if text.isChecked() else "false")
+            if text.isChecked():
+                return dev.value(), ang.value(), True
         return dev.value(), ang.value()
 
     def export(self, part_ids, fmt_=None):

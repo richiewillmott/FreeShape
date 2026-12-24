@@ -21,6 +21,7 @@ __all__ = [
     "revolve",
     "union", "subtract", "intersect", "move", "rotate", "mirror", "fillet", "chamfer", "shell", "faces", "edges",
     "solids", "volume", "bbox", "centre_of_mass", "is_valid", "save_step", "save_stl",
+    "save_3mf", "save_obj",
 ]
 
 
@@ -230,9 +231,29 @@ def save_step(shapes, path):
     K.export_step(list(shapes) if isinstance(shapes, (list, tuple)) else [shapes], path)
 
 
-def save_stl(shapes, path, resolution="medium"):
-    """Binary STL; resolution "coarse", "medium" or "fine"."""
-    K.export_stl(list(shapes) if isinstance(shapes, (list, tuple)) else [shapes], path, *K.STL_RESOLUTIONS[resolution])
+def save_stl(shapes, path, resolution="medium", ascii=False):
+    """STL, binary unless ascii; resolution "coarse", "medium" or "fine"."""
+    K.export_stl(list(shapes) if isinstance(shapes, (list, tuple)) else [shapes], path, *K.STL_RESOLUTIONS[resolution],
+                 ascii=ascii)
+
+
+def _mesh_items(shapes, resolution):
+    from . import meshexport
+    shapes = list(shapes) if isinstance(shapes, (list, tuple)) else [shapes]
+    return [(f"Part {i + 1}", None, *meshexport.triangles(s, *K.STL_RESOLUTIONS[resolution]), np.eye(4))
+            for i, s in enumerate(shapes)]
+
+
+def save_3mf(shapes, path, resolution="medium"):
+    """3MF for 3D printing, each shape an object of its own; resolution as for save_stl."""
+    from . import meshexport
+    meshexport.write_3mf(_mesh_items(shapes, resolution), path)
+
+
+def save_obj(shapes, path, resolution="medium"):
+    """Wavefront OBJ, each shape an object of its own; resolution as for save_stl."""
+    from . import meshexport
+    meshexport.write_obj(_mesh_items(shapes, resolution), path)
 
 
 # a few handy numbers for gear / pattern plugins
