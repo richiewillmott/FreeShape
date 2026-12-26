@@ -21,8 +21,8 @@
 - **Surface finish symbol on a drawing**: the drawing toolbar has a *Surface finish* tool — click an edge in a view
   to place the symbol, which follows that edge when the model changes. Double-click the symbol (or choose *Surface
   finish settings…* from its menu) to set the value (Ra/Rz presets or a custom value), the symbol type (no treatment
-  specified, material removal required, or material removal prohibited), mirroring, and the symbol height on the
-  paper.
+  specified, material removal required, or material removal prohibited), mirroring, rotation angle, and the symbol
+  height on the paper.
 - **Blank drawings — an empty sheet, with no model behind it**: in *New drawing*, under **No model**, choose
   **Blank drawing — empty sheet**. Before, a drawing could only be made from an open Part Studio or Assembly, and
   with none open FreeShape stopped with "Make (or open) a part or an assembly first". A blank drawing has the sheet

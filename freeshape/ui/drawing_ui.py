@@ -11,8 +11,8 @@ from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QFontMetricsF, QImage
                            QPainterPath, QPdfWriter, QPen, QPolygonF, QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStyleFactory,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import drawing as DW
 from .. import kernel as K
@@ -811,6 +811,7 @@ SURF_VALUES = ["Ra 0.1", "Ra 0.2", "Ra 0.4", "Ra 0.8", "Ra 1.6", "Ra 3.2", "Ra 6
                "Rz 6.3", "Rz 12.5", "Rz 25", "Rz 50"]
 SURF_SYMBOLS = [("No treatment specified", "basic"), ("Material removal required", "remove"),
                 ("Material removal prohibited", "nop")]
+_SPIN_FIX = "QDoubleSpinBox { padding-right: 2px; }"
 
 
 class SurfaceFinishDialog(QDialog):
@@ -833,15 +834,27 @@ class SurfaceFinishDialog(QDialog):
         self.symbol = _combo(SURF_SYMBOLS, a.get("symbol", "basic"))
         self.mirror = QCheckBox("Mirror symbol to the other side")
         self.mirror.setChecked(bool(a.get("mirror")))
+        self.angle = QDoubleSpinBox()
+        self.angle.setRange(-360.0, 360.0)
+        self.angle.setDecimals(1)
+        self.angle.setSuffix(" °")
+        self.angle.setValue(float(a.get("angle", 0.0) or 0.0))
+        self.angle.setToolTip("Rotate the symbol around its point, in degrees")
         self.height = QDoubleSpinBox()
         self.height.setRange(3.0, 40.0)
         self.height.setDecimals(1)
         self.height.setValue(float(a.get("height", 8.0) or 8.0))
         self.height.setToolTip("Symbol height on the paper, in millimetres")
+        fusion = QStyleFactory.create("Fusion")
+        for sb in (self.angle, self.height):
+            if fusion is not None:
+                sb.setStyle(fusion)
+            sb.setStyleSheet(_SPIN_FIX)
         f.addRow("Value", self.value)
         f.addRow("Custom value", self.custom)
         f.addRow("Symbol type", self.symbol)
         f.addRow("", self.mirror)
+        f.addRow("Rotation angle", self.angle)
         f.addRow("Symbol height", self.height)
         lay.addLayout(f)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -853,7 +866,8 @@ class SurfaceFinishDialog(QDialog):
     def settings(self):
         return {"value": self.custom.text().strip() or self.value.currentText(),
                 "symbol": self.symbol.currentData() or "basic",
-                "mirror": self.mirror.isChecked(), "height": float(self.height.value())}
+                "mirror": self.mirror.isChecked(), "angle": float(self.angle.value()),
+                "height": float(self.height.value())}
 
 
 # =========================================================================== controller
@@ -1419,8 +1433,13 @@ class DrawingController:
             self.add_note(P)
             return
         if self.tool == "surf":
-            self._surf_click(x, y, P)
-            return
+            hit = self._hit(x, y)
+            hit_a = self.doc.annot(hit) if hit else None
+            if not (hit_a is not None and hit_a.get("type") == "surf"):
+                self._surf_click(x, y, P)
+                return
+            # clicked an existing symbol: fall through so it can be selected/dragged
+
         if self.tool == "dim":
             self._dim_click(x, y, P)
             return
@@ -1439,7 +1458,13 @@ class DrawingController:
                 self.selection.append(hit)
         elif hit not in self.selection:
             self.selection = [hit]
-        self._drag = {"id": hit, "start": P, "delta": np.zeros(2), "snap": doc._snapshot(), "moved": False}
+        target = doc.view(hit) or doc.annot(hit)
+        movable = isinstance(target, dict) and (doc.view(hit) is not None or "pos" in target
+                                                or target.get("type") == "surf")
+        if movable:
+            self._drag = {"id": hit, "start": P, "delta": np.zeros(2), "snap": doc._snapshot(), "moved": False}
+        else:
+            self._drag = None
         self.on_changed()
 
     def drag(self, x, y, e, moved):
@@ -1448,10 +1473,31 @@ class DrawingController:
         if d is None or doc is None or not moved:
             return
         P = self.canvas.to_paper(x, y)
-        delta = P - d["start"]
         v = doc.view(d["id"])
-        if v is not None and v.get("parent") and v.get("align"):
-            delta = np.array([delta[0], 0.0]) if v["align"] == "h" else np.array([0.0, delta[1]])
+        if v is not None:
+            delta = P - d["start"]
+            if v.get("parent") and v.get("align"):
+                delta = np.array([delta[0], 0.0]) if v["align"] == "h" else np.array([0.0, delta[1]])
+            d["delta"] = delta
+            d["moved"] = True
+            self.canvas.update()
+            return
+        a = doc.annot(d["id"])
+        if a is not None and a.get("type") == "surf":
+            av = doc.view(a.get("view"))
+            if av is not None and isinstance(a.get("a"), dict) and isinstance(a.get("b"), dict):
+                A = doc.to_paper(av, doc.end_uv(av, a["a"]))
+                B = doc.to_paper(av, doc.end_uv(av, a["b"]))
+                AB = B - A
+                L2 = float(AB @ AB)
+                if L2 > 1e-18:
+                    a["t"] = float(np.clip(((P - A) @ AB) / L2, 0.0, 1.0))
+                    d["moved"] = True
+                    doc._by_owner = None
+                    doc.dirty = True
+                    self.canvas.update()
+            return
+        delta = P - d["start"]
         d["delta"] = delta
         d["moved"] = True
         self.canvas.update()
@@ -1461,6 +1507,10 @@ class DrawingController:
         d = self._drag
         doc = self.doc
         if d is None or doc is None or not d.get("moved"):
+            return set(), (0.0, 0.0)
+        # surface-finish symbols are moved live along their edge (no delta offset)
+        ann = doc.annot(d["id"])
+        if ann is not None and ann.get("type") == "surf":
             return set(), (0.0, 0.0)
         ids = {d["id"]}
         if doc.view(d["id"]) is not None:
@@ -1479,19 +1529,26 @@ class DrawingController:
         doc = self.doc
         if d is None or doc is None:
             return
-        if d.get("moved") and np.linalg.norm(d["delta"]) > 0:
-            doc._undo.append(d["snap"])
-            doc._redo.clear()
-            doc.dirty = True
+        if d.get("moved"):
+            a = doc.annot(d["id"])
             v = doc.view(d["id"])
-            if v is not None:
-                doc.move_view(v, d["delta"])
-            else:
-                a = doc.annot(d["id"])
-                if a is not None:
-                    a["pos"] = (np.asarray(a["pos"], float) + d["delta"]).tolist()
-                    doc.changed(notify=False)
-            doc.notify()
+            if a is not None and a.get("type") == "surf":
+                # position was updated live during drag (constrained to the edge); commit the snapshot
+                doc._undo.append(d["snap"])
+                doc._redo.clear()
+                doc.dirty = True
+                doc.notify()
+            elif np.linalg.norm(d["delta"]) > 0:
+                doc._undo.append(d["snap"])
+                doc._redo.clear()
+                doc.dirty = True
+                if v is not None:
+                    doc.move_view(v, d["delta"])
+                else:
+                    if a is not None and "pos" in a:
+                        a["pos"] = (np.asarray(a["pos"], float) + d["delta"]).tolist()
+                        doc.changed(notify=False)
+                doc.notify()
         self.canvas.update()
 
     def hover(self, x, y):

@@ -1461,7 +1461,8 @@ class DrawingDoc:
     def _surf_items(self, out, a):
         """A surface-finish symbol on an edge: its point sits on the edge at `t` along it (so it follows the edge
         when the model changes), the arm runs to the right (mirrored to the left if `mirror`), and the value
-        (e.g. "Ra 1.6") is written by the arm. `flip` puts it under the edge instead of over it."""
+        (e.g. "Ra 1.6") is written by the arm. `flip` puts it under the edge instead of over it; `angle` rotates
+        the whole symbol around its point (degrees)."""
         v = self.view(a.get("view"))
         if v is None or not isinstance(a.get("a"), dict) or not isinstance(a.get("b"), dict):
             return
@@ -1475,9 +1476,15 @@ class DrawingDoc:
         h = float(a.get("height", 8.0) or 8.0)
         sx = -1.0 if a.get("mirror") else 1.0      # arm to the left when mirrored to the other side
         sy = -1.0 if a.get("flip") else 1.0        # arms downward when the symbol sits under the edge
-        left = V0 + np.array([-sx * 0.577 * h, sy * h])
-        right = V0 + np.array([sx * 0.577 * h, sy * h])
-        arm_end = right + np.array([sx * 1.4 * h, 0.0])
+        ang = math.radians(float(a.get("angle", 0.0) or 0.0))
+        ca, sa = math.cos(ang), math.sin(ang)
+
+        def R(x, y):  # local offset -> paper point, rotated by angle around the symbol point
+            return V0 + np.array([ca * x - sa * y, sa * x + ca * y])
+
+        left = R(-sx * 0.577 * h, sy * h)
+        right = R(sx * 0.577 * h, sy * h)
+        arm_end = R(sx * 0.577 * h + sx * 1.4 * h, sy * h)
         L = lambda p, q: out.append(("line", layer, own, tuple(p), tuple(q)))       # noqa: E731
         L(left, V0)
         L(V0, right)
@@ -1485,14 +1492,15 @@ class DrawingDoc:
         if a.get("symbol", "basic") == "remove":   # material removal required: a bar closing the top
             L(left, right)
         elif a.get("symbol") == "nop":             # material removal prohibited: a circle inside the V
-            out.append(("circle", layer, own, tuple(V0 + np.array([0.0, sy * 0.36 * h])), 0.27 * h))
+            out.append(("circle", layer, own, tuple(R(0.0, sy * 0.36 * h)), 0.27 * h))
+        text_ang = float(a.get("angle", 0.0) or 0.0)
         va = "bottom" if sy > 0 else "top"
         if sx > 0:
-            tpos, ha = right + np.array([0.25 * h, sy * 0.15 * h]), "left"
+            tpos, ha = R(0.577 * h + 0.25 * h, sy * h + sy * 0.15 * h), "left"
         else:
-            tpos, ha = left + np.array([-0.25 * h, sy * 0.15 * h]), "right"
+            tpos, ha = R(-0.577 * h - 0.25 * h, sy * h + sy * 0.15 * h), "right"
         out.append(("text", layer, own, tuple(tpos), str(a.get("value", "Ra 1.6")),
-                    max(2.0, h * 0.45), 0.0, ha, va))
+                    max(2.0, h * 0.45), text_ang, ha, va))
 
     def _note_items(self, out, a):
         lines = str(a.get("text", "")).split("\n")
