@@ -1276,6 +1276,12 @@ def draw(name: str, p: QPainter):
         cx, cy, rr = 6.0, 26.0, 13.0
         p.drawPolyline(QPolygonF([QPointF(cx + rr * math.cos(math.radians(-51 + i * 3)),
                                           cy + rr * math.sin(math.radians(-51 + i * 3))) for i in range(18)]))
+    elif name == "surf_finish":      # surface texture: point on the surface, arm and the value to its right
+        p.setPen(_pen(INK, 1.8))
+        p.drawLine(QPointF(4, 16), QPointF(10, 25))
+        p.drawLine(QPointF(10, 25), QPointF(16, 16))
+        p.drawLine(QPointF(16, 16), QPointF(27, 16))
+        _text(p, "Ra", BLUE, 9, True, QRectF(14, 4, 18, 11))
     elif name == "note":
         p.setPen(_pen(BLUE, 1.6))
         p.drawLine(QPointF(9, 21), QPointF(3, 28))
@@ -1574,6 +1580,7 @@ BUILTIN_NAMES = (
     "line_mid", "linear_pattern", "loft", "m_ball", "m_cylindrical", "m_fastened", "m_planar", "m_revolute",
     "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",
     "new_folder", "normal_to", "note", "offset", "offset_surface", "origin", "part", "pdf", "plane", "plugin",
+    "surf_finish",
     "point", "point_pattern", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
     "revolve", "rib", "search", "section", "section_view", "sheet", "shell", "sk_chamfer", "sk_copy",
     "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_split", "sk_text", "sk_transform",

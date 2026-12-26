@@ -1178,6 +1178,8 @@ class DrawingDoc:
             try:
                 if a["type"] == "note":
                     self._note_items(lst, a)
+                elif a["type"] == "surf":
+                    self._surf_items(lst, a)
                 elif a["type"] == "bom":
                     if self.bom:
                         self._bom_items(lst, a)
@@ -1455,6 +1457,42 @@ class DrawingDoc:
         pic = [it for it in lst if it[1] in keep and it[0] in ("line", "poly", "circle", "arc")]
         cache[parent["id"]] = (key, pic)
         return pic
+
+    def _surf_items(self, out, a):
+        """A surface-finish symbol on an edge: its point sits on the edge at `t` along it (so it follows the edge
+        when the model changes), the arm runs to the right (mirrored to the left if `mirror`), and the value
+        (e.g. "Ra 1.6") is written by the arm. `flip` puts it under the edge instead of over it."""
+        v = self.view(a.get("view"))
+        if v is None or not isinstance(a.get("a"), dict) or not isinstance(a.get("b"), dict):
+            return
+        own = a["id"]
+        lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b"))
+        layer = "DIM_LOST" if lost else "NOTE"
+        A = self.to_paper(v, self.end_uv(v, a["a"]))
+        B = self.to_paper(v, self.end_uv(v, a["b"]))
+        t = float(min(1.0, max(0.0, a.get("t", 0.5))))
+        V0 = A + (B - A) * t                       # the symbol's point, on the edge
+        h = float(a.get("height", 8.0) or 8.0)
+        sx = -1.0 if a.get("mirror") else 1.0      # arm to the left when mirrored to the other side
+        sy = -1.0 if a.get("flip") else 1.0        # arms downward when the symbol sits under the edge
+        left = V0 + np.array([-sx * 0.577 * h, sy * h])
+        right = V0 + np.array([sx * 0.577 * h, sy * h])
+        arm_end = right + np.array([sx * 1.4 * h, 0.0])
+        L = lambda p, q: out.append(("line", layer, own, tuple(p), tuple(q)))       # noqa: E731
+        L(left, V0)
+        L(V0, right)
+        L(right, arm_end)
+        if a.get("symbol", "basic") == "remove":   # material removal required: a bar closing the top
+            L(left, right)
+        elif a.get("symbol") == "nop":             # material removal prohibited: a circle inside the V
+            out.append(("circle", layer, own, tuple(V0 + np.array([0.0, sy * 0.36 * h])), 0.27 * h))
+        va = "bottom" if sy > 0 else "top"
+        if sx > 0:
+            tpos, ha = right + np.array([0.25 * h, sy * 0.15 * h]), "left"
+        else:
+            tpos, ha = left + np.array([-0.25 * h, sy * 0.15 * h]), "right"
+        out.append(("text", layer, own, tuple(tpos), str(a.get("value", "Ra 1.6")),
+                    max(2.0, h * 0.45), 0.0, ha, va))
 
     def _note_items(self, out, a):
         lines = str(a.get("text", "")).split("\n")
@@ -1772,7 +1810,7 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
             continue
         out.layers.add(name, color=col, linetype=lt if lt in out.linetypes else "Continuous")
     msp = out.modelspace()
-    dim_ids = {a["id"] for a in doc.annots if a["type"] != "note"}
+    dim_ids = {a["id"] for a in doc.annots if a["type"] not in ("note", "surf")}
     align = {("left", "baseline"): TextEntityAlignment.LEFT, ("left", "bottom"): TextEntityAlignment.BOTTOM_LEFT,
              ("left", "middle"): TextEntityAlignment.MIDDLE_LEFT, ("left", "top"): TextEntityAlignment.TOP_LEFT,
              ("center", "baseline"): TextEntityAlignment.CENTER,
@@ -1803,7 +1841,7 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
             t.set_placement(S(pos), align=align.get((ha, va), TextEntityAlignment.LEFT))
     # real AutoCAD dimensions: they measure the paper, so DIMLFAC turns that back into model sizes
     for a in doc.annots:
-        if a["type"] == "note":
+        if a["type"] in ("note", "surf"):
             continue
         S, f, vs = mapping(a["id"])
         try:

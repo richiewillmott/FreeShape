@@ -9,9 +9,9 @@ import numpy as np
 from PySide6.QtCore import QEvent, QMarginsF, QPointF, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QFontMetricsF, QImage, QPageLayout, QPageSize, QPainter,
                            QPainterPath, QPdfWriter, QPen, QPolygonF, QTransform)
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-                               QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QTreeWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import drawing as DW
@@ -513,6 +513,8 @@ class DrawingPanel(QWidget):
                 label, ic = f"Parts list ({len(doc.bom)} rows)", "bom"
             elif a["type"] == "balloon":
                 label, ic = f"Balloon {a.get('item')}", "balloon"
+            elif a["type"] == "surf":
+                label, ic = f"Surface finish {a.get('value', '')}".rstrip(), "surf_finish"
             else:
                 g = doc.dim_geometry(a)
                 label = doc.dim_text(a, g[2]) if g else "?"
@@ -805,6 +807,55 @@ class DimDialog(QDialog):
         field.setFocus()
 
 
+SURF_VALUES = ["Ra 0.1", "Ra 0.2", "Ra 0.4", "Ra 0.8", "Ra 1.6", "Ra 3.2", "Ra 6.3", "Ra 12.5",
+               "Rz 6.3", "Rz 12.5", "Rz 25", "Rz 50"]
+SURF_SYMBOLS = [("No treatment specified", "basic"), ("Material removal required", "remove"),
+                ("Material removal prohibited", "nop")]
+
+
+class SurfaceFinishDialog(QDialog):
+    """Surface finish settings: the value written by the symbol (a standard pick or a custom one), the symbol
+    type, whether it is mirrored to the other side, and the symbol's height on the paper."""
+
+    def __init__(self, parent, a):
+        super().__init__(parent)
+        self.setWindowTitle("Surface finish settings")
+        lay = QVBoxLayout(self)
+        f = QFormLayout()
+        lay.addWidget(QLabel("<b>Surface finish</b>"))
+        self.value = _combo([(v, v) for v in SURF_VALUES], a.get("value", "Ra 1.6"))
+        if self.value.currentIndex() < 0:
+            self.value.addItem(str(a.get("value", "Ra 1.6")), a.get("value", "Ra 1.6"))
+            self.value.setCurrentIndex(self.value.count() - 1)
+        self.custom = QLineEdit(str(a.get("value", "Ra 1.6")))
+        self.custom.setPlaceholderText("e.g. Ra 1.6")
+        self.value.currentTextChanged.connect(self.custom.setText)   # picking a standard value fills the custom one
+        self.symbol = _combo(SURF_SYMBOLS, a.get("symbol", "basic"))
+        self.mirror = QCheckBox("Mirror symbol to the other side")
+        self.mirror.setChecked(bool(a.get("mirror")))
+        self.height = QDoubleSpinBox()
+        self.height.setRange(3.0, 40.0)
+        self.height.setDecimals(1)
+        self.height.setValue(float(a.get("height", 8.0) or 8.0))
+        self.height.setToolTip("Symbol height on the paper, in millimetres")
+        f.addRow("Value", self.value)
+        f.addRow("Custom value", self.custom)
+        f.addRow("Symbol type", self.symbol)
+        f.addRow("", self.mirror)
+        f.addRow("Symbol height", self.height)
+        lay.addLayout(f)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Apply symbol")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def settings(self):
+        return {"value": self.custom.text().strip() or self.value.currentText(),
+                "symbol": self.symbol.currentData() or "basic",
+                "mirror": self.mirror.isChecked(), "height": float(self.height.value())}
+
+
 # =========================================================================== controller
 class DrawingController:
     """Everything the main window does while a Drawing tab is current."""
@@ -1008,6 +1059,8 @@ class DrawingController:
             side = "horizontal (side to side)" if self._dim_mode_orient == "h" else "vertical (top to bottom)"
             self.hint = f"{side.capitalize()} dimension: click an edge, a circle, or two points — then click " \
                         f"where it should go. Esc to stop."
+        elif tool == "surf":
+            self.hint = "Surface finish: click an edge to place the symbol. Double-click it to change its settings. Esc to stop."
         if tool == "projected" and self.selection and self.doc and self.doc.view(self.selection[0]):
             self._place = {"kind": "projected", "parent": self.selection[0]}
             self.hint = "Move to the side of the view and click to place the projected view (off a corner gives " \
@@ -1365,6 +1418,9 @@ class DrawingController:
             self.set_tool("select")
             self.add_note(P)
             return
+        if self.tool == "surf":
+            self._surf_click(x, y, P)
+            return
         if self.tool == "dim":
             self._dim_click(x, y, P)
             return
@@ -1443,7 +1499,7 @@ class DrawingController:
         if doc is None:
             return
         self._cursor = self.canvas.to_paper(x, y)
-        if self.tool == "dim":
+        if self.tool in ("dim", "surf"):
             self._snap = self._find_snap(x, y)
             self.canvas.update()
             return
@@ -1531,11 +1587,13 @@ class DrawingController:
             m.addSeparator()
             m.addAction("Delete view", lambda: doc.delete([oid]))
         elif a is not None:
-            m.addAction("Edit…", lambda: self.edit(oid))
+            label = "Surface finish settings…" if a["type"] == "surf" else "Edit…"
+            m.addAction(label, lambda: self.edit(oid))
             m.addAction("Delete", lambda: doc.delete([oid]))
         else:
             m.addAction(icon("base_view", 16), "Insert view…", self.insert_view)
             m.addAction(icon("dim", 16), "Dimension (D)", lambda: self.set_tool("dim"))
+            m.addAction(icon("surf_finish", 16), "Surface finish", lambda: self.set_tool("surf"))
             if at is not None:
                 m.addAction(icon("note", 16), "Note here…", lambda: self.add_note(at))
             m.addSeparator()
@@ -1594,6 +1652,14 @@ class DrawingController:
                 doc.checkpoint()
                 a["text"] = txt.strip()
                 doc.changed()
+            return
+        if a["type"] == "surf":
+            dlg = SurfaceFinishDialog(self.w, a)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            doc.checkpoint()
+            a.update(dlg.settings())
+            doc.changed()
             return
         dlg = DimDialog(self.w, doc, a)
         if dlg.exec() != QDialog.Accepted:
@@ -1850,6 +1916,26 @@ class DrawingController:
             return "v"
         return "a"
 
+    def _surf_click(self, x, y, P):
+        doc = self.doc
+        s = self._find_snap(x, y)
+        if s is None:
+            self.flash("Surface finish: click an edge on a view.")
+            return
+        if s["type"] != "line":
+            self.flash("Surface finish: click a straight edge line (not a point or a circle).")
+            return
+        A, B = np.asarray(s["a"], float), np.asarray(s["b"], float)
+        AB = B - A
+        L2 = float(AB @ AB)
+        t = float(np.clip(((P - A) @ AB) / L2, 0.0, 1.0)) if L2 > 1e-18 else 0.5
+        a = {"type": "surf", "view": s["view"], "a": dict(s["p3"][0]), "b": dict(s["p3"][1]),
+             "t": t, "value": "Ra 1.6", "symbol": "basic", "height": 8.0}
+        doc.add_annot(a)
+        self.selection = [a["id"]]
+        self.hint = "Surface finish placed. Click another edge for one more, or double-click it to change its settings. Esc to stop."
+        self.canvas.update()
+
     def _create_dim(self, P):
         a = self._spec(P)
         self._picks = []
@@ -1990,6 +2076,9 @@ class DrawingController:
             p.setBrush(Qt.NoBrush)
             p.drawLine(QPointF(*a), QPointF(*P))
             p.drawEllipse(QPointF(*P), 4.5, 4.5)
+        if self.tool == "surf":
+            if self._snap is not None and self._snap["type"] == "line":
+                self._draw_pick(p, self._snap, z, HOVER)
         if self.tool == "dim":
             for pk in self._picks:
                 self._draw_pick(p, pk, z, ACCENT)
