@@ -6,7 +6,7 @@ import math
 import os
 
 import numpy as np
-from PySide6.QtCore import QMarginsF, QPointF, QRectF, QSize, QSizeF, Qt, Signal
+from PySide6.QtCore import QEvent, QMarginsF, QPointF, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QFontMetricsF, QImage, QPageLayout, QPageSize, QPainter,
                            QPainterPath, QPdfWriter, QPen, QPolygonF, QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
@@ -758,9 +758,25 @@ class DimDialog(QDialog):
         self.suffix.setPlaceholderText("e.g.  ±0.1  or  THRU")
         self.text = QLineEdit(a.get("text", ""))
         self.text.setPlaceholderText("Leave empty to show the measured value")
+        self._last_field = None     # the text field the cursor was last in (for the symbol buttons below)
+        for e in (self.prefix, self.suffix, self.text):
+            e.installEventFilter(self)
         f.addRow("Decimal places", self.dp)
         f.addRow("Before the value", self.prefix)
         f.addRow("After the value", self.suffix)
+        # symbols that are awkward to type, offered as buttons under "After the value": they go into the field
+        # the cursor was last in (Ø and R default to Before the value, ° to After it), at the cursor
+        sym_row = QWidget()
+        sh = QHBoxLayout(sym_row)
+        sh.setContentsMargins(0, 0, 0, 0)
+        for label, sym, default in (("Ø Diameter", "Ø", self.prefix), ("R Radius", "R", self.prefix),
+                                    ("° Degrees", "°", self.suffix)):
+            b = QPushButton(label)
+            b.setToolTip(f"Insert “{sym}” at the cursor (in the field you were typing in)")
+            b.clicked.connect(lambda _on=False, s=sym, d=default: self._insert_symbol(s, d))
+            sh.addWidget(b)
+        sh.addStretch(1)
+        f.addRow("", sym_row)
         f.addRow("Replace the text", self.text)
         if a["type"] == "lin":
             self.orient = _combo([("Aligned with the points", "a"), ("Horizontal", "h"), ("Vertical", "v")],
@@ -775,6 +791,18 @@ class DimDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.FocusIn and obj in (self.prefix, self.suffix, self.text):
+            self._last_field = obj
+        return super().eventFilter(obj, ev)
+
+    def _insert_symbol(self, sym, default):
+        field = self._last_field if self._last_field is not None else default
+        pos = field.cursorPosition()
+        field.setText(field.text()[:pos] + sym + field.text()[pos:])
+        field.setCursorPosition(pos + len(sym))
+        field.setFocus()
 
 
 # =========================================================================== controller

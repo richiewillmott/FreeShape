@@ -12,7 +12,10 @@
   after a circle still gives its diameter (or radius, for an arc), as before. While placing a linear dimension,
   **H** or **V** forces it horizontal or vertical (press the same key again to let the placement decide); on a
   single circle those keys instead make a linear dimension of its width or height across, in place of Ø. The
-  direction can be changed later in the dimension's dialog too.
+  direction can be changed later in the dimension's dialog too. That dialog (double-click a dimension) also has
+  **Ø**, **R** and **°** buttons under *After the value*, for symbols that are awkward to type: each puts its
+  symbol at the cursor in the field you were last typing in (Ø and R go to *Before the value*, ° to *After the
+  value*, until a field is touched).
 - **Blank drawings — an empty sheet, with no model behind it**: in *New drawing*, under **No model**, choose
   **Blank drawing — empty sheet**. Before, a drawing could only be made from an open Part Studio or Assembly, and
   with none open FreeShape stopped with "Make (or open) a part or an assembly first". A blank drawing has the sheet
