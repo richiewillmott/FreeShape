@@ -1246,6 +1246,36 @@ def draw(name: str, p: QPainter):
         p.drawPolygon(QPolygonF([QPointF(5.5, 21), QPointF(10, 19), QPointF(10, 23)]))
         p.drawPolygon(QPolygonF([QPointF(26.5, 21), QPointF(22, 19), QPointF(22, 23)]))
         _text(p, "25", INK, 9, True, QRectF(0, 7, 32, 12))
+    elif name == "dim_h":            # horizontal dimension: side to side (the "dim" glyph, on its own)
+        p.setPen(_pen(INK, 1.3))
+        p.drawLine(QPointF(5, 8), QPointF(5, 26))
+        p.drawLine(QPointF(27, 8), QPointF(27, 26))
+        p.setPen(_pen(BLUE, 1.6))
+        p.drawLine(QPointF(7, 21), QPointF(25, 21))
+        p.setPen(Qt.NoPen)
+        p.setBrush(BLUE)
+        p.drawPolygon(QPolygonF([QPointF(5.5, 21), QPointF(10, 19), QPointF(10, 23)]))
+        p.drawPolygon(QPolygonF([QPointF(26.5, 21), QPointF(22, 19), QPointF(22, 23)]))
+        _text(p, "25", INK, 9, True, QRectF(0, 7, 32, 12))
+    elif name == "dim_v":            # vertical dimension: top to bottom
+        p.setPen(_pen(INK, 1.3))
+        p.drawLine(QPointF(8, 5), QPointF(26, 5))
+        p.drawLine(QPointF(8, 27), QPointF(26, 27))
+        p.setPen(_pen(BLUE, 1.6))
+        p.drawLine(QPointF(21, 7), QPointF(21, 25))
+        p.setPen(Qt.NoPen)
+        p.setBrush(BLUE)
+        p.drawPolygon(QPolygonF([QPointF(21, 5.5), QPointF(19, 10), QPointF(23, 10)]))
+        p.drawPolygon(QPolygonF([QPointF(21, 26.5), QPointF(19, 22), QPointF(23, 22)]))
+        _text(p, "25", INK, 9, True, QRectF(0, 10, 15, 12))
+    elif name == "dim_ang":          # angular dimension: an arc between two edges from a corner
+        p.setPen(_pen(INK, 1.6))
+        p.drawLine(QPointF(6, 26), QPointF(28, 26))
+        p.drawLine(QPointF(6, 26), QPointF(22, 6))
+        p.setPen(_pen(BLUE, 1.6))
+        cx, cy, rr = 6.0, 26.0, 13.0
+        p.drawPolyline(QPolygonF([QPointF(cx + rr * math.cos(math.radians(-51 + i * 3)),
+                                          cy + rr * math.sin(math.radians(-51 + i * 3))) for i in range(18)]))
     elif name == "note":
         p.setPen(_pen(BLUE, 1.6))
         p.drawLine(QPointF(9, 21), QPointF(3, 28))
@@ -1536,7 +1566,7 @@ BUILTIN_NAMES = (
     "arc3", "arc_center", "arc_tan", "assembly", "auto_balloon", "balloon", "base_view", "bom", "boolean",
     "bounding_box", "center_rect", "chamfer", "circle", "circular_pattern", "compound", "configs", "conic",
     "constrained_surface", "construction", "curve_pattern", "delete", "delete_face", "delete_part", "derived",
-    "detail_view", "dim", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
+    "detail_view", "dim", "dim_ang", "dim_h", "dim_v", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
     "ellipse_arc", "enclose", "end_cap", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",
     "finish_sketch", "fit", "fix", "flat", "flat_dxf", "folder", "frame", "frame_trim", "gusset", "helix",
     "hexagon", "history", "hole", "cut_list", "cut_list_table", "tag_profile",

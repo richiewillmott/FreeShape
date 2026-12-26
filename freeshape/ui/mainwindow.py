@@ -1047,8 +1047,17 @@ class MainWindow(QMainWindow):
         self._dwg_buttons["detail"] = self._tb(h, "detail_view", "Detail view — circle an area to show it larger",
                                                lambda: d.set_tool("detail"), checkable=True)
         h.addWidget(_sep())
-        self._dwg_buttons["dim"] = self._tb(h, "dim", "Dimension (D) — click an edge, a circle, or two points, then "
-                                            "where it goes", lambda: d.set_tool("dim"), checkable=True)
+        self._dwg_buttons["dim"] = self._tb_group(h, [
+            ("dim", "Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, "
+                    "for the angle between them)", lambda: d.set_tool("dim")),
+            ("dim_h", "Horizontal dimension — linear, side to side: click an edge, a circle (its width across), "
+                      "or two points, then where it should go", lambda: d.set_tool("dim", orient="h")),
+            ("dim_v", "Vertical dimension — linear, top to bottom: click an edge, a circle (its height across), "
+                      "or two points, then where it should go", lambda: d.set_tool("dim", orient="v")),
+            ("dim_ang", "Angular dimension — click two edges that aren't parallel, then where the arc should go",
+             lambda: d.set_tool("dim", mode="ang")),
+        ])
+        self._dwg_buttons["dim"].setCheckable(True)   # lit while the Dimension tool is on, like the other buttons
         self._dwg_buttons["note"] = self._tb(h, "note", "Note (N)", lambda: d.set_tool("note"), checkable=True)
         h.addWidget(_sep())
         self._tb(h, "bom", "Parts list — the bill of materials as a table on the sheet", d.add_parts_list)

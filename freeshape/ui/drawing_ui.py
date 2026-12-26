@@ -821,6 +821,8 @@ class DrawingController:
         self._snap = None          # current snap target under the mouse (dimension tool)
         self._picks = []           # dimension picks so far
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
+        self._dim_mode_orient = None   # "h"/"v" picked from the Dimension button's menu: stays for this tool visit
+        self._dim_mode = None          # "ang" when the Angular entry was picked: only two edges at an angle count
         self._place = None         # view waiting to be placed: {"kind": "base"/"projected", ...}
         self._cursor = None        # paper position of the mouse
         self._jobs = {}            # exact views being worked out: key -> (QProcess, shape, d, up, out path)
@@ -979,6 +981,8 @@ class DrawingController:
         self.tool = tool
         self._picks = []
         self._dim_orient = None
+        self._dim_mode_orient = kw.get("orient") if tool == "dim" else None
+        self._dim_mode = kw.get("mode") if tool == "dim" else None
         self._snap = None
         self._place = kw.get("place")
         self.hint = {
@@ -997,6 +1001,13 @@ class DrawingController:
                       "then click where the enlarged view goes.",
             "balloon": "Balloon: click a part in a view, then click where its numbered balloon goes.",
         }.get(tool, "")
+        if tool == "dim" and self._dim_mode == "ang":
+            self.hint = "Angular dimension: click two edges that aren't parallel, then click where the arc " \
+                        "should go. Esc to stop."
+        elif tool == "dim" and self._dim_mode_orient:
+            side = "horizontal (side to side)" if self._dim_mode_orient == "h" else "vertical (top to bottom)"
+            self.hint = f"{side.capitalize()} dimension: click an edge, a circle, or two points — then click " \
+                        f"where it should go. Esc to stop."
         if tool == "projected" and self.selection and self.doc and self.doc.view(self.selection[0]):
             self._place = {"kind": "projected", "parent": self.selection[0]}
             self.hint = "Move to the side of the view and click to place the projected view (off a corner gives " \
@@ -1685,10 +1696,16 @@ class DrawingController:
             return
         if s is None:
             if len(picks) == 1 and picks[0]["type"] in ("line", "circle"):
-                self._create_dim(P)             # one edge / circle, then empty space: its length / Ø or R
+                if self._dim_mode == "ang":
+                    self.flash("Angular dimension: click a second edge.")
+                else:
+                    self._create_dim(P)         # one edge / circle, then empty space: its length / Ø or R
             return
         if picks and s.get("view") != picks[0].get("view"):
             self.flash("Both ends of a dimension have to be in the same view")
+            return
+        if self._dim_mode == "ang" and s["type"] != "line":
+            self.flash("Angular dimension: click two edges — points and circles don't make an angle here.")
             return
         place = "Click where the dimension should go."
         if s["type"] == "circle":
@@ -1710,8 +1727,10 @@ class DrawingController:
         elif s["type"] == "line":
             if not picks:
                 picks.append(s)
-                self.hint = "Click where the length should go — or click another edge (distance between them) " \
-                            "or a point."
+                self.hint = ("Now click a second edge that isn't parallel to the first."
+                             if self._dim_mode == "ang" else
+                             "Click where the length should go — or click another edge (distance between them) "
+                             "or a point.")
             else:
                 if picks[0]["type"] == "line":
                     a1, b1 = np.asarray(picks[0]["a"], float), np.asarray(picks[0]["b"], float)
@@ -1724,6 +1743,9 @@ class DrawingController:
                         picks.append({**s, "ready": True})   # not parallel: the angle between the two edges
                         self.hint = "Click where the angle arc should go (on the side whose angle you want)."
                         self.canvas.update()
+                        return
+                    if self._dim_mode == "ang":
+                        self.flash("Those edges are parallel — an angular dimension needs two edges at an angle.")
                         return
                 picks.append({**s, "ready": True})
                 self.hint = place
@@ -1758,19 +1780,20 @@ class DrawingController:
         xy = lambda pk: np.asarray(pk["xy"] if pk["type"] == "point" else pk["c"], float)
         a = {"view": v["id"], "pos": [float(P[0]), float(P[1])]}
         first = picks[0]
+        forced = self._dim_orient or self._dim_mode_orient   # H/V key for this one, else the menu's Horizontal/Vertical
         if len(picks) == 1 and first["type"] == "circle":
             centre = {"kind": "centre", "p": [float(c) for c in first["p"]], "r": float(first["r"]),
                       "i": first.get("i"), "n": first.get("n")}
-            if self._dim_orient and first.get("full", True):
-                # H/V pressed while placing: the circle's size across, as a linear dimension (not Ø)
-                a.update(type="clin", a=centre, orient=self._dim_orient)
+            if forced and first.get("full", True):
+                # Horizontal/Vertical picked (menu or H/V key): the circle's size across, as a linear dimension (not Ø)
+                a.update(type="clin", a=centre, orient=forced)
             else:
                 a.update(type="dia" if first.get("full", True) else "rad", a=centre)
             return a
         if len(picks) == 1 and first["type"] == "line":
             A, B = dict(first["p3"][0]), dict(first["p3"][1])
             xa, xb = np.asarray(first["a"]), np.asarray(first["b"])
-            a.update(type="lin", a=A, b=B, orient=self._dim_orient or self._orient(xa, xb, P))
+            a.update(type="lin", a=A, b=B, orient=forced or self._orient(xa, xb, P))
             return a
         second = picks[1]
         if first["type"] == "line" and second["type"] == "line":
@@ -1789,7 +1812,7 @@ class DrawingController:
                 a["prefix"] = "Ø"            # the two outline edges of a round part: it's a diameter
             return a
         a.update(type="lin", a=end(first), b=end(second),
-                 orient=self._dim_orient or self._orient(xy(first), xy(second), P))
+                 orient=forced or self._orient(xy(first), xy(second), P))
         return a
 
     def _is_cylinder_width(self, v, l1, l2):

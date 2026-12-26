@@ -15,7 +15,9 @@
   direction can be changed later in the dimension's dialog too. That dialog (double-click a dimension) also has
   **Ø**, **R** and **°** buttons under *After the value*, for symbols that are awkward to type: each puts its
   symbol at the cursor in the field you were last typing in (Ø and R go to *Before the value*, ° to *After the
-  value*, until a field is touched).
+  value*, until a field is touched). The *Dimension* button on the drawing toolbar is now a ▾ menu — *Dimension*,
+  *Horizontal dimension*, *Vertical dimension* and *Angular dimension* — and the button runs the kind picked
+  last, as elsewhere; in Angular mode points, circles and parallel edges are refused with a message instead.
 - **Blank drawings — an empty sheet, with no model behind it**: in *New drawing*, under **No model**, choose
   **Blank drawing — empty sheet**. Before, a drawing could only be made from an open Part Studio or Assembly, and
   with none open FreeShape stopped with "Make (or open) a part or an assembly first". A blank drawing has the sheet
