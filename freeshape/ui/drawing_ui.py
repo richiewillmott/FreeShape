@@ -849,7 +849,7 @@ class SurfaceFinishDialog(QDialog):
         for sb in (self.angle, self.height):
             if fusion is not None:
                 sb.setStyle(fusion)
-            sb.setStyleSheet(_SPIN_FIX)
+            #sb.setStyleSheet(_SPIN_FIX)  # removed to fix arrow display issue
         f.addRow("Value", self.value)
         f.addRow("Custom value", self.custom)
         f.addRow("Symbol type", self.symbol)
