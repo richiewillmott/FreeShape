@@ -417,6 +417,9 @@ class Sketcher:
             self.undo_stack.pop(0)
 
     def undo(self):
+        # a line begun and not drawn is dropped first (as in Onshape, and as another tool's first click is): it is not a
+        # step to redo, which would bring its start back as a lone point (#116). Undo then takes the last change back
+        self.drop_unused_line_start()
         if self.undo_stack:
             self.redo_stack.append(self.sk.to_dict())
             self._replace(Sketch.from_dict(self.undo_stack.pop()))
@@ -1475,6 +1478,10 @@ class Sketcher:
             self._prompt(vp, self.uv(vp, x, y), "Conic rho (a number from 0 to 1)", self.sk.entities[eid]["rho"],
                          set_rho, minimum=1e-6)
             return
+        if self.tool == "line":
+            # the double-click's first click began a line, which isn't what it was for: taken back before a dimension
+            # is edited, so that the edit's undo step hasn't the line's lone start in it (#116)
+            self.drop_unused_line_start()
         h = self.hit(vp, x, y, kinds=("constraint",))
         if h and str(h[1]).startswith("pat:"):
             self.edit_pattern_count(vp, h[1])
@@ -1485,7 +1492,6 @@ class Sketcher:
                 self.edit_dimension(vp, c)
                 return
         if self.tool == "line":
-            self.drop_unused_line_start()
             self.chain_anchor = None
             self.temp = []
 
