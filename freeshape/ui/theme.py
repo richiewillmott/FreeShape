@@ -186,7 +186,6 @@ QToolButton#cancelButton:pressed {{ background: {g['ERROR_TINT_DOWN']}; }}
 QToolButton#segment {{ border: 1px solid {g['BORDER']}; border-radius: 0; padding: 4px 8px; background: {g['PANEL']}; }}
 QToolButton#segment:checked {{ background: {g['ACCENT']}; color: white; border-color: {g['ACCENT']}; }}
 QLineEdit, QComboBox {{ border: 1px solid {g['BORDER']}; border-radius: 4px; padding: 3px 6px; background: {g['INPUT']}; }}
-QDoubleSpinBox, QSpinBox {{ border: 1px solid {g['BORDER']}; border-radius: 4px; padding-left: 6px; background: {g['INPUT']}; }}
 QComboBox {{ combobox-popup: 0; }}
 QComboBox QAbstractItemView {{ background: {g['INPUT']}; border: 1px solid {g['BORDER']}; selection-background-color: {g['ACCENT_LIGHT']}; selection-color: {g['TEXT']}; outline: 0; }}
 QLineEdit:focus, QComboBox:focus {{ border-color: {g['ACCENT']}; }}
