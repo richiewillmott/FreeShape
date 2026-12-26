@@ -1104,6 +1104,14 @@ class DrawingDoc:
             C = P(a["a"])
             r = float(a["a"].get("r", 1.0))
             return (t, (C, r * self.view_scale(v)), (2 * r if t == "dia" else r))
+        if t == "clin":
+            # a linear dimension of one circle: between its two tangent points, horizontal or vertical —
+            # drawn (and exported) exactly like a linear dimension between those points, value = the size across
+            C = P(a["a"])
+            R = float(a["a"].get("r", 1.0)) * self.view_scale(v)
+            o = "v" if a.get("orient") == "v" else "h"
+            d = np.array([0.0, 1.0]) if o == "v" else np.array([1.0, 0.0])
+            return ("lin", (C - d * R, C + d * R, o), 2 * float(a["a"].get("r", 1.0)))
         if t == "ang":
             A1, A2 = P(a["a"]), P(a["a2"])
             B1, B2 = P(a["b"]), P(a["b2"])

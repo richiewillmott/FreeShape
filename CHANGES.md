@@ -9,7 +9,10 @@
   the dimension follows the model when the part changes, like the others. And a circle picked first no longer
   settles for a diameter or radius at once: click a second point, circle or edge instead, and you get a linear
   dimension from the circle's centre — horizontal, vertical or aligned, as you place it. Clicking empty space
-  after a circle still gives its diameter (or radius, for an arc), as before.
+  after a circle still gives its diameter (or radius, for an arc), as before. While placing a linear dimension,
+  **H** or **V** forces it horizontal or vertical (press the same key again to let the placement decide); on a
+  single circle those keys instead make a linear dimension of its width or height across, in place of Ø. The
+  direction can be changed later in the dimension's dialog too.
 - **Blank drawings — an empty sheet, with no model behind it**: in *New drawing*, under **No model**, choose
   **Blank drawing — empty sheet**. Before, a drawing could only be made from an open Part Studio or Assembly, and
   with none open FreeShape stopped with "Make (or open) a part or an assembly first". A blank drawing has the sheet

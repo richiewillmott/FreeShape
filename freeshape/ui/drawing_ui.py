@@ -766,6 +766,10 @@ class DimDialog(QDialog):
             self.orient = _combo([("Aligned with the points", "a"), ("Horizontal", "h"), ("Vertical", "v")],
                                  a.get("orient", "a"))
             f.addRow("Direction", self.orient)
+        elif a["type"] == "clin":
+            self.orient = _combo([("Horizontal (width across)", "h"), ("Vertical (height across)", "v")],
+                                 a.get("orient", "h"))
+            f.addRow("Direction", self.orient)
         lay.addLayout(f)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -788,6 +792,7 @@ class DrawingController:
         self._drag = None
         self._snap = None          # current snap target under the mouse (dimension tool)
         self._picks = []           # dimension picks so far
+        self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
         self._place = None         # view waiting to be placed: {"kind": "base"/"projected", ...}
         self._cursor = None        # paper position of the mouse
         self._jobs = {}            # exact views being worked out: key -> (QProcess, shape, d, up, out path)
@@ -945,13 +950,16 @@ class DrawingController:
     def set_tool(self, tool, **kw):
         self.tool = tool
         self._picks = []
+        self._dim_orient = None
         self._snap = None
         self._place = kw.get("place")
         self.hint = {
             "select": "",
-            "dim": "Dimension: click an edge, a circle (Ø/R, or click a second point, circle or edge for a linear "
+            "dim": "Dimension: click an edge, a circle (Ø/R — or click a second point, circle or edge for a linear "
                    "distance from its centre), two points (corners / hole centres), or two edges (the angle "
-                   "between them) — then click where it should go. Esc to stop.",
+                   "between them) — then click where it should go. While placing a linear dimension, H or V "
+                   "forces it horizontal or vertical (on a circle on its own: its width or height across). "
+                   "Esc to stop.",
             "note": "Note: click where the note should go.",
             "projected": "Projected view: click the view to project from.",
             "place": "Click on the sheet to place the view. Esc to cancel.",
@@ -1439,6 +1447,14 @@ class DrawingController:
             self.doc.delete(self.selection)
             self.selection = []
             return True
+        if self.tool == "dim" and self._picks and k in (Qt.Key_H, Qt.Key_V) and not e.modifiers():
+            want = "h" if k == Qt.Key_H else "v"
+            self._dim_orient = None if self._dim_orient == want else want   # press again to let placement decide
+            self.hint = ("Dimension: horizontal." if self._dim_orient == "h" else
+                         "Dimension: vertical." if self._dim_orient == "v" else
+                         "Dimension: orientation by where you place it.")
+            self.canvas.update()
+            return True
         if k == Qt.Key_F and not e.modifiers():
             self.canvas.fit()
             return True
@@ -1551,7 +1567,7 @@ class DrawingController:
                 a[k] = val
             else:
                 a.pop(k, None)
-        if a["type"] == "lin":
+        if a["type"] in ("lin", "clin"):
             a["orient"] = dlg.orient.currentData()
         doc.changed()
 
@@ -1715,14 +1731,18 @@ class DrawingController:
         a = {"view": v["id"], "pos": [float(P[0]), float(P[1])]}
         first = picks[0]
         if len(picks) == 1 and first["type"] == "circle":
-            a.update(type="dia" if first.get("full", True) else "rad",
-                     a={"kind": "centre", "p": [float(c) for c in first["p"]], "r": float(first["r"]),
-                        "i": first.get("i"), "n": first.get("n")})
+            centre = {"kind": "centre", "p": [float(c) for c in first["p"]], "r": float(first["r"]),
+                      "i": first.get("i"), "n": first.get("n")}
+            if self._dim_orient and first.get("full", True):
+                # H/V pressed while placing: the circle's size across, as a linear dimension (not Ø)
+                a.update(type="clin", a=centre, orient=self._dim_orient)
+            else:
+                a.update(type="dia" if first.get("full", True) else "rad", a=centre)
             return a
         if len(picks) == 1 and first["type"] == "line":
             A, B = dict(first["p3"][0]), dict(first["p3"][1])
             xa, xb = np.asarray(first["a"]), np.asarray(first["b"])
-            a.update(type="lin", a=A, b=B, orient=self._orient(xa, xb, P))
+            a.update(type="lin", a=A, b=B, orient=self._dim_orient or self._orient(xa, xb, P))
             return a
         second = picks[1]
         if first["type"] == "line" and second["type"] == "line":
@@ -1741,7 +1761,7 @@ class DrawingController:
                 a["prefix"] = "Ø"            # the two outline edges of a round part: it's a diameter
             return a
         a.update(type="lin", a=end(first), b=end(second),
-                 orient=self._orient(xy(first), xy(second), P))
+                 orient=self._dim_orient or self._orient(xy(first), xy(second), P))
         return a
 
     def _is_cylinder_width(self, v, l1, l2):
@@ -1782,6 +1802,7 @@ class DrawingController:
     def _create_dim(self, P):
         a = self._spec(P)
         self._picks = []
+        self._dim_orient = None
         if a is None:
             return
         self.doc.add_annot(a)
