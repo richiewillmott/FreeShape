@@ -3669,16 +3669,34 @@ class Sketcher:
         return theme.SKETCH_FREE
 
     GRID_MAX_LINES = 600
+    GRID_MIN_PX = 8.0           # the fine lines come in from this far apart on screen ...
+    GRID_FULL_PX = 20.0         # ... and are fully drawn from this far apart (ten times GRID_MIN_PX, they are the coarse)
+    GRID_ALPHA = 0.10
 
-    def grid_lines(self, vp):
-        """The sketch grid's lines, as (n, 2, 2) sketch-plane end points, covering every part of the sketch plane the
-        view shows — however it's turned, not just a square around the middle of the screen (#108). Lines a grid
-        step apart (a power of 10 about 60 pixels at the middle); where the plane is seen so slantwise that would
-        take too many lines, the step goes up ten times. None if there's nothing to draw."""
+    def _grid_spacing(self, vp, at):
+        """Screen pixels between grid lines one sketch unit apart, near the sketch-plane point `at` (u, v): the
+        smaller of the two directions, as the plane is seen (a slanted plane squeezes one of them)."""
+        pl, cam = self.plane, vp.cam
+        u, v = float(at[0]), float(at[1])
+        o, du, dv = (np.asarray(cam.to_screen(pl.to_world(a, b)), float)[:2]
+                     for a, b in ((u, v), (u + 1.0, v), (u, v + 1.0)))
+        U, V = du - o, dv - o
+        cross = abs(U[0] * V[1] - U[1] * V[0])
+        lu, lv = float(np.hypot(*U)), float(np.hypot(*V))
+        if cross < 1e-12 or lu < 1e-12 or lv < 1e-12:
+            return 0.0                                  # (seen edge-on)
+        return min(cross / lv, cross / lu)              # (the lines along v are cross / |V| apart, and the other way)
+
+    def grid_layers(self, vp):
+        """The sketch grid as [(lines, alpha)]: lines are (n, 2, 2) sketch-plane end points covering every part of the
+        sketch plane the view shows, however it's turned (#108). Two sizes: the coarse lines every ten fine ones
+        always show, and the fine ones fade in as they spread out on screen (from GRID_MIN_PX apart, fully drawn from
+        GRID_FULL_PX), so zooming and turning the view change the squares' size smoothly instead of in sudden jumps
+        of ten. How far apart is measured as the plane is seen, so a slanted plane doesn't crowd the screen with
+        lines. [] if there's nothing to draw."""
         pl = self.plane
         cam = vp.cam
         s = cam.scale
-        step = 10 ** math.floor(math.log10(max(s * 60, 1e-6)))
         cu, cv = pl.to_local(cam.target)
         cap = 60 * s * 20 * 20                          # at most this far out (a plane seen edge-on goes on forever)
         w, h = float(getattr(cam, "w", 0) or vp.width()), float(getattr(cam, "h", 0) or vp.height())
@@ -3700,17 +3718,44 @@ class Sketcher:
             vs += [cv - cap, cv + cap]
         u0, u1 = max(min(us), cu - cap), min(max(us), cu + cap)
         v0, v1 = max(min(vs), cv - cap), min(max(vs), cv + cap)
-        while (u1 - u0) / step + (v1 - v0) / step > self.GRID_MAX_LINES:
-            step *= 10
-        u0, v0 = math.floor(u0 / step) * step, math.floor(v0 / step) * step
-        u1, v1 = math.ceil(u1 / step) * step, math.ceil(v1 / step) * step
-        uu = np.arange(u0, u1 + step * 0.5, step)
-        vv = np.arange(v0, v1 + step * 0.5, step)
-        if not len(uu) or not len(vv):
-            return None
-        a = np.stack([np.stack([uu, np.full_like(uu, v0)], 1), np.stack([uu, np.full_like(uu, v1)], 1)], 1)
-        b = np.stack([np.stack([np.full_like(vv, u0), vv], 1), np.stack([np.full_like(vv, u1), vv], 1)], 1)
-        return np.concatenate([a, b])
+        px = self._grid_spacing(vp, (cu, cv))
+        if px > 0:                                      # the fine step: the smallest power of 10 at least MIN_PX apart
+            fine = 10.0 ** math.ceil(math.log10(self.GRID_MIN_PX / px))
+        else:
+            fine = 10.0 ** math.floor(math.log10(max(s * 60, 1e-6)))
+        while (u1 - u0) / fine + (v1 - v0) / fine > self.GRID_MAX_LINES:
+            fine *= 10                                  # (seen so slantwise there would be too many lines)
+        coarse = fine * 10
+        f = (px * fine - self.GRID_MIN_PX) / (self.GRID_FULL_PX - self.GRID_MIN_PX) if px > 0 else 1.0
+        fade = min(max(f, 0.0), 1.0)
+        u0, v0 = math.floor(u0 / coarse) * coarse, math.floor(v0 / coarse) * coarse
+        u1, v1 = math.ceil(u1 / coarse) * coarse, math.ceil(v1 / coarse) * coarse
+
+        def lines(step, skip=None):
+            uu = np.arange(u0, u1 + step * 0.5, step)
+            vv = np.arange(v0, v1 + step * 0.5, step)
+            if skip:                                    # (not where a coarse line is drawn already)
+                uu = uu[np.abs(uu / skip - np.round(uu / skip)) > 1e-6]
+                vv = vv[np.abs(vv / skip - np.round(vv / skip)) > 1e-6]
+            a = np.stack([np.stack([uu, np.full_like(uu, v0)], 1), np.stack([uu, np.full_like(uu, v1)], 1)], 1)
+            b = np.stack([np.stack([np.full_like(vv, u0), vv], 1), np.stack([np.full_like(vv, u1), vv], 1)], 1)
+            return np.concatenate([a.reshape(-1, 2, 2), b.reshape(-1, 2, 2)])
+
+        out = []
+        major = lines(coarse)
+        if len(major):
+            out.append((major, self.GRID_ALPHA))
+        if fade > 0.0 and (u1 - u0) / fine + (v1 - v0) / fine <= self.GRID_MAX_LINES:
+            minor = lines(fine, skip=coarse)
+            if len(minor):
+                out.append((minor, self.GRID_ALPHA * fade))
+        return out
+
+    def grid_lines(self, vp):
+        """All the sketch grid's lines that are drawn, as (n, 2, 2) sketch-plane end points (see grid_layers), or None
+        if there's nothing to draw."""
+        layers = [g for g, a in self.grid_layers(vp) if a > 0]
+        return np.concatenate(layers) if layers else None
 
     # What's drawn for a sketch is worked out when something about it changes, then kept: turning, moving and zooming
     # the view only place it anew. The key is everything it's worked out from, so nothing has to say it changed.
@@ -3775,9 +3820,8 @@ class Sketcher:
         GL.glDisable(GL.GL_LIGHTING)
         # faint sketch plane grid, over all of the plane that's on screen (#108)
         GL.glLineWidth(1)
-        GL.glColor4f(0.3, 0.45, 0.7, 0.10)
-        grid = self.grid_lines(vp)
-        if grid is not None:
+        for grid, alpha in self.grid_layers(vp):
+            GL.glColor4f(0.3, 0.45, 0.7, alpha)
             _gl_draw(GL.GL_LINES, self.world_many(grid.reshape(-1, 2)))
         self._draw_images_gl()
         curves, virtual, points = self._kept("gl", self._state(), self._gl_shapes)
