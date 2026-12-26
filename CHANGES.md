@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+- **Angular dimensions, and linear dimensions from a circle's centre**: in a drawing, *Dimension* on two edges that
+  aren't parallel now makes the angle between them — click the two edges, then click where the arc should go; the
+  arc and its value in degrees are for the side you clicked on (the acute angle, or its supplement to 180°), and
+  the dimension follows the model when the part changes, like the others. And a circle picked first no longer
+  settles for a diameter or radius at once: click a second point, circle or edge instead, and you get a linear
+  dimension from the circle's centre — horizontal, vertical or aligned, as you place it. Clicking empty space
+  after a circle still gives its diameter (or radius, for an arc), as before.
 - **Blank drawings — an empty sheet, with no model behind it**: in *New drawing*, under **No model**, choose
   **Blank drawing — empty sheet**. Before, a drawing could only be made from an open Part Studio or Assembly, and
   with none open FreeShape stopped with "Make (or open) a part or an assembly first". A blank drawing has the sheet
