@@ -11,7 +11,7 @@ from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QFontMetricsF, QImage
                            QPainterPath, QPdfWriter, QPen, QPolygonF, QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QStyleFactory,
+                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import drawing as DW
@@ -811,7 +811,6 @@ SURF_VALUES = ["Ra 0.1", "Ra 0.2", "Ra 0.4", "Ra 0.8", "Ra 1.6", "Ra 3.2", "Ra 6
                "Rz 6.3", "Rz 12.5", "Rz 25", "Rz 50"]
 SURF_SYMBOLS = [("No treatment specified", "basic"), ("Material removal required", "remove"),
                 ("Material removal prohibited", "nop")]
-_SPIN_FIX = "QDoubleSpinBox { padding-right: 2px; }"
 
 
 class SurfaceFinishDialog(QDialog):
@@ -845,11 +844,8 @@ class SurfaceFinishDialog(QDialog):
         self.height.setDecimals(1)
         self.height.setValue(float(a.get("height", 8.0) or 8.0))
         self.height.setToolTip("Symbol height on the paper, in millimetres")
-        fusion = QStyleFactory.create("Fusion")
         for sb in (self.angle, self.height):
-            if fusion is not None:
-                sb.setStyle(fusion)
-            #sb.setStyleSheet(_SPIN_FIX)  # removed to fix arrow display issue
+            sb.setMinimumWidth(110)
         f.addRow("Value", self.value)
         f.addRow("Custom value", self.custom)
         f.addRow("Symbol type", self.symbol)
@@ -1493,8 +1489,8 @@ class DrawingController:
                 if L2 > 1e-18:
                     a["t"] = float(np.clip(((P - A) @ AB) / L2, 0.0, 1.0))
                     d["moved"] = True
-                    doc._by_owner = None
                     doc.dirty = True
+                    doc.changed(notify=False)
                     self.canvas.update()
             return
         delta = P - d["start"]
