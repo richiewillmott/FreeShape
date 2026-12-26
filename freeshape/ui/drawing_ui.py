@@ -516,7 +516,7 @@ class DrawingPanel(QWidget):
             else:
                 g = doc.dim_geometry(a)
                 label = doc.dim_text(a, g[2]) if g else "?"
-                if any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b", "b2")):
+                if any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "a2", "b", "b2")):
                     label += "  (lost its edge)"
                 ic = "dim"
             it = QTreeWidgetItem([label])
@@ -748,7 +748,8 @@ class DimDialog(QDialog):
         self.setWindowTitle("Dimension")
         g = doc.dim_geometry(a)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel(f"Measured: <b>{DW.fmt_value(g[2], 4) if g else '?'}</b> mm"))
+        unit = "°" if a["type"] == "ang" else "mm"
+        lay.addWidget(QLabel(f"Measured: <b>{DW.fmt_value(g[2], 4) if g else '?'}</b> {unit}"))
         f = QFormLayout()
         self.dp = _combo([("Automatic", None)] + [(str(i), i) for i in range(0, 5)], a.get("dp"))
         self.prefix = QLineEdit(a.get("prefix", ""))
@@ -948,8 +949,9 @@ class DrawingController:
         self._place = kw.get("place")
         self.hint = {
             "select": "",
-            "dim": "Dimension: click an edge, a circle, or two points (corners / hole centres) — then click "
-                   "where it should go. Esc to stop.",
+            "dim": "Dimension: click an edge, a circle (Ø/R, or click a second point, circle or edge for a linear "
+                   "distance from its centre), two points (corners / hole centres), or two edges (the angle "
+                   "between them) — then click where it should go. Esc to stop.",
             "note": "Note: click where the note should go.",
             "projected": "Projected view: click the view to project from.",
             "place": "Click on the sheet to place the view. Esc to cancel.",
@@ -1638,8 +1640,8 @@ class DrawingController:
             self._create_dim(P)                 # placement click
             return
         if s is None:
-            if len(picks) == 1 and picks[0]["type"] == "line":
-                self._create_dim(P)             # one edge, then empty space: its length
+            if len(picks) == 1 and picks[0]["type"] in ("line", "circle"):
+                self._create_dim(P)             # one edge / circle, then empty space: its length / Ø or R
             return
         if picks and s.get("view") != picks[0].get("view"):
             self.flash("Both ends of a dimension have to be in the same view")
@@ -1650,10 +1652,16 @@ class DrawingController:
                 self.flash("That curve isn't a circle facing this view — pick its centre or edges instead")
                 return
             if not picks:
-                picks.append({**s, "ready": True})
-            else:
-                picks.append({"type": "point", "view": s["view"], "kind": "centre", "p": s["p"], "xy": s["c"],
-                              "r": s["r"], "i": s["i"], "n": s["n"], "ready": True})
+                picks.append(s)       # not ready yet: a second click on a point / circle / edge makes it a
+                self.hint = "Click where the diameter should go — or click a second point, circle or edge " \
+                            "for a linear distance from this circle's centre."
+                self.canvas.update()
+                return
+            if picks[0].get("p") is not None and np.linalg.norm(
+                    np.asarray(s["p"], float) - np.asarray(picks[0]["p"], float)) < 1e-9:
+                return                # the same centre again
+            picks.append({"type": "point", "view": s["view"], "kind": "centre", "p": s["p"], "xy": s["c"],
+                          "r": s["r"], "i": s["i"], "n": s["n"], "ready": True})
             self.hint = place
         elif s["type"] == "line":
             if not picks:
@@ -1662,10 +1670,16 @@ class DrawingController:
                             "or a point."
             else:
                 if picks[0]["type"] == "line":
-                    d1 = DW._unit(np.asarray(picks[0]["b"]) - picks[0]["a"])
-                    d2 = DW._unit(np.asarray(s["b"]) - s["a"])
+                    a1, b1 = np.asarray(picks[0]["a"], float), np.asarray(picks[0]["b"], float)
+                    a2, b2 = np.asarray(s["a"], float), np.asarray(s["b"], float)
+                    if np.allclose(a1, a2) and np.allclose(b1, b2) or np.allclose(a1, b2) and np.allclose(b1, a2):
+                        return        # the same edge again
+                    d1 = DW._unit(b1 - a1)
+                    d2 = DW._unit(b2 - a2)
                     if abs(d1[0] * d2[1] - d1[1] * d2[0]) > 1e-3:
-                        self.flash("Those edges aren't parallel — pick parallel edges (angles aren't supported yet)")
+                        picks.append({**s, "ready": True})   # not parallel: the angle between the two edges
+                        self.hint = "Click where the angle arc should go (on the side whose angle you want)."
+                        self.canvas.update()
                         return
                 picks.append({**s, "ready": True})
                 self.hint = place
@@ -1674,7 +1688,8 @@ class DrawingController:
                 picks.append(s)
                 self.hint = "Now click a second point or an edge."
             else:
-                if picks[0]["type"] == "point" and np.linalg.norm(np.asarray(s["p"]) - np.asarray(picks[0]["p"])) < 1e-9:
+                if picks[0]["type"] in ("point", "circle") and picks[0].get("p") is not None and \
+                        np.linalg.norm(np.asarray(s["p"], float) - np.asarray(picks[0]["p"], float)) < 1e-9:
                     return
                 picks.append({**s, "ready": True})
                 self.hint = place
@@ -1685,11 +1700,18 @@ class DrawingController:
         picks = self._picks
         if not picks:
             return None
-        if not picks[-1].get("ready") and not (len(picks) == 1 and picks[0]["type"] == "line"):
+        if not picks[-1].get("ready") and not (len(picks) == 1 and picks[0]["type"] in ("line", "circle")):
             return None
         v = self.doc.view(picks[0]["view"])
-        end = lambda pk: {"kind": pk["kind"], "p": [float(c) for c in pk["p"]], "i": pk.get("i"), "n": pk.get("n"),
-                          **({"r": float(pk["r"])} if pk.get("kind") == "centre" and pk.get("r") else {})}
+
+        def end(pk):
+            if pk["type"] == "circle":       # a circle picked by its edge contributes its centre
+                return {"kind": "centre", "p": [float(c) for c in pk["p"]], "r": float(pk["r"]),
+                        "i": pk.get("i"), "n": pk.get("n")}
+            return {"kind": pk["kind"], "p": [float(c) for c in pk["p"]], "i": pk.get("i"), "n": pk.get("n"),
+                    **({"r": float(pk["r"])} if pk.get("kind") == "centre" and pk.get("r") else {})}
+
+        xy = lambda pk: np.asarray(pk["xy"] if pk["type"] == "point" else pk["c"], float)
         a = {"view": v["id"], "pos": [float(P[0]), float(P[1])]}
         first = picks[0]
         if len(picks) == 1 and first["type"] == "circle":
@@ -1703,6 +1725,13 @@ class DrawingController:
             a.update(type="lin", a=A, b=B, orient=self._orient(xa, xb, P))
             return a
         second = picks[1]
+        if first["type"] == "line" and second["type"] == "line":
+            d1 = DW._unit(np.asarray(first["b"], float) - np.asarray(first["a"], float))
+            d2 = DW._unit(np.asarray(second["b"], float) - np.asarray(second["a"], float))
+            if abs(d1[0] * d2[1] - d1[1] * d2[0]) > 1e-3:      # two edges at an angle to each other
+                a.update(type="ang", a=dict(first["p3"][0]), a2=dict(first["p3"][1]),
+                         b=dict(second["p3"][0]), b2=dict(second["p3"][1]))
+                return a
         if "line" in (first["type"], second["type"]):
             # a point (or the end of the other edge) and an edge: the square distance to that edge
             line, other = (second, first) if second["type"] == "line" else (first, second)
@@ -1712,7 +1741,7 @@ class DrawingController:
                 a["prefix"] = "Ø"            # the two outline edges of a round part: it's a diameter
             return a
         a.update(type="lin", a=end(first), b=end(second),
-                 orient=self._orient(np.asarray(first["xy"]), np.asarray(second["xy"]), P))
+                 orient=self._orient(xy(first), xy(second), P))
         return a
 
     def _is_cylinder_width(self, v, l1, l2):
@@ -1895,7 +1924,7 @@ class DrawingController:
             if self._snap is not None and not (self._picks and self._picks[-1].get("ready")):  # what a click picks
                 self._draw_pick(p, self._snap, z, HOVER)
             placing = self._picks and (self._picks[-1].get("ready") or (
-                len(self._picks) == 1 and self._picks[0]["type"] == "line" and self._snap is None))
+                len(self._picks) == 1 and self._picks[0]["type"] in ("line", "circle") and self._snap is None))
             if P is not None and placing:
                 a = self._spec(P)
                 if a is not None:

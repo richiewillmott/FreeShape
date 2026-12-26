@@ -22,6 +22,7 @@ circle's centre / radius) and re-found on the current model each time, so they s
 from __future__ import annotations
 
 import base64
+import bisect
 import copy
 import json
 import math
@@ -1033,7 +1034,7 @@ class DrawingDoc:
     def _reattach(self):
         """After the model changed: move each dimension end onto its feature in the new model."""
         for a in self.annots:
-            for k in ("a", "b", "b2"):
+            for k in ("a", "a2", "b", "b2"):
                 end = a.get(k)
                 if not isinstance(end, dict):
                     continue
@@ -1103,13 +1104,33 @@ class DrawingDoc:
             C = P(a["a"])
             r = float(a["a"].get("r", 1.0))
             return (t, (C, r * self.view_scale(v)), (2 * r if t == "dia" else r))
+        if t == "ang":
+            A1, A2 = P(a["a"]), P(a["a2"])
+            B1, B2 = P(a["b"]), P(a["b2"])
+            d1, d2 = _unit(A2 - A1), _unit(B2 - B1)
+            det = float(d1[0] * d2[1] - d1[1] * d2[0])
+            if abs(det) < 1e-9:
+                return None
+            # where the two edges meet, on paper; the arc goes in the region the placement point is in, so the
+            # angle shown is the one between the two rays on that side (the acute one, or its supplement)
+            tt = float((B1 - A1)[0] * d2[1] - (B1 - A1)[1] * d2[0]) / det
+            X = A1 + d1 * tt
+            pos = np.asarray(a.get("pos", [0.0, 0.0]), float)
+            R = max(float(np.linalg.norm(pos - X)), 2.0)
+            rays = sorted({float(np.mod(math.atan2(d[1], d[0]), 2 * math.pi)) for d in (d1, -d1, d2, -d2)})
+            pa = float(np.mod(math.atan2((pos - X)[1], (pos - X)[0]), 2 * math.pi)) if np.linalg.norm(pos - X) > 1e-9 else rays[0]
+            i = bisect.bisect_right(rays, pa) - 1
+            lo_r = rays[i]
+            hi_r = rays[i + 1] if i + 1 < len(rays) else rays[0] + 2 * math.pi
+            return ("ang", (X, R, lo_r, hi_r), math.degrees(hi_r - lo_r))
         return None
 
     def dim_text(self, a, value):
         if a.get("text"):
             return a["text"]
         pre = {"dia": "Ø", "rad": "R"}.get(a["type"], "")
-        return f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{a.get('suffix', '')}"
+        suf = "°" if a["type"] == "ang" else ""
+        return f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{suf}{a.get('suffix', '')}"
 
     # ------------------------------------------------------------------ building the picture
     def items(self):
@@ -1456,7 +1477,7 @@ class DrawingDoc:
         if g is None:
             return
         kind, data, value = g
-        lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b", "b2"))
+        lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "a2", "b", "b2"))
         layer = "DIM_LOST" if lost else "DIM"
         own = a["id"]
         text = self.dim_text(a, value)
@@ -1504,6 +1525,24 @@ class DrawingDoc:
                 at = A2 + sd * t
             at = at + up * 0.8
             out.append(("text", layer, own, tuple(at), text, TEXT_H, ang, "center", "bottom"))
+            return
+        if kind == "ang":
+            X, R, lo_r, hi_r = data
+            X = np.asarray(X, float)
+            for ray_a in (lo_r, hi_r):            # extension lines from the corner out to the arc, past it a little
+                d = np.array([math.cos(ray_a), math.sin(ray_a)])
+                out.append(("line", layer, own, tuple(X + d * GAP), tuple(X + d * (R + OVERSHOOT))))
+            nseg = max(8, int(math.degrees(hi_r - lo_r) / 3))
+            pts = [tuple(X + R * np.array([math.cos(t), math.sin(t)])) for t in np.linspace(lo_r, hi_r, nseg + 1)]
+            out.append(("poly", layer, own, pts))
+            for ray_a, sgn in ((lo_r, -1.0), (hi_r, 1.0)):     # arrowheads on the arc, pointing along it
+                tang = np.array([-math.sin(ray_a), math.cos(ray_a)]) * sgn
+                self._arrow(out, own, X + R * np.array([math.cos(ray_a), math.sin(ray_a)]), tang)
+            mid = (lo_r + hi_r) / 2
+            tang = np.array([-math.sin(mid), math.cos(mid)])
+            at = X + R * np.array([math.cos(mid), math.sin(mid)]) \
+                + np.array([math.cos(mid), math.sin(mid)]) * 0.8
+            out.append(("text", layer, own, tuple(at), text, TEXT_H, self._reading_angle(tang), "center", "bottom"))
             return
         C, R = data
         C = np.asarray(C, float)
@@ -1769,6 +1808,8 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
                 at = {"layer": it[1]}
                 if it[0] == "line":
                     msp.add_line(S(it[3]), S(it[4]), dxfattribs=at)
+                elif it[0] == "poly":            # an angular dimension's arc
+                    msp.add_lwpolyline([S(q) for q in it[3]], dxfattribs=at)
                 elif it[0] == "tri":
                     msp.add_solid([S(it[3]), S(it[4]), S(it[5])], dxfattribs=at)
                 elif it[0] == "text":
@@ -1786,7 +1827,7 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
     if g is None:
         return
     kind, data, value = g
-    lost = any(isinstance(a.get(x), dict) and a[x].get("lost") for x in ("a", "b", "b2"))
+    lost = any(isinstance(a.get(x), dict) and a[x].get("lost") for x in ("a", "a2", "b", "b2"))
     ov = {"dimlfac": 1.0 if full_size else 1.0 / vs, "dimtxt": TEXT_H * k, "dimasz": ARROW_L * k,
           "dimexo": GAP * k, "dimexe": OVERSHOOT * k, "dimgap": 0.8 * k, "dimtad": 1, "dimtih": 0, "dimtoh": 0,
           "dimtxsty": "Standard", "dimclrd": 0, "dimclre": 0, "dimclrt": 0, "dimdsep": ord("."),
