@@ -4621,10 +4621,16 @@ class MainWindow(QMainWindow):
         g.source = None if blank else dict(src)      # a blank drawing has no model behind it
         g.sheet.update(size=dlg.size.currentData(), portrait=bool(dlg.orient.currentData()),
                        projection=dlg.proj.currentData())
+        if dlg.size.currentData() == "custom":
+            g.sheet["custom_w"] = float(dlg.custom_w.value())
+            g.sheet["custom_h"] = float(dlg.custom_h.value())
         g.title.update(drawn=dlg.drawn.text().strip(), company=dlg.company.text().strip(), title=g.name)
         for k, v in (("dwg_size", g.sheet["size"]), ("dwg_proj", g.sheet["projection"]),
                      ("dwg_drawn", g.title["drawn"]), ("dwg_company", g.title["company"])):
             self.settings.setValue(k, v)
+        if g.sheet["size"] == "custom":
+            self.settings.setValue("dwg_custom_w", g.sheet["custom_w"])
+            self.settings.setValue("dwg_custom_h", g.sheet["custom_h"])
         g.resolver = self._resolve_drawing_source
         g.hlr_async = self.dwg.request_exact
         QApplication.setOverrideCursor(Qt.WaitCursor)

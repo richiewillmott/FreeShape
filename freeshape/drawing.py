@@ -38,7 +38,14 @@ FILE_FORMAT = "freeshape-drawing"
 FILE_VERSION = 1
 
 SHEETS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0), "A1": (841.0, 594.0),
-          "A0": (1189.0, 841.0)}
+          "A0": (1189.0, 841.0),
+          "A0x2": (1189.0, 1682.0), "A0x3": (1189.0, 2523.0),
+          "A1x3": (841.0, 1783.0), "A1x4": (841.0, 2378.0),
+          "A2x3": (594.0, 1261.0), "A2x4": (594.0, 1682.0), "A2x5": (594.0, 2102.0),
+          "A3x3": (420.0, 891.0), "A3x4": (420.0, 1189.0), "A3x5": (420.0, 1486.0),
+          "A3x6": (420.0, 1783.0), "A3x7": (420.0, 2080.0),
+          "A4x3": (297.0, 630.0), "A4x4": (297.0, 841.0), "A4x5": (297.0, 1051.0),
+          "A4x6": (297.0, 1261.0), "A4x7": (297.0, 1471.0)}
 SCALES = [10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01]
 DIRECTIONS = {
     # name: (direction from the part towards the viewer, up)
@@ -506,7 +513,11 @@ class DrawingDoc:
 
     # ------------------------------------------------------------------ sheet geometry
     def sheet_size(self):
-        w, h = SHEETS.get(self.sheet.get("size", "A3"), SHEETS["A3"])
+        if self.sheet.get("size") == "custom":
+            w = float(self.sheet.get("custom_w", 297.0))
+            h = float(self.sheet.get("custom_h", 210.0))
+        else:
+            w, h = SHEETS.get(self.sheet.get("size", "A3"), SHEETS["A3"])
         return (h, w) if self.sheet.get("portrait") else (w, h)
 
     def view_scale(self, v):
@@ -1254,6 +1265,8 @@ class DrawingDoc:
         if key == "scale":
             return scale_label(float(self.sheet.get("scale", 1.0)))
         if key == "size":
+            if self.sheet.get("size") == "custom":
+                return "Custom"
             return self.sheet.get("size", "A3")
         if key == "title" and not self.title.get("title"):
             return self.name

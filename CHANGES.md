@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+- **Custom sheet sizes and larger formats in drawings**: *Sheet and title block* (and New drawing) now offer a
+  **Custom** size — enter the width and height in millimetres yourself (10–5000 mm) — alongside the standard
+  sheets. The sheet takes the custom size, portrait works as usual, and the title block shows *Custom*. The
+  custom size is remembered in the drawing file and in the settings, so New drawing defaults to it. Large-format
+  sizes are also in the list — A0x2, A0x3, A1x3, A1x4, A2x3, A2x4, A2x5, A3x3 through A3x7 and A4x3 through A4x7 —
+  where the pair of numbers is the sheet's length and height in millimetres (e.g. A3x4 is 420 × 1189 mm).
+
 - **Angular dimensions, and linear dimensions from a circle's centre**: in a drawing, *Dimension* on two edges that
   aren't parallel now makes the angle between them — click the two edges, then click where the arc should go; the
   arc and its value in degrees are for the side you clicked on (the acute angle, or its supplement to 180°), and
