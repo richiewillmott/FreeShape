@@ -1151,6 +1151,57 @@ class DrawingDoc:
         suf = "°" if a["type"] == "ang" else ""
         return f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{suf}{a.get('suffix', '')}"
 
+    def dim_text_anchor(self, a):
+        """Paper position, angle and text of a dimension's text label (as drawn)."""
+        g = self.dim_geometry(a)
+        if g is None:
+            return None
+        kind, data, value = g
+        text = self.dim_text(a, value)
+        pos = np.asarray(a.get("pos", [0.0, 0.0]), float)
+        off = np.asarray(a.get("text_off", [0.0, 0.0]), float)
+        if kind == "lin":
+            A, B, o = data
+            A, B = np.asarray(A, float), np.asarray(B, float)
+            u = np.array([1.0, 0.0]) if o == "h" else np.array([0.0, 1.0]) if o == "v" else _unit(B - A)
+            if np.linalg.norm(B - A) < 1e-9 and o not in ("h", "v"):
+                u = np.array([1.0, 0.0])
+            n = np.array([-u[1], u[0]])
+            A2 = A + n * float((pos - A) @ n)
+            B2 = B + n * float((pos - B) @ n)
+            span = B2 - A2
+            Ls = float(np.linalg.norm(span))
+            sd = span / Ls if Ls > 1e-9 else u
+            ang = self._reading_angle(sd)
+            rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+            up = np.array([-rd[1], rd[0]])
+            t = float((pos - A2) @ sd)
+            at = (A2 + B2) / 2 if 0 <= t <= Ls else A2 + sd * t
+            at = at + up * 0.8
+            return at + off, ang, text
+        if kind == "ang":
+            X, R, lo_r, hi_r = data
+            X = np.asarray(X, float)
+            mid = (lo_r + hi_r) / 2
+            tang = np.array([-math.sin(mid), math.cos(mid)])
+            at = X + R * np.array([math.cos(mid), math.sin(mid)]) \
+                + np.array([math.cos(mid), math.sin(mid)]) * 0.8
+            return at + off, self._reading_angle(tang), text
+        C, R = data
+        C = np.asarray(C, float)
+        dv = pos - C
+        dist = float(np.linalg.norm(dv))
+        u = dv / dist if dist > 1e-9 else np.array([0.7071, 0.7071])
+        tw = len(text) * TEXT_H * 0.62
+        if dist > R + 0.5:
+            right = 1.0 if u[0] >= 0 else -1.0
+            at = np.array([pos[0] + right * (tw / 2 + 1), pos[1] + 0.8])
+            return at + off, 0.0, text
+        ang = self._reading_angle(u)
+        rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+        up = np.array([-rd[1], rd[0]])
+        return pos + up * 0.8 + off, ang, text
+
     # ------------------------------------------------------------------ building the picture
     def items(self):
         if self._items is None:
@@ -1564,6 +1615,7 @@ class DrawingDoc:
         own = a["id"]
         text = self.dim_text(a, value)
         pos = np.asarray(a.get("pos", [0, 0]), float)
+        off = np.asarray(a.get("text_off", [0.0, 0.0]), float)
         if kind == "lin":
             A, B, o = data
             A, B = np.asarray(A, float), np.asarray(B, float)
@@ -1605,7 +1657,7 @@ class DrawingDoc:
                 at = (A2 + B2) / 2
             else:
                 at = A2 + sd * t
-            at = at + up * 0.8
+            at = at + up * 0.8 + off
             out.append(("text", layer, own, tuple(at), text, TEXT_H, ang, "center", "bottom"))
             return
         if kind == "ang":
@@ -1623,7 +1675,7 @@ class DrawingDoc:
             mid = (lo_r + hi_r) / 2
             tang = np.array([-math.sin(mid), math.cos(mid)])
             at = X + R * np.array([math.cos(mid), math.sin(mid)]) \
-                + np.array([math.cos(mid), math.sin(mid)]) * 0.8
+                + np.array([math.cos(mid), math.sin(mid)]) * 0.8 + off
             out.append(("text", layer, own, tuple(at), text, TEXT_H, self._reading_angle(tang), "center", "bottom"))
             return
         C, R = data
@@ -1646,8 +1698,8 @@ class DrawingDoc:
             right = 1.0 if u[0] >= 0 else -1.0
             sh_end = pos + np.array([right * (tw + 2), 0.0])
             out.append(("line", layer, own, tuple(pos), tuple(sh_end)))
-            out.append(("text", layer, own, (pos[0] + right * (tw / 2 + 1), pos[1] + 0.8), text, TEXT_H, 0.0,
-                        "center", "bottom"))
+            out.append(("text", layer, own, tuple(np.array([pos[0] + right * (tw / 2 + 1), pos[1] + 0.8]) + off),
+                        text, TEXT_H, 0.0, "center", "bottom"))
         else:
             if kind == "dia":
                 E2 = C - u * R
@@ -1660,7 +1712,7 @@ class DrawingDoc:
             ang = self._reading_angle(u)
             rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
             up = np.array([-rd[1], rd[0]])
-            out.append(("text", layer, own, tuple(pos + up * 0.8), text, TEXT_H, ang, "center", "bottom"))
+            out.append(("text", layer, own, tuple(pos + up * 0.8 + off), text, TEXT_H, ang, "center", "bottom"))
 
     # ------------------------------------------------------------------ files
     def to_json(self, embed=True):

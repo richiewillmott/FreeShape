@@ -1336,6 +1336,31 @@ class DrawingController:
                 return v["id"]
         return None
 
+    def _dim_text_hit(self, x, y):
+        """The annotation id whose dimension text is under the mouse (else None)."""
+        doc = self.doc
+        P = self.canvas.to_paper(x, y)
+        tol = 3.0 / self.canvas.z
+        for a in reversed(doc.annots):
+            if a.get("type") in ("note", "surf", "bom", "balloon", "section", "detail"):
+                continue
+            anch = doc.dim_text_anchor(a)
+            if anch is None:
+                continue
+            at, ang, text = anch
+            L = len(text) * DW.TEXT_H * 0.62
+            w = max(L / 2 + 1.0, 2.0)
+            h = DW.TEXT_H * 0.9
+            rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+            up = np.array([-rd[1], rd[0]])
+            d = P - at
+            # text is drawn with ha="center", va="bottom": local coords along the text
+            dx = float(d @ rd)
+            dy = float(d @ up)
+            if abs(dx) <= w and -1.0 <= dy <= h:
+                return a["id"]
+        return None
+
     def _view_at(self, P, pad=8.0):
         doc = self.doc
         for v in reversed(doc.views):
@@ -1488,7 +1513,8 @@ class DrawingController:
         if self.tool == "dim":
             self._dim_click(x, y, P)
             return
-        hit = self._hit(x, y)
+        text_id = self._dim_text_hit(x, y)
+        hit = text_id if text_id is not None else self._hit(x, y)
         mods = e.modifiers()
         if hit is None:
             if not (mods & (Qt.ShiftModifier | Qt.ControlModifier)):
@@ -1506,7 +1532,14 @@ class DrawingController:
         target = doc.view(hit) or doc.annot(hit)
         movable = isinstance(target, dict) and (doc.view(hit) is not None or "pos" in target
                                                 or target.get("type") == "surf")
-        if movable:
+        if text_id is not None:
+            a = doc.annot(text_id)
+            if a is not None and "pos" in a:
+                self._drag = {"id": text_id, "text": True, "start": P,
+                              "start_off": list(a.get("text_off", [0.0, 0.0])), "snap": doc._snapshot(), "moved": False}
+            else:
+                self._drag = None
+        elif movable:
             self._drag = {"id": hit, "start": P, "delta": np.zeros(2), "snap": doc._snapshot(), "moved": False}
         else:
             self._drag = None
@@ -1518,6 +1551,15 @@ class DrawingController:
         if d is None or doc is None or not moved:
             return
         P = self.canvas.to_paper(x, y)
+        if d.get("text"):
+            a = doc.annot(d["id"])
+            if a is not None:
+                a["text_off"] = (np.asarray(d["start_off"], float) + (P - d["start"])).tolist()
+                d["moved"] = True
+                doc.dirty = True
+                doc.changed(notify=False)
+                self.canvas.update()
+            return
         v = doc.view(d["id"])
         if v is not None:
             delta = P - d["start"]
@@ -1553,9 +1595,11 @@ class DrawingController:
         doc = self.doc
         if d is None or doc is None or not d.get("moved"):
             return set(), (0.0, 0.0)
-        # surface-finish symbols are moved live along their edge (no delta offset)
+        # surface-finish symbols and dimension text are moved live (no delta offset)
         ann = doc.annot(d["id"])
         if ann is not None and ann.get("type") == "surf":
+            return set(), (0.0, 0.0)
+        if d.get("text"):
             return set(), (0.0, 0.0)
         ids = {d["id"]}
         if doc.view(d["id"]) is not None:
@@ -1577,7 +1621,13 @@ class DrawingController:
         if d.get("moved"):
             a = doc.annot(d["id"])
             v = doc.view(d["id"])
-            if a is not None and a.get("type") == "surf":
+            if d.get("text"):
+                # text was moved live during drag; commit the snapshot
+                doc._undo.append(d["snap"])
+                doc._redo.clear()
+                doc.dirty = True
+                doc.notify()
+            elif a is not None and a.get("type") == "surf":
                 # position was updated live during drag (constrained to the edge); commit the snapshot
                 doc._undo.append(d["snap"])
                 doc._redo.clear()
