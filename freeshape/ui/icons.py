@@ -1276,12 +1276,12 @@ def draw(name: str, p: QPainter):
         cx, cy, rr = 6.0, 26.0, 13.0
         p.drawPolyline(QPolygonF([QPointF(cx + rr * math.cos(math.radians(-51 + i * 3)),
                                           cy + rr * math.sin(math.radians(-51 + i * 3))) for i in range(18)]))
-    elif name == "surf_finish":      # surface texture: point on the surface, arm and the value to its right
+    elif name == "surf_finish":      # surface texture: unequal legs (short left, long right) at 60 degrees, arm and the value
         p.setPen(_pen(INK, 1.8))
-        p.drawLine(QPointF(4, 16), QPointF(10, 25))
-        p.drawLine(QPointF(10, 25), QPointF(16, 16))
-        p.drawLine(QPointF(16, 16), QPointF(27, 16))
-        _text(p, "Ra", BLUE, 9, True, QRectF(14, 4, 18, 11))
+        p.drawLine(QPointF(4, 19), QPointF(9, 28))
+        p.drawLine(QPointF(9, 28), QPointF(18, 10))
+        p.drawLine(QPointF(18, 10), QPointF(28, 10))
+        _text(p, "Ra", BLUE, 8, True, QRectF(15, 1, 17, 9))
     elif name == "note":
         p.setPen(_pen(BLUE, 1.6))
         p.drawLine(QPointF(9, 21), QPointF(3, 28))

@@ -1461,8 +1461,15 @@ class DrawingDoc:
     def _surf_items(self, out, a):
         """A surface-finish symbol on an edge: its point sits on the edge at `t` along it (so it follows the edge
         when the model changes), the arm runs to the right (mirrored to the left if `mirror`), and the value
-        (e.g. "Ra 1.6") is written by the arm. `flip` puts it under the edge instead of over it; `angle` rotates
-        the whole symbol around its point (degrees)."""
+        (e.g. "Ra 1.6") is written under the arm, beside the long leg. `flip` puts it under the edge instead of
+        over it; `angle` rotates the whole symbol around its point (degrees).
+
+        The symbol itself follows GOST 2.309 / ISO 1302: two legs of unequal length, each at 60 degrees to the
+        surface (30 degrees from the perpendicular through the point), the long leg twice the height of the short
+        one (ISO heights H2 = 2*H1; `height` here is the long leg's height, as the whole symbol's height before).
+        For "remove" a horizontal bar joins the short leg's top to the long leg at the same height, closing a
+        triangle there while the long leg runs on past it to the arm. For "nop" a circle sits inside the V,
+        tangent to both legs. Mirroring swaps the legs and the arm's side."""
         v = self.view(a.get("view"))
         if v is None or not isinstance(a.get("a"), dict) or not isinstance(a.get("b"), dict):
             return
@@ -1482,25 +1489,31 @@ class DrawingDoc:
         def R(x, y):  # local offset -> paper point, rotated by angle around the symbol point
             return V0 + np.array([ca * x - sa * y, sa * x + ca * y])
 
-        left = R(-sx * 0.577 * h, sy * h)
-        right = R(sx * 0.577 * h, sy * h)
-        arm_end = R(sx * 0.577 * h + sx * 1.4 * h, sy * h)
+        tan30 = 0.5773502691896258               # legs at 60 degrees to the surface: horizontal offset per unit height
+        hs = 0.5 * h                             # short leg's height (the long leg's is h, so H2 = 2*H1)
+        value = str(a.get("value", "Ra 1.6"))
+        text_h = max(2.0, h * 0.45)
+        # the arm (the shelf over the value) runs from the top of the long leg, past the whole value written under it
+        shelf = max(1.4 * h, 0.25 * h + len(value) * text_h * 0.62 + 0.25 * h)
+        short_top = R(-sx * tan30 * hs, sy * hs)
+        long_top = R(sx * tan30 * h, sy * h)
+        arm_end = R(sx * tan30 * h + sx * shelf, sy * h)
         L = lambda p, q: out.append(("line", layer, own, tuple(p), tuple(q)))       # noqa: E731
-        L(left, V0)
-        L(V0, right)
-        L(right, arm_end)
-        if a.get("symbol", "basic") == "remove":   # material removal required: a bar closing the top
-            L(left, right)
-        elif a.get("symbol") == "nop":             # material removal prohibited: a circle inside the V
-            out.append(("circle", layer, own, tuple(R(0.0, sy * 0.36 * h)), 0.27 * h))
+        L(short_top, V0)
+        L(V0, long_top)
+        L(long_top, arm_end)
+        if a.get("symbol", "basic") == "remove":   # removal required: a bar closing the triangle at the short leg's height
+            L(short_top, R(sx * tan30 * hs, sy * hs))
+        elif a.get("symbol") == "nop":             # removal prohibited: a circle inside the V, tangent to both legs
+            r = 0.4 * hs                           # centre on the V's axis at 2r from the point, so it touches both legs
+            out.append(("circle", layer, own, tuple(R(0.0, sy * 2 * r)), r))
         text_ang = float(a.get("angle", 0.0) or 0.0)
-        va = "bottom" if sy > 0 else "top"
+        va = "top" if sy > 0 else "bottom"         # the value hangs under the arm, towards the point
         if sx > 0:
-            tpos, ha = R(0.577 * h + 0.25 * h, sy * h + sy * 0.15 * h), "left"
+            tpos, ha = R(tan30 * h + 0.25 * h, sy * h - sy * 0.12 * h), "left"
         else:
-            tpos, ha = R(-0.577 * h - 0.25 * h, sy * h + sy * 0.15 * h), "right"
-        out.append(("text", layer, own, tuple(tpos), str(a.get("value", "Ra 1.6")),
-                    max(2.0, h * 0.45), text_ang, ha, va))
+            tpos, ha = R(-tan30 * h - 0.25 * h, sy * h - sy * 0.12 * h), "right"
+        out.append(("text", layer, own, tuple(tpos), value, text_h, text_ang, ha, va))
 
     def _note_items(self, out, a):
         lines = str(a.get("text", "")).split("\n")
