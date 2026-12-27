@@ -514,7 +514,9 @@ class DrawingPanel(QWidget):
             elif a["type"] == "balloon":
                 label, ic = f"Balloon {a.get('item')}", "balloon"
             elif a["type"] == "surf":
-                label, ic = f"Surface finish {a.get('value', '')}".rstrip(), "surf_finish"
+                label = "Surface finish" if a.get("symbol") == "nop" else \
+                    f"Surface finish {a.get('value', '')}".rstrip()
+                ic = "surf_finish"
             else:
                 g = doc.dim_geometry(a)
                 label = doc.dim_text(a, g[2]) if g else "?"
@@ -831,6 +833,13 @@ class SurfaceFinishDialog(QDialog):
         self.custom.setPlaceholderText("e.g. Ra 1.6")
         self.value.currentTextChanged.connect(self.custom.setText)   # picking a standard value fills the custom one
         self.symbol = _combo(SURF_SYMBOLS, a.get("symbol", "basic"))
+
+        def _value_enabled(*_a):                   # "material removal prohibited" is drawn with no value at all
+            on = self.symbol.currentData() != "nop"
+            self.value.setEnabled(on)
+            self.custom.setEnabled(on)
+        self.symbol.currentIndexChanged.connect(_value_enabled)
+        _value_enabled()
         self.mirror = QCheckBox("Mirror symbol to the other side")
         self.mirror.setChecked(bool(a.get("mirror")))
         self.angle = QDoubleSpinBox()
