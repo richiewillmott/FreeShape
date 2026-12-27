@@ -25,6 +25,10 @@
   value*, until a field is touched). The *Dimension* button on the drawing toolbar is now a ▾ menu — *Dimension*,
   *Horizontal dimension*, *Vertical dimension* and *Angular dimension* — and the button runs the kind picked
   last, as elsewhere; in Angular mode points, circles and parallel edges are refused with a message instead.
+- **A dimension's text label can be moved on its own**: in a drawing, the text of a dimension (linear, angular,
+  Ø/R) can be grabbed and dragged separately from the dimension itself — click the label and move it; the dimension
+  line and arrows stay put. Dragging the dimension itself (its line or arrows) moves the whole thing, with the text
+  following and keeping its own offset. The label offset is saved with the drawing.
 - **Surface finish symbol on a drawing**: the drawing toolbar has a *Surface finish* tool — click an edge in a view
   to place the symbol, which follows that edge when the model changes. Double-click the symbol (or choose *Surface
   finish settings…* from its menu) to set the value (Ra/Rz presets or a custom value), the symbol type (no treatment
