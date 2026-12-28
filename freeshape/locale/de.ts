@@ -1278,6 +1278,10 @@
         <translation>Teil wählen</translation>
     </message>
     <message>
+        <source>Broken-out section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Sketches ({n})</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1286,11 +1290,27 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Edit broken-out section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete broken-out section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Edit sketch</source>
         <translation>Skizze bearbeiten</translation>
     </message>
     <message>
         <source>Delete sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OK</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2141,6 +2161,18 @@
     <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Detailansicht — einen Bereich einkreisen und größer zeigen</translation>
+    </message>
+    <message>
+        <source>Broken-out section — draw a closed contour on a view, then the depth on a linked view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Broken-out section — a rectangular contour: two opposite corners</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Broken-out section — a circular contour: centre, then the radius</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Note (N)</source>

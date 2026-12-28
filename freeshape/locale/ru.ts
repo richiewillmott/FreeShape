@@ -1278,6 +1278,10 @@
         <translation>Выбрать деталь</translation>
     </message>
     <message>
+        <source>Broken-out section</source>
+        <translation>Местный разрез</translation>
+    </message>
+    <message>
         <source>Sketches ({n})</source>
         <translation>Эскизы ({n})</translation>
     </message>
@@ -1286,12 +1290,28 @@
         <translation>Эскиз ({n} объектов)</translation>
     </message>
     <message>
+        <source>Edit broken-out section</source>
+        <translation>Изменить местный разрез</translation>
+    </message>
+    <message>
+        <source>Delete broken-out section</source>
+        <translation>Удалить местный разрез</translation>
+    </message>
+    <message>
         <source>Edit sketch</source>
         <translation>Редактировать эскиз</translation>
     </message>
     <message>
         <source>Delete sketch</source>
         <translation>Удалить эскиз</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
     </message>
     <message>
         <source>Hide {n} sketches</source>
@@ -2141,6 +2161,18 @@
     <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
+    </message>
+    <message>
+        <source>Broken-out section — draw a closed contour on a view, then the depth on a linked view</source>
+        <translation>Местный разрез — нарисуйте замкнутый контур на виде, затем глубину на связанном виде</translation>
+    </message>
+    <message>
+        <source>Broken-out section — a rectangular contour: two opposite corners</source>
+        <translation>Местный разрез — прямоугольный контур: два противоположных угла</translation>
+    </message>
+    <message>
+        <source>Broken-out section — a circular contour: centre, then the radius</source>
+        <translation>Местный разрез — круговой контур: центр, затем радиус</translation>
     </message>
     <message>
         <source>Note (N)</source>

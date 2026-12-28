@@ -3,6 +3,13 @@
 
 ## Unreleased
 
+- **Broken-out (local) sections in drawings**: draw a closed contour on a view — freehand spline, rectangle or
+  circle — then pick the depth on a linked view, where the cutting plane follows the mouse (snapping to corners,
+  edges and centres, or type the distance from the front face). Inside the contour the material is removed down
+  to that plane, the cut faces are hatched, and the boundary is the usual thin wavy line; no separate view is
+  created. Double-click the boundary to change the contour or depth, Delete removes it, and several can live on
+  one view. They survive saving, reopening and model edits, and print/export (PDF, DXF) as shown.
+
 - **Sketches straight on the drawing sheet**: the drawing toolbar's **+** menu starts a 2D sketch right on the
   sheet — *Line, Circle, Polyline, Rectangle, 3-point arc, Ellipse, Spline, Polygon, Point* — with *Move, Copy,
   Rotate, Mirror, Scale, Offset, Trim, Extend, Erase, Fillet, Chamfer, Array* and *Dimension* inside it. It edits
