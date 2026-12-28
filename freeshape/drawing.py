@@ -1697,6 +1697,9 @@ class DrawingDoc:
                     out.append(("text", "BEND", v["id"], tuple(mid), lab, 2.5, ang, "center", "bottom"))
         if v.get("type") == "section" and v.get("cut"):
             self._hatch_items(out, v, T)
+        for bo in v.get("breakouts") or []:
+            self._breakout_hatch_items(out, v, T, bo)
+            out.append(("poly", "BREAKOUT", v["id"], self.breakout_boundary_paper(v, bo)))
         for ch in self.views:
             if ch.get("parent") != v["id"]:
                 continue
@@ -1728,6 +1731,77 @@ class DrawingDoc:
             off = spacing * (0.5 if i % 3 == 2 else 0.0)
             for f in fs:
                 for P, Q in K.hatch_segments(f, np.asarray(p0) + across * off, along, across, spacing):
+                    out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
+
+    def breakout_boundary_paper(self, v, bo):
+        """The broken-out boundary on paper: the contour with a thin freehand wave along it (ISO 128), as a
+        closed polyline of paper points (last point repeats the first)."""
+        pts = [np.asarray(self.to_paper(v, q), float) for q in self.breakout_uv_points(bo)]
+        if len(pts) < 3:
+            return [tuple(q) for q in pts]
+        closed = pts + [pts[0]]
+        seg = [float(np.linalg.norm(b - a)) for a, b in zip(closed, closed[1:])]
+        total = sum(seg)
+        if total < 1e-9:
+            return [tuple(q) for q in pts]
+        step = 1.5
+        n = max(24, int(total / step))
+        out = []
+        edges = np.array(closed, float)
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        for i in range(n):
+            s = total * i / n
+            k = int(np.searchsorted(cum, s, side="right") - 1)
+            k = min(k, len(seg) - 1)
+            a, b = edges[k], edges[k + 1]
+            L = seg[k] or 1.0
+            q = a + (b - a) * ((s - cum[k]) / L)
+            tang = (b - a) / L
+            nrm = np.array([-tang[1], tang[0]])
+            q = q + nrm * (0.6 * math.sin(2 * math.pi * s / 6.0))     # ~0.6 mm wave, 6 mm along
+            out.append(tuple(q))
+        out.append(out[0])
+        return out
+
+    def _bo_contains(self, bo, uv):
+        """Is view point `uv` (model units) inside a breakout contour?"""
+        c = bo.get("contour") or {}
+        q = np.asarray(uv, float)
+        if c.get("kind") == "circle":
+            return float(np.linalg.norm(q - np.asarray(c["c"], float))) <= float(c["r"]) + 1e-9
+        P = np.asarray(self.breakout_uv_points(bo), float)
+        if not len(P):
+            return False
+        x, y = q
+        inside = False
+        for (x1, y1), (x2, y2) in zip(P, np.roll(P, -1, axis=0)):
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-300) + x1:
+                inside = not inside
+        return inside
+
+    def _breakout_hatch_items(self, out, v, T, bo):
+        """Hatch a broken-out section's cut faces: the faces created by the cut in its depth plane, inside the
+        contour only (a model face that happens to lie in that plane outside the contour stays unhatched)."""
+        r, u, d = self.axes(v)
+        spacing = 2.5 / self.view_scale(v)
+        s = float(bo["depth_ref"]["s"])
+        p0 = d * s
+        try:
+            groups = K.section_faces(self.view_shape(v), p0, d)
+        except Exception:
+            return
+        for i, fs in enumerate(groups):
+            along = _unit(r + u) if i % 2 == 0 else _unit(r - u)
+            across = _unit(np.cross(d, along))
+            off = spacing * (0.5 if i % 3 == 2 else 0.0)
+            for f in fs:
+                try:
+                    cen = K.interior_point(f)
+                except Exception:
+                    continue
+                if not self._bo_contains(bo, self.project(v, cen)):
+                    continue
+                for P, Q in K.hatch_segments(f, p0 + across * off, along, across, spacing):
                     out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
 
     def _cut_line_items(self, out, parent, sec):
@@ -2118,6 +2192,7 @@ LAYER_STYLE = {
     "BOM_THICK": (0.5, None, 7, "CONTINUOUS"),
     "BALLOON": (0.25, None, 7, "CONTINUOUS"),
     "SKETCH": (0.35, None, 7, "CONTINUOUS"),
+    "BREAKOUT": (0.18, None, 8, "CONTINUOUS"),
 }
 
 

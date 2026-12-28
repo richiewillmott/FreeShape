@@ -36,6 +36,7 @@ LAYER_COLOR = {
     "BEND": QColor(200, 40, 40), "HATCH": QColor(70, 76, 86), "CUT": QColor(14, 16, 20),
     "CUT_THICK": QColor(14, 16, 20), "DETAIL": QColor(14, 16, 20), "BOM": QColor(14, 16, 20),
     "BOM_THICK": QColor(14, 16, 20), "BALLOON": QColor(14, 16, 20), "SKETCH": QColor(14, 16, 20),
+    "BREAKOUT": QColor(60, 64, 72),
 }
 
 

@@ -155,6 +155,65 @@ def test_update_breakout_and_old_files():
     assert all(not v.get("breakouts") for v in g2.views)
 
 
+# ---------------------------------------------------------------------- drawing (items, exports)
+def test_breakout_hatch_lies_inside_the_contour():
+    g, shape, front = setup()
+    g.add_breakout(front, RECT, DEPTH_S)
+    items = g.items_by_owner()[front["id"]]
+    hatch = [it for it in items if it[1] == "HATCH"]
+    assert hatch, "the cut face must be hatched"
+    for _k, _l, _o, p, q in hatch:
+        mid = g.from_paper(front, (np.asarray(p) + np.asarray(q)) / 2)
+        assert 20 - 1e-6 <= mid[0] <= 40 + 1e-6 and 2 - 1e-6 <= mid[1] <= 9 + 1e-6, (p, q)
+
+
+def test_wavy_boundary_is_thin_and_waves():
+    g, shape, front = setup()
+    g.add_breakout(front, RECT, DEPTH_S)
+    items = g.items_by_owner()[front["id"]]
+    bnd = [it for it in items if it[1] == "BREAKOUT"]
+    assert len(bnd) == 1 and bnd[0][0] == "poly"
+    pts = np.array(bnd[0][3], float)
+    assert len(pts) > 24
+    # every boundary point stays near the straight contour, and some actually wave off it
+    P = np.array([g.to_paper(front, q) for q in g.breakout_uv_points(front["breakouts"][0])], float)
+
+    def dist(q):
+        A, B = P, np.roll(P, -1, axis=0)
+        AB = B - A
+        t = np.clip(((q - A) * AB).sum(axis=1) / np.maximum((AB * AB).sum(axis=1), 1e-18), 0, 1)
+        return float(np.min(np.linalg.norm(A + AB * t[:, None] - q, axis=1)))
+
+    ds = [dist(q) for q in pts]
+    assert max(ds) > 0.3 and max(ds) < 1.0
+
+
+def test_breakout_exports_to_dxf_and_pdf(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from freeshape import drawing as DW
+    from freeshape.ui.drawing_ui import export_pdf
+    g, shape, front = setup()
+    g.add_breakout(front, RECT, DEPTH_S)
+    p12 = str(tmp_path / "bo12.dxf")
+    DW._export_dxf_r12(g, p12)
+    txt = open(p12, encoding="ascii").read().replace("\r\n", "\n")
+    assert "BREAKOUT" in txt and "HATCH" in txt
+    path = str(tmp_path / "bo.dxf")
+    DW.export_dxf(g, path)
+    try:
+        import ezdxf
+        doc = ezdxf.readfile(path)
+        layers = {l.dxf.name for l in doc.layers}
+        assert {"BREAKOUT", "HATCH"} <= layers
+    except ImportError:
+        pass
+    pdf = str(tmp_path / "bo.pdf")
+    export_pdf(g, pdf)
+    assert os.path.getsize(pdf) > 0
+
+
 def test_kernel_breakout_cut_directly():
     shape = plate_with_blind_hole()
     r, u, d = K.view_axes((0, -1, 0), (0, 0, 1))
