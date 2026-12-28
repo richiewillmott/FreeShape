@@ -606,6 +606,10 @@
         <translation>Nouvel assemblage</translation>
     </message>
     <message>
+        <source>New Drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Open…</source>
         <translation>Ouvrir…</translation>
     </message>
@@ -848,6 +852,70 @@
     <message>
         <source>{name} mate</source>
         <translation>Contrainte {name}</translation>
+    </message>
+    <message>
+        <source>✓  Close sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CREATE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polyline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3-point arc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polygon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>MODIFY</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Trim</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extend</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Array (linear)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Array (circular)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>✓  Finish sketch</source>
@@ -1210,8 +1278,20 @@
         <translation>Sélectionner la pièce</translation>
     </message>
     <message>
+        <source>Sketches ({n})</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sketch ({n} items)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Edit sketch</source>
         <translation>Modifier l’esquisse</translation>
+    </message>
+    <message>
+        <source>Delete sketch</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Hide {n} sketches</source>
@@ -1553,6 +1633,10 @@
     <message>
         <source>Take out of “{name}”</source>
         <translation>Sortir de « {name} »</translation>
+    </message>
+    <message>
+        <source>Drawing sketch</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>always on the Sketch toolbar: it is how a sketch ends</source>
@@ -2055,10 +2139,6 @@
         <translation>Vue de détail — entourez une zone pour l’agrandir</translation>
     </message>
     <message>
-        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes</source>
-        <translation>Cote (D) — cliquez sur une arête, un cercle ou deux points, puis à l’emplacement voulu</translation>
-    </message>
-    <message>
         <source>Note (N)</source>
         <translation>Note (N)</translation>
     </message>
@@ -2219,12 +2299,44 @@
         <translation>Ajuster (M)</translation>
     </message>
     <message>
+        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, for the angle between them)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal dimension — linear, side to side: click an edge, a circle (its width across), or two points, then where it should go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical dimension — linear, top to bottom: click an edge, a circle (its height across), or two points, then where it should go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angular dimension — click two edges that aren&apos;t parallel, then where the arc should go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface finish — click an edge to place the symbol</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New sketch on the sheet — draw 2D geometry right on the sheet…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scale — select geometry, then the point to scale about; type the factor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Split — cut a line or arc in two where you click</source>
         <translation>Diviser — couper une ligne ou un arc en deux à l’endroit cliqué</translation>
     </message>
     <message>
         <source>Extend (X) — lengthen a line or arc to the next curve</source>
         <translation>Prolonger (X) — allonger une ligne ou un arc jusqu’à la courbe suivante</translation>
+    </message>
+    <message>
+        <source>Erase — click geometry to erase it</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Delete selected (Del)</source>

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from .. import drawing as DW
 from .. import kernel as K
 from ..sketch import Sketch
+from ..i18n import tr
 from ..drawing import DIRECTIONS, LAYER_STYLE, SCALES, SHEETS, TITLE_FIELDS, scale_label
 from . import filedlg, theme
 from .icons import icon
@@ -616,12 +617,12 @@ class DrawingPanel(QWidget):
             ah.addChild(it)
             it.setSelected(a["id"] in selection)
         sketches = getattr(doc, "sketches", [])
-        sh = QTreeWidgetItem([f"Sketches ({len(sketches)})"])
+        sh = QTreeWidgetItem([tr("Sketches ({n})").format(n=len(sketches))])
         sh.setFlags(Qt.ItemIsEnabled)
         self.tree.addTopLevelItem(sh)
         for s in sketches:
             n = len((s.get("sketch") or {}).get("entities", {}))
-            it = QTreeWidgetItem([f"Sketch ({n} items)"])
+            it = QTreeWidgetItem([tr("Sketch ({n} items)").format(n=n)])
             it.setIcon(0, icon("sketch", 16))
             it.setData(0, ROLE_ID, s["id"])
             sh.addChild(it)
@@ -2065,8 +2066,8 @@ class DrawingController:
             m.addSeparator()
             m.addAction("Delete view", lambda: doc.delete([oid]))
         elif s is not None:
-            m.addAction(icon("sketch", 16), "Edit sketch", lambda: self.edit(oid))
-            m.addAction("Delete sketch", lambda: doc.delete([oid]))
+            m.addAction(icon("sketch", 16), tr("Edit sketch"), lambda: self.edit(oid))
+            m.addAction(tr("Delete sketch"), lambda: doc.delete([oid]))
         elif a is not None:
             label = "Surface finish settings…" if a["type"] == "surf" else "Edit…"
             m.addAction(label, lambda: self.edit(oid))

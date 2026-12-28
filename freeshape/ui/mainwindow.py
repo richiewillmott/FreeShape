@@ -1103,17 +1103,6 @@ class MainWindow(QMainWindow):
             self.tool_stack.setCurrentIndex(3)
 
     # ---- the "+" menu on the drawing toolbars: start a sheet sketch with a CREATE tool, or switch tools in MODIFY
-    _DWG_CREATE = (("line", "Line"), ("circle", "Circle"), ("line", "Polyline"),
-                   ("rect", "Rectangle"), ("arc3", "3-point arc"), ("ellipse", "Ellipse"),
-                   ("spline", "Spline"), ("polygon", "Polygon"), ("point", "Point"))
-    _DWG_MODIFY = (("select", "Move", "move"), ("sk_copy", "Copy", "sk_copy"),
-                   ("sk_transform", "Rotate", "sk_transform"), ("sk_mirror", "Mirror", "sk_mirror"),
-                   ("sk_scale", "Scale", "sk_scale"), ("offset", "Offset", "offset"),
-                   ("trim", "Trim", "trim"), ("sk_extend", "Extend", "sk_extend"),
-                   ("sk_erase", "Erase", "delete"), ("sk_fillet", "Fillet", "sk_fillet"),
-                   ("sk_chamfer", "Chamfer", "sk_chamfer"), ("sk_lpattern", "Array (linear)", "sk_lpattern"),
-                   ("sk_cpattern", "Array (circular)", "sk_cpattern"))
-
     def _dwg_plus_button(self, layout):
         b = self._tb(layout, "plus", "New sketch on the sheet — draw 2D geometry right on the sheet…",
                      lambda: self._dwg_open_plus_menu(b))
@@ -1124,22 +1113,44 @@ class MainWindow(QMainWindow):
         inside the sketch being edited, so they stay off until one is open."""
         m = _menu_with_big_icons(btn)
         editing = bool(getattr(self.dwg, "sketch_edit", None))
-        m.addSection(tr("CREATE"))
-        for tool, label in self._DWG_CREATE:
-            a = m.addAction(icon(tool), tr(label))
+
+        def create(text, tool):
+            a = m.addAction(icon(tool), text)
             a.triggered.connect(lambda _=False, t=tool: self.dwg.start_sketch_on_sheet(t))
             self._menu_actions.append((a, tool))
-        m.addSection(tr("MODIFY"))
-        for tool, label, icn in self._DWG_MODIFY:
-            a = m.addAction(icon(icn), tr(label))
+
+        def modify(text, tool, icn):
+            a = m.addAction(icon(icn), text)
             a.setEnabled(editing)
             a.triggered.connect(lambda _=False, t=tool: self._sk_tool(t))
             self._menu_actions.append((a, icn))
+
+        m.addSection(tr("CREATE"))
+        create(tr("Line"), "line")
+        create(tr("Circle"), "circle")
+        create(tr("Polyline"), "line")
+        create(tr("Rectangle"), "rect")
+        create(tr("3-point arc"), "arc3")
+        create(tr("Ellipse"), "ellipse")
+        create(tr("Spline"), "spline")
+        create(tr("Polygon"), "polygon")
+        create(tr("Point"), "point")
+        m.addSection(tr("MODIFY"))
+        modify(tr("Move"), "select", "move")
+        modify(tr("Copy"), "sk_copy", "sk_copy")
+        modify(tr("Rotate"), "sk_transform", "sk_transform")
+        modify(tr("Mirror"), "sk_mirror", "sk_mirror")
+        modify(tr("Scale"), "sk_scale", "sk_scale")
+        modify(tr("Offset"), "offset", "offset")
+        modify(tr("Trim"), "trim", "trim")
+        modify(tr("Extend"), "sk_extend", "sk_extend")
+        modify(tr("Erase"), "sk_erase", "delete")
+        modify(tr("Fillet"), "sk_fillet", "sk_fillet")
+        modify(tr("Chamfer"), "sk_chamfer", "sk_chamfer")
+        modify(tr("Array (linear)"), "sk_lpattern", "sk_lpattern")
+        modify(tr("Array (circular)"), "sk_cpattern", "sk_cpattern")
         m.addSection(tr("Dimension"))
-        a = m.addAction(icon("dimension"), tr("Dimension"))
-        a.setEnabled(editing)
-        a.triggered.connect(lambda _=False: self._sk_tool("dimension"))
-        self._menu_actions.append((a, "dimension"))
+        modify(tr("Dimension"), "dimension", "dimension")
         m.setToolTipsVisible(True)
         return m
 

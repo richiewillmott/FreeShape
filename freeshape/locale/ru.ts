@@ -606,6 +606,10 @@
         <translation>Новая сборка</translation>
     </message>
     <message>
+        <source>New Drawing</source>
+        <translation>Новый чертёж</translation>
+    </message>
+    <message>
         <source>Open…</source>
         <translation>Открыть…</translation>
     </message>
@@ -850,6 +854,70 @@
         <translation>{name} сопряжение</translation>
     </message>
     <message>
+        <source>✓  Close sketch</source>
+        <translation>✓  Закрыть эскиз</translation>
+    </message>
+    <message>
+        <source>CREATE</source>
+        <translation>СОЗДАТЬ</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>Линия</translation>
+    </message>
+    <message>
+        <source>Polyline</source>
+        <translation>Полилиния</translation>
+    </message>
+    <message>
+        <source>3-point arc</source>
+        <translation>Дуга по трём точкам</translation>
+    </message>
+    <message>
+        <source>Spline</source>
+        <translation>Сплайн</translation>
+    </message>
+    <message>
+        <source>Polygon</source>
+        <translation>Многоугольник</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Точка</translation>
+    </message>
+    <message>
+        <source>MODIFY</source>
+        <translation>ИЗМЕНИТЬ</translation>
+    </message>
+    <message>
+        <source>Move</source>
+        <translation>Переместить</translation>
+    </message>
+    <message>
+        <source>Trim</source>
+        <translation>Обрезать</translation>
+    </message>
+    <message>
+        <source>Extend</source>
+        <translation>Удлинить</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Стереть</translation>
+    </message>
+    <message>
+        <source>Array (linear)</source>
+        <translation>Массив (линейный)</translation>
+    </message>
+    <message>
+        <source>Array (circular)</source>
+        <translation>Массив (круговой)</translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation>Размер</translation>
+    </message>
+    <message>
         <source>✓  Finish sketch</source>
         <translation>✓  Завершить эскиз</translation>
     </message>
@@ -947,7 +1015,7 @@
     </message>
     <message>
         <source>Show seam edges</source>
-        <translation type="unfinished"></translation>
+        <translation>Показывать шовные рёбра</translation>
     </message>
     <message>
         <source>Perspective view</source>
@@ -1210,8 +1278,20 @@
         <translation>Выбрать деталь</translation>
     </message>
     <message>
+        <source>Sketches ({n})</source>
+        <translation>Эскизы ({n})</translation>
+    </message>
+    <message>
+        <source>Sketch ({n} items)</source>
+        <translation>Эскиз ({n} объектов)</translation>
+    </message>
+    <message>
         <source>Edit sketch</source>
         <translation>Редактировать эскиз</translation>
+    </message>
+    <message>
+        <source>Delete sketch</source>
+        <translation>Удалить эскиз</translation>
     </message>
     <message>
         <source>Hide {n} sketches</source>
@@ -1553,6 +1633,10 @@
     <message>
         <source>Take out of “{name}”</source>
         <translation>Убрать из «{name}»</translation>
+    </message>
+    <message>
+        <source>Drawing sketch</source>
+        <translation>Эскиз чертежа</translation>
     </message>
     <message>
         <source>always on the Sketch toolbar: it is how a sketch ends</source>
@@ -2055,10 +2139,6 @@
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
     </message>
     <message>
-        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes</source>
-        <translation>Размер (D) — щёлкните ребро, окружность или две точки, затем место размера</translation>
-    </message>
-    <message>
         <source>Note (N)</source>
         <translation>Примечание (N)</translation>
     </message>
@@ -2219,12 +2299,44 @@
         <translation>Подрезать (M)</translation>
     </message>
     <message>
+        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, for the angle between them)</source>
+        <translation>Размер (D) — щёлкните ребро, круг или две точки, затем место для размера (или два ребра — для угла между ними)</translation>
+    </message>
+    <message>
+        <source>Horizontal dimension — linear, side to side: click an edge, a circle (its width across), or two points, then where it should go</source>
+        <translation>Горизонтальный размер — линейный, по горизонтали: щёлкните ребро, круг (его ширина) или две точки, затем место для размера</translation>
+    </message>
+    <message>
+        <source>Vertical dimension — linear, top to bottom: click an edge, a circle (its height across), or two points, then where it should go</source>
+        <translation>Вертикальный размер — линейный, по вертикали: щёлкните ребро, круг (его высота) или две точки, затем место для размера</translation>
+    </message>
+    <message>
+        <source>Angular dimension — click two edges that aren&apos;t parallel, then where the arc should go</source>
+        <translation>Угловой размер — щёлкните два ребра, которые не параллельны, затем место для дуги</translation>
+    </message>
+    <message>
+        <source>Surface finish — click an edge to place the symbol</source>
+        <translation>Обработка поверхности — щёлкните ребро, чтобы поставить знак</translation>
+    </message>
+    <message>
+        <source>New sketch on the sheet — draw 2D geometry right on the sheet…</source>
+        <translation>Новый эскиз на листе — чертите 2D-геометрию прямо на листе…</translation>
+    </message>
+    <message>
+        <source>Scale — select geometry, then the point to scale about; type the factor</source>
+        <translation>Масштаб — выберите геометрию, затем точку масштабирования; введите коэффициент</translation>
+    </message>
+    <message>
         <source>Split — cut a line or arc in two where you click</source>
         <translation>Разделить — разрезать отрезок или дугу в указанном месте</translation>
     </message>
     <message>
         <source>Extend (X) — lengthen a line or arc to the next curve</source>
         <translation>Удлинить (X) — продлить отрезок или дугу до следующей кривой</translation>
+    </message>
+    <message>
+        <source>Erase — click geometry to erase it</source>
+        <translation>Стереть — щёлкните геометрию, чтобы стереть её</translation>
     </message>
     <message>
         <source>Delete selected (Del)</source>

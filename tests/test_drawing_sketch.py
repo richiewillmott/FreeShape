@@ -396,6 +396,25 @@ def test_plus_menu_creates_and_switches_tools():
     assert any(e["type"] == "line" and not e.get("construction") for e in sk.entities.values())
 
 
+def test_sketch_reaches_pdf_and_the_thumbnail(tmp_path):
+    from freeshape.ui.drawing_ui import build_groups, export_pdf, render_sheet_image
+    g = DrawingDoc()
+    _controller(g)                                         # (a QApplication for the painter)
+    sid = add_sketch(g)["id"]                              # a 50x30 rectangle at (100, 80), clear of the border
+    groups = build_groups(g.items())                       # what the PDF and the thumbnail draw
+    assert sid in groups and groups[sid].box is not None
+    path = str(tmp_path / "sheet.pdf")
+    export_pdf(g, path, groups)
+    assert os.path.getsize(path) > 0
+    img = render_sheet_image(g, 480, 300, groups=groups)   # the home-page thumbnail
+    W, H = g.sheet_size()
+    k = min((480 - 20) / W, (300 - 20) / H)
+    ox, oy = (480 - W * k) / 2, (300 + H * k) / 2
+    cx, cy = int(round(ox + 125 * k)), int(round(oy - 110 * k))   # midway along its top edge
+    dark = [img.pixelColor(x, y) for x in range(cx - 3, cx + 4) for y in range(cy - 3, cy + 4)]
+    assert any(p.red() < 80 and p.green() < 80 and p.blue() < 80 for p in dark)
+
+
 def test_sketch_exports_to_dxf_in_the_right_size(tmp_path):
     g = DrawingDoc()
     add_sketch(g)                                          # a 50x30 rectangle at (100, 80) on the paper

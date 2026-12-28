@@ -3,6 +3,14 @@
 
 ## Unreleased
 
+- **Sketches straight on the drawing sheet**: the drawing toolbar's **+** menu starts a 2D sketch right on the
+  sheet — *Line, Circle, Polyline, Rectangle, 3-point arc, Ellipse, Spline, Polygon, Point* — with *Move, Copy,
+  Rotate, Mirror, Scale, Offset, Trim, Extend, Erase, Fillet, Chamfer, Array* and *Dimension* inside it. It edits
+  with the same sketcher as Part Studio (snaps, constraints, dimensions, Undo/Redo), on an empty sheet or beside
+  views; *Close sketch* leaves it on the sheet as one object that can be selected, dragged anywhere, deleted, and
+  double-clicked to edit again. Sheet sketches print and export (PDF, DXF) at paper size; construction geometry
+  doesn't. A new *Scale* tool (in sketches everywhere) scales selected geometry about a point by a typed factor.
+
 - **Custom sheet sizes and larger formats in drawings**: *Sheet and title block* (and New drawing) now offer a
   **Custom** size — enter the width and height in millimetres yourself (10–5000 mm) — alongside the standard
   sheets. The sheet takes the custom size, portrait works as usual, and the title block shows *Custom*. The
