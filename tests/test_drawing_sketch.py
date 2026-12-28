@@ -244,6 +244,84 @@ def test_saving_mid_edit_keeps_what_was_drawn(tmp_path):
     ctl.finish_sketch_edit()
 
 
+# ---------------------------------------------------------------------- a closed sketch on the sheet
+def _closed_line_sketch():
+    """A drawing with one closed 2-segment sketch on it, made through the controller like a user would."""
+    g = DrawingDoc()
+    ctl = _controller(g)
+    ctl.start_sketch_on_sheet("line")
+    _click(ctl, (10, 10))
+    _click(ctl, (60, 10))
+    _click(ctl, (60, 40))
+    ctl.finish_sketch_edit()
+    return g, ctl, g.sketches[0]["id"]
+
+
+def test_closed_sketch_is_hit_selected_and_dragged_whole():
+    g, ctl, sid = _closed_line_sketch()
+    p = ctl.canvas.to_screen((30, 20))                     # inside the sketch's box, on no line
+    ctl.press(p.x(), p.y(), _Ev())
+    assert ctl.selection == [sid]
+    q = ctl.canvas.to_screen((45, 30))
+    ctl.drag(q.x(), q.y(), _Ev(), True)
+    assert ctl.moving()[0] == {sid}                        # drawn moved as one piece while dragging
+    ctl.release(q.x(), q.y(), _Ev(), True)
+    entry = g.sketch(sid)
+    assert entry["pos"] == [15.0, 10.0]                    # only the position changed…
+    assert Sketch.from_dict(entry["sketch"]).entities      # …the geometry itself is untouched
+    pts = np.array([pt for it in g.items_by_owner()[sid] for pt in it[3]])
+    assert np.allclose(pts.min(axis=0), [25.0, 20.0]) and np.allclose(pts.max(axis=0), [75.0, 50.0])
+    g.undo()                                               # one undo puts it back where it was
+    assert g.sketch(sid)["pos"] == [0.0, 0.0]
+
+
+def test_closed_sketch_delete_key_and_undo():
+    g, ctl, sid = _closed_line_sketch()
+    p = ctl.canvas.to_screen((30, 20))
+    ctl.press(p.x(), p.y(), _Ev())
+    assert ctl.key(_key(Qt.Key_Delete))
+    assert g.sketches == [] and ctl.selection == []
+    g.undo()
+    assert [s["id"] for s in g.sketches] == [sid]
+    assert ctl.key(_key(Qt.Key_Backspace)) is False        # nothing selected now
+
+
+def test_double_click_reopens_a_closed_sketch_for_editing():
+    g, ctl, sid = _closed_line_sketch()
+    p = ctl.canvas.to_screen((30, 20))
+    ctl.double_click(p.x(), p.y())
+    assert ctl.sketch_edit is not None and ctl.sketch_edit["id"] == sid
+    ctl.sketch_edit["sketcher"].set_tool("line")
+    _click(ctl, (60, 40))
+    _click(ctl, (90, 40))
+    ctl.finish_sketch_edit()
+    assert g.sketch(sid)["pos"] == [0.0, 0.0]
+    sk = Sketch.from_dict(g.sketch(sid)["sketch"])
+    lines = [e for e in sk.entities.values() if e["type"] == "line" and not e.get("construction")]
+    assert len(lines) == 3                                 # the two old segments and the new one
+
+
+def test_panel_lists_the_sketch_and_double_click_edits_it():
+    from freeshape.ui.drawing_ui import ROLE_ID
+    g, ctl, sid = _closed_line_sketch()
+    ctl.panel.populate(g, [sid])
+    found = []
+
+    def walk(item):
+        if item.data(0, ROLE_ID) == sid:
+            found.append(item)
+        for i in range(item.childCount()):
+            walk(item.child(i))
+
+    for i in range(ctl.panel.tree.topLevelItemCount()):
+        walk(ctl.panel.tree.topLevelItem(i))
+    assert found and found[0].isSelected()
+    ctl._panel_double(sid)
+    assert ctl.sketch_edit is not None and ctl.sketch_edit["id"] == sid
+    ctl.finish_sketch_edit()                               # opened and closed unchanged: still one undo step only
+    assert len(g.sketches) == 1
+
+
 def test_sketch_exports_to_dxf_in_the_right_size(tmp_path):
     g = DrawingDoc()
     add_sketch(g)                                          # a 50x30 rectangle at (100, 80) on the paper

@@ -413,7 +413,7 @@ class DrawingCanvas(QWidget):
             hl[ctl.hover_id] = HOVER
         for oid, col in hl.items():
             off_ = delta if oid in moving else (0.0, 0.0)
-            if doc.annot(oid) is not None:
+            if doc.annot(oid) is not None or (getattr(doc, "sketch", None) and doc.sketch(oid) is not None):
                 p.save()
                 p.translate(*off_)
                 paint_groups(p, groups, self.z, only={oid}, override=QColor(col))
@@ -615,6 +615,17 @@ class DrawingPanel(QWidget):
             it.setData(0, ROLE_ID, a["id"])
             ah.addChild(it)
             it.setSelected(a["id"] in selection)
+        sketches = getattr(doc, "sketches", [])
+        sh = QTreeWidgetItem([f"Sketches ({len(sketches)})"])
+        sh.setFlags(Qt.ItemIsEnabled)
+        self.tree.addTopLevelItem(sh)
+        for s in sketches:
+            n = len((s.get("sketch") or {}).get("entities", {}))
+            it = QTreeWidgetItem([f"Sketch ({n} items)"])
+            it.setIcon(0, icon("sketch", 16))
+            it.setData(0, ROLE_ID, s["id"])
+            sh.addChild(it)
+            it.setSelected(s["id"] in selection)
         self.tree.expandAll()
         self.tree.blockSignals(False)
         st = []
@@ -1197,6 +1208,7 @@ class DrawingController:
             return
         if self.sketch_edit:
             self.finish_sketch_edit()
+        self._drag = None                  # (a double-click's first press may have begun a sheet drag)
         from .sketcher import Sketcher
         snap = doc._snapshot()
         entry = doc.sketch(sid) if sid else None
@@ -1586,6 +1598,15 @@ class DrawingController:
                 area = (x1 - x0) * (y1 - y0)
                 if best is None or area < best[0]:
                     best = (area, a["id"])
+        for s in reversed(getattr(doc, "sketches", [])):
+            g = groups.get(s["id"])
+            if g is None or g.box is None:
+                continue
+            x0, y0, x1, y1 = g.box
+            if x0 - tol <= P[0] <= x1 + tol and y0 - tol <= P[1] <= y1 + tol:
+                area = (x1 - x0) * (y1 - y0)
+                if best is None or area < best[0]:
+                    best = (area, s["id"])
         if best:
             return best[1]
         for v in reversed(doc.views):
@@ -1792,7 +1813,7 @@ class DrawingController:
                 self.selection.append(hit)
         elif hit not in self.selection:
             self.selection = [hit]
-        target = doc.view(hit) or doc.annot(hit)
+        target = doc.view(hit) or doc.annot(hit) or doc.sketch(hit)
         movable = isinstance(target, dict) and (doc.view(hit) is not None or "pos" in target
                                                 or target.get("type") == "surf")
         if text_id is not None:
@@ -1913,7 +1934,11 @@ class DrawingController:
                 if v is not None:
                     doc.move_view(v, d["delta"])
                 else:
-                    if a is not None and "pos" in a:
+                    s = doc.sketch(d["id"])
+                    if s is not None:
+                        s["pos"] = (np.asarray(s["pos"], float) + d["delta"]).tolist()
+                        doc.changed(notify=False)
+                    elif a is not None and "pos" in a:
                         a["pos"] = (np.asarray(a["pos"], float) + d["delta"]).tolist()
                         doc.changed(notify=False)
                 doc.notify()
@@ -2017,6 +2042,7 @@ class DrawingController:
             return
         m = QMenu(self.w)
         v, a = doc.view(oid), doc.annot(oid)
+        s = doc.sketch(oid) if getattr(doc, "sketch", None) else None
         if v is not None:
             m.addAction("View properties…", lambda: self.edit(oid))
             m.addAction("Projected view from this…", lambda: (setattr(self, "selection", [oid]),
@@ -2035,6 +2061,9 @@ class DrawingController:
             act.triggered.connect(lambda on: self._set_view(v, "centre_marks", on))
             m.addSeparator()
             m.addAction("Delete view", lambda: doc.delete([oid]))
+        elif s is not None:
+            m.addAction(icon("sketch", 16), "Edit sketch", lambda: self.edit(oid))
+            m.addAction("Delete sketch", lambda: doc.delete([oid]))
         elif a is not None:
             label = "Surface finish settings…" if a["type"] == "surf" else "Edit…"
             m.addAction(label, lambda: self.edit(oid))
@@ -2090,6 +2119,9 @@ class DrawingController:
                     doc._line_up(ch)
             doc._line_up(v)
             doc.changed()
+            return
+        if getattr(doc, "sketch", None) and doc.sketch(oid) is not None:
+            self.start_sketch_on_sheet(sid=oid)          # a closed sheet sketch, opened again for editing
             return
         if a is None:
             return
