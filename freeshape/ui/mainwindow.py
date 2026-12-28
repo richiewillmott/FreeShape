@@ -1060,6 +1060,15 @@ class MainWindow(QMainWindow):
                                                 checkable=True)
         self._dwg_buttons["detail"] = self._tb(h, "detail_view", "Detail view — circle an area to show it larger",
                                                lambda: d.set_tool("detail"), checkable=True)
+        self._dwg_buttons["breakout"] = self._tb_group(h, [
+            ("breakout", "Broken-out section — draw a closed contour on a view, then the depth on a linked view",
+             lambda: d.start_breakout("spline")),
+            ("breakout_rect", "Broken-out section — a rectangular contour: two opposite corners",
+             lambda: d.start_breakout("rect")),
+            ("breakout_circle", "Broken-out section — a circular contour: centre, then the radius",
+             lambda: d.start_breakout("circle")),
+        ])
+        self._dwg_buttons["breakout"].setCheckable(True)
         h.addWidget(_sep())
         self._dwg_buttons["dim"] = self._tb_group(h, [
             ("dim", "Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, "

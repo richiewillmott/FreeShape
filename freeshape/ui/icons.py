@@ -953,6 +953,32 @@ def draw(name: str, p: QPainter):
         d = 1 if up else -1
         p.drawPolygon(QPolygonF([QPointF(16, tip), QPointF(10.5, tip + 7 * d), QPointF(21.5, tip + 7 * d)]))
         p.setBrush(Qt.NoBrush)
+    elif name == "breakout":
+        # a freehand (wavy) closed contour with hatching in its lower corner
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        path = QPainterPath()
+        for i in range(25):
+            t = i * math.pi / 12
+            rr = 10 + 1.6 * math.sin(t * 6)
+            q = QPointF(16 + rr * math.cos(t) * 1.15, 15 + rr * math.sin(t))
+            path.moveTo(q) if i == 0 else path.lineTo(q)
+        path.closeSubpath()
+        p.drawPath(path)
+        for x0, y0 in ((9, 20), (13, 22), (17, 23)):
+            p.drawLine(QPointF(x0, y0), QPointF(x0 + 4, y0 + 4))
+    elif name == "breakout_rect":
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(6, 8, 20, 16))
+        for x0 in (9, 14, 19):
+            p.drawLine(QPointF(x0, 24), QPointF(x0 + 4, 19))
+    elif name == "breakout_circle":
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(16, 16), 10, 10)
+        for x0, y0 in ((10, 20), (14, 22), (18, 20)):
+            p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 + 3))
     elif name == "finish_sketch":
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#1e8e3e"))
@@ -1578,7 +1604,8 @@ BADGE_ICONS = {"projected": "use", "intersected": "use_intersect"}
 # constraint glyphs
 BUILTIN_NAMES = (
     "arc3", "arc_center", "arc_tan", "assembly", "auto_balloon", "balloon", "base_view", "bom", "boolean",
-    "bounding_box", "center_rect", "chamfer", "circle", "circular_pattern", "compound", "configs", "conic",
+    "bounding_box", "breakout", "breakout_circle", "breakout_rect", "center_rect", "chamfer", "circle",
+    "circular_pattern", "compound", "configs", "conic",
     "constrained_surface", "construction", "curve_pattern", "delete", "delete_face", "delete_part", "derived",
     "detail_view", "dim", "dim_ang", "dim_h", "dim_v", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
     "ellipse_arc", "enclose", "end_cap", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",

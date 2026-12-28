@@ -214,6 +214,111 @@ def test_breakout_exports_to_dxf_and_pdf(tmp_path):
     assert os.path.getsize(pdf) > 0
 
 
+# ---------------------------------------------------------------------- the tool
+class _Ev:
+    def modifiers(self):
+        from PySide6.QtCore import Qt
+        return Qt.NoModifier
+
+
+def _key(k, text=""):
+    import types
+    from PySide6.QtCore import Qt
+    return types.SimpleNamespace(key=lambda: k, text=lambda: text, modifiers=lambda: Qt.NoModifier)
+
+
+def _click(ctl, paper_xy):
+    p = ctl.canvas.to_screen(paper_xy)
+    ctl.hover(p.x(), p.y(), _Ev())
+    ctl.press(p.x(), p.y(), _Ev())
+    ctl.release(p.x(), p.y(), _Ev(), False)
+
+
+def _window_with_plate():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+    from test_nav import _window
+    app, w, vp = _window()
+    shape = [plate_with_blind_hole()]
+    g = DrawingDoc()
+    g.source = {"kind": "studio"}
+    g.resolver = lambda src: shape[0]
+    g.refresh(notify=False)
+    w._add_tab(g)
+    front = g.add_view(*DIRECTIONS["Front"], (100, 150), checkpoint=False)
+    top = g.add_view(*DIRECTIONS["Top"], (100, 60), checkpoint=False)
+    return app, w, g, front, top
+
+
+def _paper(g, v, uv):
+    q = g.to_paper(v, uv)
+    return float(q[0]), float(q[1])
+
+
+def test_breakout_tool_rect_typed_depth_and_cancel():
+    from PySide6.QtCore import Qt
+    _app, w, g, front, top = _window_with_plate()
+    ctl = w.dwg
+    ctl.start_breakout("rect")
+    assert ctl._bo is not None and ctl._bo["phase"] == "contour"
+    _click(ctl, _paper(g, front, (20, 2)))
+    assert ctl._bo["phase"] == "contour" and len(ctl._bo["pts"]) == 1
+    _click(ctl, _paper(g, front, (40, 9)))
+    assert ctl._bo["phase"] == "depth"
+    # the front view itself looks along the same direction: its depth can't be picked there
+    _click(ctl, _paper(g, front, (30, 5)))
+    assert ctl._bo["phase"] == "depth" and ctl._bo["s"] is None
+    # type the depth: 20 mm from the front face (front plane s=0) -> s=-20
+    for ch in "20":
+        assert ctl.key(_key(ord(ch.upper()) if ch.isalpha() else ord(ch), ch))
+    assert ctl.key(_key(Qt.Key_Return))
+    assert abs(ctl._bo["s"] - (-20.0)) < 1e-6 and ctl._bo["phase"] == "fixed"
+    ctl._bo_ok()
+    assert ctl._bo is None and len(front["breakouts"]) == 1
+    assert abs(front["breakouts"][0]["depth_ref"]["s"] - (-20.0)) < 1e-6
+    assert K.volume(g.view_shape(front)) < K.volume(g.shape)
+    # Esc cancels a fresh start without changing anything
+    ctl.start_breakout("rect")
+    _click(ctl, _paper(g, front, (10, 0)))
+    _click(ctl, _paper(g, front, (50, 10)))
+    assert ctl.key(_key(Qt.Key_Escape))
+    assert ctl._bo is None and len(front["breakouts"]) == 1
+
+
+def test_breakout_tool_depth_by_clicking_the_linked_view():
+    _app, w, g, front, top = _window_with_plate()
+    ctl = w.dwg
+    ctl.start_breakout("rect")
+    _click(ctl, _paper(g, front, (20, 2)))
+    _click(ctl, _paper(g, front, (40, 9)))
+    _click(ctl, _paper(g, top, (30, 20)))                  # the hole's centre on the top view: depth y=20
+    assert ctl._bo["phase"] == "fixed"
+    assert abs(ctl._bo["s"] - (-20.0)) < 1e-6
+    ctl._bo_ok()
+    assert len(front["breakouts"]) == 1
+
+
+def test_breakout_double_click_edits_and_delete_removes():
+    from PySide6.QtCore import Qt
+    _app, w, g, front, top = _window_with_plate()
+    bo = g.add_breakout(front, RECT, DEPTH_S)
+    ctl = w.dwg
+    edge = _paper(g, front, (20, 5.5))                     # midway down the contour's left edge
+    p = ctl.canvas.to_screen(edge)
+    ctl.double_click(p.x(), p.y())
+    assert ctl._bo is not None and ctl._bo["edit"] == bo["id"] and ctl._bo["phase"] == "contour"
+    ctl._bo_ok()                                           # finish the (unchanged) contour…
+    assert ctl._bo["phase"] == "depth"
+    ctl._bo_ok()                                           # …and build it back at the same depth
+    assert ctl._bo is None and len(front["breakouts"]) == 1 and front["breakouts"][0]["id"] == bo["id"]
+    # select the boundary and delete it
+    p = ctl.canvas.to_screen(edge)
+    ctl.press(p.x(), p.y(), _Ev())
+    assert ctl.selection == [f"{front['id']}:{bo['id']}"]
+    assert ctl.key(_key(Qt.Key_Delete))
+    assert front["breakouts"] == []
+
+
 def test_kernel_breakout_cut_directly():
     shape = plate_with_blind_hole()
     r, u, d = K.view_axes((0, -1, 0), (0, 0, 1))

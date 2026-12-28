@@ -426,6 +426,15 @@ class DrawingCanvas(QWidget):
                 p.setPen(QPen(col, 1.2 / self.z, Qt.DashLine))
                 p.setBrush(QColor(col.red(), col.green(), col.blue(), 14))
                 p.drawRect(QRectF(x0 - 3 + off_[0], y0 - 3 + off_[1], x1 - x0 + 6, y1 - y0 + 6))
+            if ":" in str(oid):                            # a breakout boundary, selected or hovered
+                vid, bid = str(oid).split(":", 1)
+                vv = doc.view(vid)
+                bo = doc.breakout(vv, bid) if vv is not None and getattr(doc, "breakout", None) else None
+                if bo is not None:
+                    pts = [QPointF(q[0] + off_[0], q[1] + off_[1]) for q in doc.breakout_boundary_paper(vv, bo)]
+                    p.setPen(QPen(QColor(col), 1.8 / self.z))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawPolyline(QPolygonF(pts))
         ctl.draw_tool_overlay(p, self)
         if edit_id:
             ctl.draw_sketch(p, self)                    # the sketch being edited, in paper coordinates
@@ -591,6 +600,12 @@ class DrawingPanel(QWidget):
             it.setData(0, ROLE_ID, v["id"])
             vh.addChild(it)
             it.setSelected(v["id"] in selection)
+            for bo in v.get("breakouts") or []:
+                bit = QTreeWidgetItem([tr("Broken-out section")])
+                bit.setIcon(0, icon("breakout", 16))
+                bit.setData(0, ROLE_ID, f"{v['id']}:{bo['id']}")
+                it.addChild(bit)
+                bit.setSelected(f"{v['id']}:{bo['id']}" in selection)
         ah = QTreeWidgetItem([f"Dimensions & notes ({len(doc.annots)})"])
         ah.setFlags(Qt.ItemIsEnabled)
         self.tree.addTopLevelItem(ah)
@@ -1029,6 +1044,7 @@ class DrawingController:
         self._snap = None          # current snap target under the mouse (dimension tool)
         self._picks = []           # dimension picks so far
         self._sk_picks = []        # …the same, for a dimension on a closed sheet sketch
+        self._bo = None            # broken-out section being drawn/edited: {"phase", "view", "kind", "pts", ...}
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
         self._dim_mode_orient = None   # "h"/"v" picked from the Dimension button's menu: stays for this tool visit
         self._dim_mode = None          # "ang" when the Angular entry was picked: only two edges at an angle count
@@ -1173,8 +1189,15 @@ class DrawingController:
         doc = self.doc
         if doc is None:
             return
-        self.selection = [s for s in self.selection if doc.view(s) or doc.annot(s)
-                          or (getattr(doc, "sketch", None) and doc.sketch(s))]
+        def _alive(s):
+            if doc.view(s) or doc.annot(s) or (getattr(doc, "sketch", None) and doc.sketch(s)):
+                return True
+            if isinstance(s, str) and ":" in s and getattr(doc, "breakout", None):   # a breakout boundary
+                vid, bid = s.split(":", 1)
+                vv = doc.view(vid)
+                return vv is not None and doc.breakout(vv, bid) is not None
+            return False
+        self.selection = [s for s in self.selection if _alive(s)]
         self.panel.populate(doc, self.selection)
         self.canvas.update()
 
@@ -1361,6 +1384,8 @@ class DrawingController:
     def set_tool(self, tool, **kw):
         if self.sketch_edit:
             return                       # the sheet's own tools wait while a sketch is being edited
+        if getattr(self, "_bo", None) and tool != "breakout":
+            self._bo_abort()             # leaving the tool (Esc, another tool…) cancels the section, unchanged
         self.tool = tool
         self._picks = []
         self._sk_picks = []
@@ -1618,6 +1643,9 @@ class DrawingController:
                     best = (area, s["id"])
         if best:
             return best[1]
+        bo_hit = self._breakout_at(x, y) if getattr(doc, "views", None) else None
+        if bo_hit:
+            return bo_hit
         for v in reversed(doc.views):
             x0, y0, x1, y1 = doc.view_box(v)
             if x0 - 3 <= P[0] <= x1 + 3 and y0 - 3 <= P[1] <= y1 + 3:
@@ -1820,6 +1848,9 @@ class DrawingController:
         if self.hint.startswith("⚠"):
             self.hint = ""
         P = self.canvas.to_paper(x, y)
+        if self._bo:
+            self._bo_click(P, x, y)
+            return
         if self.tool in ("section", "detail"):
             self._cut_tool_click(P)
             return
@@ -2018,7 +2049,7 @@ class DrawingController:
             self._snap = self._find_snap(x, y)
             self.canvas.update()
             return
-        if self.tool in ("place", "projected", "note", "section", "detail", "balloon"):
+        if self.tool in ("place", "projected", "note", "section", "detail", "balloon", "breakout"):
             self.canvas.update()
             return
         h = self._hit(x, y)
@@ -2032,6 +2063,12 @@ class DrawingController:
             ed = self.sketch_edit
             ed["sketcher"].double_click(ed["adapter"], x, y, e)
             self._after_sketch_event()
+            return
+        if self._bo and self._bo["phase"] == "contour" and self._bo["kind"] == "spline":
+            pts = self._bo["pts"]
+            if len(pts) >= 2 and np.linalg.norm(np.asarray(pts[-1], float) - np.asarray(pts[-2], float)) < 1.0:
+                pts.pop()                                  # (the second click of the double landed here)
+            self._bo_finish_contour()
             return
         if self.tool != "select":
             return
@@ -2064,6 +2101,45 @@ class DrawingController:
                 self.canvas.fit()
                 return True
             return False                   # the sketch keeps its keys (D is its Dimension, not the sheet's)
+        if self._bo:
+            st = self._bo
+            if st["phase"] in ("depth", "fixed"):
+                txt = e.text() if hasattr(e, "text") else ""
+                if txt and len(txt) == 1 and txt in "0123456789.-":
+                    st["typed"] += txt
+                    self.canvas.update()
+                    return True
+                if k == Qt.Key_Backspace:
+                    st["typed"] = st["typed"][:-1]
+                    self.canvas.update()
+                    return True
+                if k in (Qt.Key_Return, Qt.Key_Enter):
+                    if st["typed"]:
+                        doc = self.doc
+                        vA = doc.view(st["view"])
+                        rng = doc._depth_range(vA) if vA is not None else None
+                        try:
+                            dist = float(st["typed"])
+                        except ValueError:
+                            self.flash("Type a distance in millimetres, then Enter.")
+                            return True
+                        if rng is None or not (rng[0] + 1e-9 < rng[1] - dist < rng[1] - 1e-9):
+                            self.flash("That depth is outside the part.")
+                            return True
+                        st["s"], st["phase"], st["typed"] = rng[1] - dist, "fixed", ""
+                        self._bo_hint()
+                        self.canvas.update()
+                    else:
+                        self._bo_ok()
+                    return True
+            if st["phase"] == "contour":
+                if k == Qt.Key_Backspace and st["pts"]:
+                    st["pts"].pop()
+                    self.canvas.update()
+                    return True
+                if k in (Qt.Key_Return, Qt.Key_Enter):
+                    self._bo_ok()
+                    return True
         if k == Qt.Key_Escape:
             if self.tool != "select":
                 self.set_tool("select")
@@ -2102,6 +2178,14 @@ class DrawingController:
         m = QMenu(self.w)
         v, a = doc.view(oid), doc.annot(oid)
         s = doc.sketch(oid) if getattr(doc, "sketch", None) else None
+        if isinstance(oid, str) and ":" in oid:
+            vid, bid = oid.split(":", 1)
+            vv = doc.view(vid)
+            if vv is not None and getattr(doc, "breakout", None) and doc.breakout(vv, bid) is not None:
+                m.addAction(icon("breakout", 16), tr("Edit broken-out section"), lambda: self.edit(oid))
+                m.addAction(tr("Delete broken-out section"), lambda: doc.delete([oid]))
+                m.exec(gpos)
+                return
         if v is not None:
             m.addAction("View properties…", lambda: self.edit(oid))
             m.addAction("Projected view from this…", lambda: (setattr(self, "selection", [oid]),
@@ -2152,6 +2236,12 @@ class DrawingController:
         if oid == "__sheet":
             self.sheet_setup()
             return
+        if isinstance(oid, str) and ":" in oid:
+            vid, bid = oid.split(":", 1)
+            vv = doc.view(vid)
+            if vv is not None and getattr(doc, "breakout", None) and doc.breakout(vv, bid) is not None:
+                self.start_breakout(vid=vid, bid=bid)
+                return
         v, a = doc.view(oid), doc.annot(oid)
         if v is not None:
             dlg = ViewDialog(self.w, doc, v)
@@ -2709,6 +2799,322 @@ class DrawingController:
             if len(self._picks) == 2:
                 p.drawEllipse(QPointF(*P), r * 2, r * 2)          # where the enlarged (2×) view will go
 
+    # ------------------------------------------------------------------ broken-out section tool
+    def start_breakout(self, kind="spline", vid=None, bid=None):
+        """Start (or, with vid/bid, re-edit) a broken-out section: pick contour points on view A, then the depth
+        plane on a linked view B. Nothing is stored until OK."""
+        doc = self.doc
+        if doc is None:
+            return
+        if self._bo:
+            self._bo_abort()
+        self.set_tool("breakout")
+        view = doc.view(vid) if vid else None
+        bo = doc.breakout(view, bid) if view is not None and bid else None
+        st = {"phase": "contour", "view": view["id"] if view else None, "kind": kind, "pts": [],
+              "contour": None, "s": None, "viewB": None, "typed": "", "edit": bid if bo else None,
+              "dlg": None, "label": None}
+        if bo is not None:
+            c = bo["contour"]
+            st["kind"] = c["kind"]
+            if c["kind"] == "circle":
+                cen = np.asarray(doc.to_paper(view, c["c"]), float)
+                edge = cen + np.array([float(c["r"]) * doc.view_scale(view), 0.0])
+                st["pts"] = [cen, edge]
+            elif c["kind"] == "rect":
+                st["pts"] = [np.asarray(doc.to_paper(view, c["pts"][0]), float),
+                             np.asarray(doc.to_paper(view, c["pts"][2]), float)]
+            else:
+                st["pts"] = [np.asarray(doc.to_paper(view, q), float) for q in c["pts"]]
+            st["contour"] = c
+            st["s"] = float(bo["depth_ref"]["s"])
+        self._bo = st
+        self._bo_dialog()
+        self._bo_hint()
+        self.canvas.update()
+
+    def _bo_dialog(self):
+        st = self._bo
+        parent = self.w if isinstance(self.w, QWidget) else None
+        dlg = QDialog(parent)
+        dlg.setWindowTitle(tr("Broken-out section"))
+        dlg.setModal(False)
+        lay = QVBoxLayout(dlg)
+        label = QLabel("")
+        label.setWordWrap(True)
+        lay.addWidget(label)
+        row = QHBoxLayout()
+        cancel = QPushButton(tr("Cancel"))
+        ok = QPushButton(tr("OK"))
+        ok.setDefault(True)
+        cancel.clicked.connect(lambda: (self._bo_abort(), self.set_tool("select")))
+        ok.clicked.connect(self._bo_ok)
+        row.addWidget(cancel)
+        row.addWidget(ok)
+        lay.addLayout(row)
+        st["dlg"], st["label"] = dlg, label
+        dlg.finished.connect(lambda *_: self._bo_abort() if self._bo else None)
+        try:
+            dlg.move(self.canvas.mapToGlobal(self.canvas.rect().topLeft() + QPoint(12, 54)))
+        except Exception:
+            pass
+        dlg.show()
+
+    def _bo_abort(self):
+        st = self._bo
+        self._bo = None
+        if st and st.get("dlg") is not None:
+            st["dlg"].hide()
+            st["dlg"].deleteLater()
+        self.canvas.update()
+
+    def _bo_hint(self):
+        st = self._bo
+        if not st:
+            return
+        doc = self.doc
+        if st["phase"] == "contour":
+            txt = {"spline": "Click points around the area to cut away on the view (Backspace takes the last "
+                             "point); click the first point again, double-click or press Enter to close it, then OK.",
+                   "rect": "Click two opposite corners of the rectangle on the view, then OK.",
+                   "circle": "Click the centre, then a point on the circle, then OK."}[st["kind"]]
+            if st.get("edit"):
+                txt += " You are editing an existing section — OK keeps the changes, Cancel leaves it as it was."
+        elif st["s"] is None:
+            txt = "Now, on a linked view, move to the depth (the line follows the mouse and snaps to corners, " \
+                  "edges and centres — or type a distance from the front face and press Enter), click to fix " \
+                  "it, then OK."
+        else:
+            txt = "Depth fixed — OK builds the section, click the linked view again to change it, Esc cancels."
+        self.hint = txt
+        if st.get("label") is not None:
+            st["label"].setText(txt)
+
+    def _bo_click(self, P, x, y):
+        st = self._bo
+        doc = self.doc
+        P = np.asarray(P, float)
+        if st["phase"] == "contour":
+            if not st["view"]:
+                v = self._view_at(P, pad=2)
+                if v is None or v.get("type") == "iso":
+                    self.flash("Click in a view (not an isometric one) to draw the contour on it.")
+                    return
+                st["view"] = v["id"]
+            if st["kind"] == "spline":
+                if len(st["pts"]) >= 3 and np.linalg.norm(P - st["pts"][0]) < 3.0:
+                    self._bo_finish_contour()
+                    return
+                st["pts"].append(P.copy())
+            else:
+                if len(st["pts"]) >= 2:
+                    st["pts"] = []
+                st["pts"].append(P.copy())
+                if len(st["pts"]) == 2:
+                    self._bo_finish_contour()
+            self.canvas.update()
+            return
+        res = self._bo_depth_at(x, y, P)
+        if res is None:
+            self.flash("Move over a linked view to pick the depth.")
+            return
+        vB, s = res
+        if s is None:
+            self.flash("That view looks along the same direction — pick a linked view that shows the depth.")
+            return
+        vA = doc.view(st["view"])
+        rng = doc._depth_range(vA)
+        if rng is not None and not (rng[0] + 1e-9 < s < rng[1] - 1e-9):
+            self.flash("That depth is outside the part.")
+            return
+        st["viewB"], st["s"], st["phase"], st["typed"] = vB["id"], float(s), "fixed", ""
+        self._bo_hint()
+        self.canvas.update()
+
+    def _bo_depth_at(self, x, y, P):
+        """On the view under paper point P: (view, depth-plane position s along view A's direction) — snapped to
+        a corner / edge / centre under the mouse when there is one. (view, None) if that view looks along A's
+        direction (the depth isn't visible there), None off any view."""
+        doc = self.doc
+        st = self._bo
+        vB = self._view_at(P, pad=30)
+        if vB is None or vB.get("type") == "iso":
+            return None
+        vA = doc.view(st["view"])
+        if vA is None:
+            return None
+        _r, _u, dA = doc.axes(vA)
+        rB, uB, dB = doc.axes(vB)
+        if abs(float(dB @ dA)) > 0.999:
+            return (vB, None)
+        if x is not None and y is not None:
+            snap = self._find_snap(x, y)
+            if snap is not None and snap.get("view") == vB["id"]:
+                if snap["type"] == "point" and snap.get("p") is not None:
+                    return (vB, float(np.asarray(snap["p"], float) @ dA))
+                if snap["type"] == "circle" and snap.get("p") is not None:
+                    return (vB, float(np.asarray(snap["p"], float) @ dA))
+                if snap["type"] == "line" and snap.get("p3"):
+                    for e in snap["p3"]:
+                        if isinstance(e, dict) and e.get("p") is not None:
+                            return (vB, float(np.asarray(e["p"], float) @ dA))
+        uv = doc.from_paper(vB, P)
+        Q = rB * float(uv[0]) + uB * float(uv[1])
+        return (vB, float(Q @ dA))
+
+    def _bo_finish_contour(self):
+        st = self._bo
+        doc = self.doc
+        v = doc.view(st["view"])
+        if v is None:
+            self.flash("Click in a view first.")
+            return False
+        pts = st["pts"]
+        if st["kind"] == "circle":
+            if len(pts) < 2:
+                self.flash("Click the centre, then a point on the circle.")
+                return False
+            c = doc.from_paper(v, pts[0])
+            contour = {"kind": "circle", "c": [float(c[0]), float(c[1])],
+                       "r": float(np.linalg.norm(np.asarray(pts[1], float) - np.asarray(pts[0], float)))
+                       / doc.view_scale(v)}
+        elif st["kind"] == "rect":
+            if len(pts) < 2:
+                self.flash("Click two opposite corners.")
+                return False
+            a, b = doc.from_paper(v, pts[0]), doc.from_paper(v, pts[1])
+            contour = {"kind": "rect", "pts": [[float(a[0]), float(a[1])], [float(b[0]), float(a[1])],
+                                               [float(b[0]), float(b[1])], [float(a[0]), float(b[1])]]}
+        else:
+            if len(pts) < 3:
+                self.flash("Keep clicking around the area — the contour needs at least three points.")
+                return False
+            contour = {"kind": "spline",
+                       "pts": [[float(q[0]), float(q[1])] for q in (doc.from_paper(v, p) for p in pts)]}
+        try:
+            validated = doc._validate_contour(contour)
+        except ValueError as ex:
+            self.flash(str(ex))
+            return False
+        st["contour"] = validated
+        st["phase"] = "depth"
+        st["typed"] = ""
+        self._bo_hint()
+        self.canvas.update()
+        return True
+
+    def _bo_ok(self):
+        st = self._bo
+        if not st:
+            return
+        if st["phase"] == "contour":
+            self._bo_finish_contour()
+            return
+        if st["s"] is None:
+            self.flash("Pick the depth on a linked view first (or type a distance).")
+            return
+        doc = self.doc
+        v = doc.view(st["view"])
+        try:
+            if st.get("edit"):
+                bo = doc.update_breakout(v, st["edit"], st["contour"], st["s"])
+            else:
+                bo = doc.add_breakout(v, st["contour"], st["s"])
+        except ValueError as ex:
+            self.flash(str(ex))
+            return
+        bid, vid = bo["id"], v["id"]
+        dlg = st.get("dlg")
+        self._bo = None
+        if dlg is not None:
+            dlg.hide()
+            dlg.deleteLater()
+        self.set_tool("select")
+        self.selection = [f"{vid}:{bid}"]
+        self.hint = "Broken-out section added. Double-click its boundary to change it, Delete to remove it."
+        self.canvas.update()
+
+    def _bo_overlay(self, p, z, P):
+        st = self._bo
+        doc = self.doc
+        if st["phase"] == "contour":
+            pts = st["pts"]
+            if not pts:
+                return
+            p.setPen(QPen(ACCENT, 1.4 / z))
+            p.setBrush(Qt.NoBrush)
+            path = QPainterPath()
+            path.moveTo(QPointF(pts[0][0], pts[0][1]))
+            for q in pts[1:]:
+                path.lineTo(QPointF(q[0], q[1]))
+            if P is not None:
+                path.lineTo(QPointF(P[0], P[1]))
+            p.drawPath(path)
+            return
+        vA = doc.view(st["view"])
+        if vA is None:
+            return
+        _r, _u, dA = doc.axes(vA)
+        rng = doc._depth_range(vA)
+        vB, s = None, None
+        if P is not None:
+            res = self._bo_depth_at(None, None, np.asarray(P, float))
+            if res is not None and res[1] is not None:
+                vB, s = res
+        if vB is None and st.get("viewB") and st.get("s") is not None:
+            vB, s = doc.view(st["viewB"]), st["s"]
+        if vB is None or s is None:
+            return
+        rB, uB, _dB = doc.axes(vB)
+        a, b = float(rB @ dA), float(uB @ dA)
+        den = a * a + b * b
+        if den < 1e-12:
+            return
+        x0, y0, x1, y1 = doc.view_box(vB)
+        corners = [doc.from_paper(vB, (x0, y0)), doc.from_paper(vB, (x1, y0)),
+                   doc.from_paper(vB, (x1, y1)), doc.from_paper(vB, (x0, y1))]
+        lo = np.min(corners, axis=0)
+        hi = np.max(corners, axis=0)
+        q0 = np.array([a * s / den, b * s / den])          # the point of the line nearest the uv origin
+        dq = np.array([-b, a])
+        dq = dq / max(np.linalg.norm(dq), 1e-12)
+        tlo, thi = -1e18, 1e18
+        for k in (0, 1):
+            if abs(dq[k]) < 1e-12:
+                if not (lo[k] - 1e-9 <= q0[k] <= hi[k] + 1e-9):
+                    return
+                continue
+            t1 = (lo[k] - q0[k]) / dq[k]
+            t2 = (hi[k] - q0[k]) / dq[k]
+            tlo, thi = max(tlo, min(t1, t2)), min(thi, max(t1, t2))
+        if thi < tlo:
+            return
+        A = doc.to_paper(vB, q0 + dq * tlo)
+        B = doc.to_paper(vB, q0 + dq * thi)
+        p.setPen(QPen(ACCENT, 1.6 / z, Qt.DashDotLine))
+        p.setBrush(Qt.NoBrush)
+        p.drawLine(QPointF(A[0], A[1]), QPointF(B[0], B[1]))
+        dist = (rng[1] - s) if rng else 0.0
+        txt = st["typed"] + " mm" if st.get("typed") else f"{DW.fmt_value(dist)} mm"
+        at = np.asarray(P, float) if P is not None else (np.asarray(A, float) + np.asarray(B, float)) / 2
+        draw_text(p, (at[0] + 2, at[1] + 2), txt, 3.5, 0.0, "left", "top", ACCENT)
+
+    def _breakout_at(self, x, y):
+        """The "<view>:<breakout>" pseudo-id whose boundary is under the mouse, or None."""
+        doc = self.doc
+        P = self.canvas.to_paper(x, y)
+        tol = 6.0 / self.canvas.z
+        for v in reversed(doc.views):
+            for bo in reversed(v.get("breakouts") or []):
+                pts = [np.asarray(q, float) for q in doc.breakout_boundary_paper(v, bo)]
+                for a, b in zip(pts, pts[1:]):
+                    ab = b - a
+                    L2 = float(ab @ ab)
+                    t = 0.0 if L2 < 1e-18 else float(np.clip(((P - a) @ ab) / L2, 0, 1))
+                    if float(np.linalg.norm(a + ab * t - P)) <= tol:
+                        return f"{v['id']}:{bo['id']}"
+        return None
+
     # ------------------------------------------------------------------ overlay (tool feedback)
     def draw_tool_overlay(self, p, canvas):
         doc = self.doc
@@ -2716,6 +3122,8 @@ class DrawingController:
         P = self._cursor
         if self.tool in ("section", "detail"):
             self._draw_cut_preview(p, z, P)
+        if self.tool == "breakout" and self._bo:
+            self._bo_overlay(p, z, P)
         if self.tool == "balloon" and self._picks and P is not None:
             a = np.asarray(self._picks[0]["xy"], float)
             p.setPen(QPen(ACCENT, 1.4 / z))
