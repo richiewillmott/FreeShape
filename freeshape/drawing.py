@@ -791,7 +791,8 @@ class DrawingDoc:
                     grow = True
         self.checkpoint()
         self.views = [v for v in self.views if v["id"] not in ids]
-        self.annots = [a for a in self.annots if a["id"] not in ids and a.get("view") not in ids]
+        self.annots = [a for a in self.annots if a["id"] not in ids and a.get("view") not in ids
+                       and a.get("sketch") not in ids]
         self.sketches = [s for s in getattr(self, "sketches", []) if s["id"] not in ids]
         self.changed()
 
@@ -1092,8 +1093,52 @@ class DrawingDoc:
             return np.asarray(end["uv"], float)
         return self.project(v, end["p"])
 
+    def _skdim_geometry(self, a):
+        """Paper geometry and value of a dimension on a sheet sketch (type "skdim"), in the same shape as
+        dim_geometry's answers so the usual dimension drawing applies. Points are the sketch's own, by id (so
+        moving or editing the sketch carries the dimension; the snapshot taken when it was placed is the fallback
+        if what it measured was erased)."""
+        entry = self.sketch(a.get("sketch"))
+        if entry is None:
+            return None
+        from .sketch import Sketch
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+
+        def pt(ref):
+            if not isinstance(ref, dict):
+                return None
+            q = sk.points.get(ref.get("pid")) if ref.get("pid") else None
+            if q is None:
+                q = ref.get("snap")
+            return None if q is None else np.asarray(q, float) + off
+
+        kind = a.get("kind")
+        if kind in ("dia", "rad"):
+            C = pt(a.get("a"))
+            if C is None:
+                return None
+            e = sk.entities.get(a.get("eid"))
+            R = float(e["r"]) if e is not None and "r" in e else float(a.get("r", 0.0))
+            return (kind, (C, R), 2 * R if kind == "dia" else R)
+        if kind == "pl":
+            A, L1, L2 = pt(a.get("a")), pt(a.get("b")), pt(a.get("b2"))
+            if A is None or L1 is None or L2 is None:
+                return None
+            d = _unit(L2 - L1)
+            F = L1 + d * float((A - L1) @ d)
+            return ("lin", (A, F, "perp"), abs(float((A - L1) @ np.array([-d[1], d[0]]))))
+        A, B = pt(a.get("a")), pt(a.get("b"))
+        if A is None or B is None:
+            return None
+        o = a.get("orient", "a")
+        val = abs(B[0] - A[0]) if o == "h" else abs(B[1] - A[1]) if o == "v" else float(np.linalg.norm(B - A))
+        return ("lin", (A, B, o), val)
+
     def dim_geometry(self, a):
         """Paper-space anchor points and the measured value of a dimension: (kind, data, value) or None."""
+        if a.get("type") == "skdim":
+            return self._skdim_geometry(a)
         v = self.view(a.get("view"))
         if v is None:
             return None
@@ -1154,7 +1199,7 @@ class DrawingDoc:
     def dim_text(self, a, value):
         if a.get("text"):
             return a["text"]
-        pre = {"dia": "Ø", "rad": "R"}.get(a["type"], "")
+        pre = {"dia": "Ø", "rad": "R"}.get(a.get("kind") if a["type"] == "skdim" else a["type"], "")
         suf = "°" if a["type"] == "ang" else ""
         return f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{suf}{a.get('suffix', '')}"
 

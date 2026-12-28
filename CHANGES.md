@@ -10,6 +10,9 @@
   views; *Close sketch* leaves it on the sheet as one object that can be selected, dragged anywhere, deleted, and
   double-clicked to edit again. Sheet sketches print and export (PDF, DXF) at paper size; construction geometry
   doesn't. A new *Scale* tool (in sketches everywhere) scales selected geometry about a point by a typed factor.
+  A closed sheet sketch can also be dimensioned on the sheet itself — with the *Dimension* tool, or *Dimension*
+  in its menu: the dimension prints and exports like any other, stays with the sketch when it is moved or edited,
+  and goes with it when the sketch is deleted.
 
 - **Custom sheet sizes and larger formats in drawings**: *Sheet and title block* (and New drawing) now offer a
   **Custom** size — enter the width and height in millimetres yourself (10–5000 mm) — alongside the standard

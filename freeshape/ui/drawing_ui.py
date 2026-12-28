@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from .. import drawing as DW
 from .. import kernel as K
-from ..sketch import Sketch
+from ..sketch import Sketch, ORIGIN
 from ..i18n import tr
 from ..drawing import DIRECTIONS, LAYER_STYLE, SCALES, SHEETS, TITLE_FIELDS, scale_label
 from . import filedlg, theme
@@ -1027,6 +1027,7 @@ class DrawingController:
         self.sketch_edit = None    # {"id", "entry", "sketcher", "adapter", "snap", "is_new", "pos"} while a sheet sketch is open
         self._snap = None          # current snap target under the mouse (dimension tool)
         self._picks = []           # dimension picks so far
+        self._sk_picks = []        # …the same, for a dimension on a closed sheet sketch
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
         self._dim_mode_orient = None   # "h"/"v" picked from the Dimension button's menu: stays for this tool visit
         self._dim_mode = None          # "ang" when the Angular entry was picked: only two edges at an angle count
@@ -1361,6 +1362,7 @@ class DrawingController:
             return                       # the sheet's own tools wait while a sketch is being edited
         self.tool = tool
         self._picks = []
+        self._sk_picks = []
         self._dim_orient = None
         self._dim_mode_orient = kw.get("orient") if tool == "dim" else None
         self._dim_mode = kw.get("mode") if tool == "dim" else None
@@ -1397,7 +1399,9 @@ class DrawingController:
                         "an isometric view). Esc to cancel."
         self.canvas.setCursor(Qt.CrossCursor if tool != "select" else Qt.ArrowCursor)
         self.canvas.update()
-        self.w.dwg_tool_changed(tool)
+        hook = getattr(self.w, "dwg_tool_changed", None)
+        if hook is not None:
+            hook(tool)
 
     def flash(self, msg):
         self.hint = "⚠ " + msg
@@ -1666,11 +1670,58 @@ class DrawingController:
         i = int(np.argmin(dd))
         return (Q[i], A[i], B[i]) if dd[i] <= tol else None
 
+    def _sketch_snap(self, P):
+        """Dimension tool on a closed sheet sketch: the sketch's point / line / circle under the mouse, in paper
+        coordinates and by the sketch's own ids (so the dimension follows the sketch when it moves or is edited)."""
+        doc = self.doc
+        tol = SNAP_PX / self.canvas.z
+        best = (tol, None)
+        for entry in reversed(getattr(doc, "sketches", [])):
+            sk = Sketch.from_dict(entry.get("sketch") or {})
+            base = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+            sid = entry["id"]
+
+            def paper(q):
+                return np.asarray(q, float) + base
+
+            for pid, q in sk.points.items():
+                if pid == ORIGIN:
+                    continue
+                d = float(np.linalg.norm(paper(q) - P))
+                if d < best[0]:
+                    best = (d, {"type": "point", "sketch": sid, "pid": pid, "xy": paper(q)})
+            skip = sk.helper_ids()
+            for eid, e in sk.entities.items():
+                if eid in skip or e.get("construction"):
+                    continue
+                if e["type"] == "line":
+                    A, B = paper(sk.P(e["p1"])), paper(sk.P(e["p2"]))
+                    AB = B - A
+                    L2 = float(AB @ AB)
+                    t = 0.0 if L2 < 1e-18 else float(np.clip(((P - A) @ AB) / L2, 0, 1))
+                    d = float(np.linalg.norm(A + AB * t - P))
+                    if d < best[0]:
+                        best = (d, {"type": "line", "sketch": sid, "eid": eid, "a": A, "b": B,
+                                    "p1": e["p1"], "p2": e["p2"]})
+                elif e["type"] in ("circle", "arc"):
+                    C = paper(sk.P(e["c"]))
+                    R = float(e["r"]) if e["type"] == "circle" else float(sk.radius(eid))
+                    d = abs(float(np.linalg.norm(P - C)) - R)
+                    if d < best[0]:
+                        best = (d, {"type": "circle", "sketch": sid, "eid": eid, "c": C, "R": R,
+                                    "cid": e["c"], "full": e["type"] == "circle"})
+        return best[1]
+
     def _find_snap(self, x, y):
         """Dimension tool: the point / edge / circle under the mouse, in the view under it (vectorised over
-        cached per-view arrays, so it stays quick on big models)."""
+        cached per-view arrays, so it stays quick on big models). A closed sheet sketch under the mouse wins —
+        it is drawn on top of the views."""
         doc = self.doc
         P = self.canvas.to_paper(x, y)
+        if self.tool == "dim":
+            ss = self._sketch_snap(P)
+            if ss is not None:
+                return ss
         v = self._view_at(P)
         if v is None:
             return None
@@ -1941,6 +1992,9 @@ class DrawingController:
                     s = doc.sketch(d["id"])
                     if s is not None:
                         s["pos"] = (np.asarray(s["pos"], float) + d["delta"]).tolist()
+                        for a2 in doc.annots:            # its sheet dimensions come along
+                            if a2.get("sketch") == s["id"] and "pos" in a2:
+                                a2["pos"] = (np.asarray(a2["pos"], float) + d["delta"]).tolist()
                         doc.changed(notify=False)
                     elif a is not None and "pos" in a:
                         a["pos"] = (np.asarray(a["pos"], float) + d["delta"]).tolist()
@@ -2020,7 +2074,7 @@ class DrawingController:
             self.doc.delete(self.selection)
             self.selection = []
             return True
-        if self.tool == "dim" and self._picks and k in (Qt.Key_H, Qt.Key_V) and not e.modifiers():
+        if self.tool == "dim" and (self._picks or self._sk_picks) and k in (Qt.Key_H, Qt.Key_V) and not e.modifiers():
             want = "h" if k == Qt.Key_H else "v"
             self._dim_orient = None if self._dim_orient == want else want   # press again to let placement decide
             self.hint = ("Dimension: horizontal." if self._dim_orient == "h" else
@@ -2067,11 +2121,15 @@ class DrawingController:
             m.addAction("Delete view", lambda: doc.delete([oid]))
         elif s is not None:
             m.addAction(icon("sketch", 16), tr("Edit sketch"), lambda: self.edit(oid))
+            m.addAction(icon("dim", 16), tr("Dimension"), lambda: self.set_tool("dim"))
             m.addAction(tr("Delete sketch"), lambda: doc.delete([oid]))
         elif a is not None:
-            label = "Surface finish settings…" if a["type"] == "surf" else "Edit…"
-            m.addAction(label, lambda: self.edit(oid))
-            m.addAction("Delete", lambda: doc.delete([oid]))
+            if a["type"] == "skdim":
+                m.addAction("Delete", lambda: doc.delete([oid]))
+            else:
+                label = "Surface finish settings…" if a["type"] == "surf" else "Edit…"
+                m.addAction(label, lambda: self.edit(oid))
+                m.addAction("Delete", lambda: doc.delete([oid]))
         else:
             m.addAction(icon("base_view", 16), "Insert view…", self.insert_view)
             m.addAction(icon("dim", 16), "Dimension (D)", lambda: self.set_tool("dim"))
@@ -2129,8 +2187,8 @@ class DrawingController:
             return
         if a is None:
             return
-        if a["type"] in ("bom", "balloon"):
-            return
+        if a["type"] in ("bom", "balloon", "skdim"):
+            return                       # (a sheet sketch's dimension has no dialog: drag its text, or delete it)
         if a["type"] == "note":
             txt, ok = QInputDialog.getMultiLineText(self.w, "Note", "Text:", a.get("text", ""))
             if ok:
@@ -2241,6 +2299,9 @@ class DrawingController:
     # ------------------------------------------------------------------ dimensions
     def _dim_click(self, x, y, P):
         s = self._find_snap(x, y)
+        if (s is not None and s.get("sketch")) or (self._sk_picks and self._sk_picks[0].get("sketch")):
+            self._skdim_click(s, P)
+            return
         picks = self._picks
         if picks and picks[-1].get("ready"):
             self._create_dim(P)                 # placement click
@@ -2310,6 +2371,105 @@ class DrawingController:
                     return
                 picks.append({**s, "ready": True})
                 self.hint = place
+        self.canvas.update()
+
+    # ----- dimensions on a closed sheet sketch (written as ordinary sheet dimensions, type "skdim")
+    def _skdim_click(self, s, P):
+        picks = self._sk_picks
+        if picks and picks[-1].get("ready"):
+            self._create_skdim(P)
+            return
+        if s is None:
+            if len(picks) == 1 and picks[0]["type"] in ("line", "circle"):
+                self._create_skdim(P)                  # one edge / circle, then empty space: its length / Ø or R
+            return
+        if picks and s.get("sketch") != picks[0].get("sketch"):
+            self.flash("Both ends of a dimension have to be in the same sketch")
+            return
+        if not picks:
+            picks.append(s)
+            self.hint = "Click where the dimension should go — or click a second point or edge."
+            self.canvas.update()
+            return
+        # a second pick: a circle contributes its centre
+        if s["type"] == "circle":
+            s = {"type": "point", "sketch": s["sketch"], "pid": s["cid"], "xy": s["c"]}
+        first = picks[0]
+        if first["type"] == "point" and s["type"] == "point" and first["pid"] == s["pid"]:
+            return                                     # the same point again
+        if first["type"] == "line" and s["type"] == "line":
+            if first["eid"] == s["eid"]:
+                return                                 # the same edge again
+            d1 = DW._unit(np.asarray(first["b"], float) - np.asarray(first["a"], float))
+            d2 = DW._unit(np.asarray(s["b"], float) - np.asarray(s["a"], float))
+            if abs(d1[0] * d2[1] - d1[1] * d2[0]) > 1e-3:
+                self.flash("Angular dimensions on a sheet sketch aren't supported — pick two points, or a point "
+                           "and an edge.")
+                return
+        picks.append({**s, "ready": True})
+        self.hint = "Click where the dimension should go."
+        self.canvas.update()
+
+    def _skdim_annot(self, picks, P):
+        """The "skdim" annotation the current sheet-sketch picks would make if placed at P (None until ready)."""
+        if not picks:
+            return None
+        if not picks[-1].get("ready") and not (len(picks) == 1 and picks[0]["type"] in ("line", "circle")):
+            return None
+        doc = self.doc
+        first = picks[0]
+        entry = doc.sketch(first["sketch"])
+        if entry is None:
+            return None
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+
+        def ref(pid):
+            return {"pid": pid, "snap": [float(x) for x in sk.points[pid]]}
+
+        def ptref(pk):
+            return ref(pk["cid"]) if pk["type"] == "circle" else ref(pk["pid"])
+
+        def xy(pk):
+            return np.asarray(pk["xy"] if pk["type"] == "point" else pk["c"] if pk["type"] == "circle"
+                              else pk["a"], float)
+
+        a = {"type": "skdim", "sketch": first["sketch"], "pos": [float(P[0]), float(P[1])]}
+        forced = self._dim_orient or self._dim_mode_orient
+        if len(picks) == 1:
+            if first["type"] == "line":
+                a.update(kind="lin", a=ref(first["p1"]), b=ref(first["p2"]),
+                         orient=forced or self._orient(np.asarray(first["a"], float),
+                                                        np.asarray(first["b"], float), P))
+                return a
+            if first["type"] == "circle":
+                a.update(kind="dia" if first.get("full", True) else "rad", eid=first["eid"],
+                         a=ref(first["cid"]), r=float(first["R"]))
+                return a
+            return None
+        second = picks[1]
+        if first["type"] == "line" or second["type"] == "line":
+            # a point (or the end of another edge) and an edge: the square distance to that edge
+            line, other = (first, second) if first["type"] == "line" else (second, first)
+            if other["type"] == "line":
+                other_ref = ref(other["p1"])
+            elif other["type"] == "circle":
+                other_ref = ref(other["cid"])
+            else:
+                other_ref = ref(other["pid"])
+            a.update(kind="pl", a=other_ref, b=ref(line["p1"]), b2=ref(line["p2"]))
+            return a
+        a.update(kind="lin", a=ptref(first), b=ptref(second),
+                 orient=forced or self._orient(xy(first), xy(second), P))
+        return a
+
+    def _create_skdim(self, P):
+        a = self._skdim_annot(self._sk_picks, P)
+        self._sk_picks = []
+        self._dim_orient = None
+        if a is None:
+            return
+        self.doc.add_annot(a)
+        self.hint = "Dimension added. Click the next edge or point — Esc to stop."
         self.canvas.update()
 
     def _spec(self, P):
@@ -2581,6 +2741,19 @@ class DrawingController:
                     except Exception:
                         items = []
                     paint_groups(p, build_groups(items), z, override=QColor(ACCENT))
+            if self._sk_picks:
+                for pk in self._sk_picks:
+                    self._draw_pick(p, pk, z, ACCENT)
+                if P is not None:
+                    a = self._skdim_annot(self._sk_picks, P)
+                    if a is not None:
+                        a["id"] = "__preview"
+                        items = []
+                        try:
+                            doc._dim_items(items, a)
+                        except Exception:
+                            items = []
+                        paint_groups(p, build_groups(items), z, override=QColor(ACCENT))
         if P is not None and (self.tool == "place" or (self.tool == "projected" and self._place)):
             gh = self._ghost(P)
             if gh is not None:

@@ -443,6 +443,64 @@ def test_dimension_value_can_be_typed_on_the_sheet():
     ctl.finish_sketch_edit()
 
 
+# ---------------------------------------------------------------------- dimensions on a closed sketch
+def test_sheet_dimension_on_a_closed_sketch():
+    g, ctl, sid = _closed_line_sketch()
+    ctl.set_tool("dim")
+    _click(ctl, (35, 10))                                  # the sketch's long line
+    _click(ctl, (35, 30))                                  # where the dimension goes
+    assert len(g.annots) == 1
+    a = g.annots[0]
+    assert a["type"] == "skdim" and a["kind"] == "lin" and a["sketch"] == sid
+    kind, data, value = g.dim_geometry(a)
+    assert kind == "lin" and abs(value - 50.0) < 1e-9
+    texts = [it[4] for it in g.items_by_owner()[a["id"]] if it[0] == "text"]
+    assert texts == ["50"]
+    g.undo()                                               # one undo takes the dimension away
+    assert g.annots == []
+    g.redo()
+    assert len(g.annots) == 1
+
+
+def test_sheet_dimension_follows_the_sketch_when_moved_and_dies_with_it():
+    g, ctl, sid = _closed_line_sketch()
+    ctl.set_tool("dim")
+    _click(ctl, (35, 10))
+    _click(ctl, (35, -6))                                  # below the line, clear of the sketch itself
+    a = g.annots[0]
+    ctl.set_tool("select")
+    p = ctl.canvas.to_screen((60, 35))                     # on the sketch's upright, clear of the dimension
+    ctl.press(p.x(), p.y(), _Ev())
+    q = ctl.canvas.to_screen((65, 40))
+    ctl.drag(q.x(), q.y(), _Ev(), True)
+    ctl.release(q.x(), q.y(), _Ev(), True)
+    assert g.sketch(sid)["pos"] == [5.0, 5.0]
+    assert a["pos"] == [40.0, -1.0]                        # the dimension's placement moved with it
+    _kind, (A, B, _o), value = g.dim_geometry(a)
+    assert np.allclose(A, [15.0, 15.0]) and np.allclose(B, [65.0, 15.0]) and abs(value - 50.0) < 1e-9
+    g.delete([sid])                                        # deleting the sketch deletes its dimensions
+    assert g.annots == []
+
+
+def test_sheet_diameter_dimension_on_a_closed_sketch():
+    g = DrawingDoc()
+    ctl = _controller(g)
+    ctl.start_sketch_on_sheet("circle")
+    _click(ctl, (100, 100))
+    _click(ctl, (130, 100))
+    ctl.finish_sketch_edit()
+    sid = g.sketches[0]["id"]
+    ctl.set_tool("dim")
+    _click(ctl, (130, 100))                                # on the circle itself
+    _click(ctl, (160, 130))                                # where Ø should go
+    assert len(g.annots) == 1
+    a = g.annots[0]
+    assert a["kind"] == "dia"
+    assert abs(g.dim_geometry(a)[2] - 60.0) < 1e-9
+    texts = [it[4] for it in g.items_by_owner()[a["id"]] if it[0] == "text"]
+    assert texts == ["Ø60"]
+
+
 def test_sketch_exports_to_dxf_in_the_right_size(tmp_path):
     g = DrawingDoc()
     add_sketch(g)                                          # a 50x30 rectangle at (100, 80) on the paper
