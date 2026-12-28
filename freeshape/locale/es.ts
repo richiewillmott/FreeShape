@@ -1643,6 +1643,10 @@
         <translation>siempre en la barra de croquis: así se termina un croquis</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>aparece sola cuando el Part Studio tiene configuraciones</translation>
     </message>

@@ -4838,6 +4838,10 @@
         <translation>スケッチツールバーに常に表示されます: スケッチを終了するためのボタンです</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>パーツスタジオにコンフィギュレーションがあると自動で表示されます</translation>
     </message>

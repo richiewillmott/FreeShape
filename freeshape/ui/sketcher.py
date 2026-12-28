@@ -3169,9 +3169,14 @@ class Sketcher:
         self.variables = dict(new)
         return True
 
+    @staticmethod
+    def _vp_widget(vp):
+        """The widget a value box is parented to: the 3D view itself, or (on a drawing sheet) the sheet canvas
+        behind the adapter."""
+        return vp if isinstance(vp, QWidget) else vp.widget
+
     def _make_editor(self, vp, cx, cy, text):
-        # (vp is the 3D view normally; on a drawing sheet it is an adapter whose widget is the sheet canvas)
-        ed = _ValueBox(vp if isinstance(vp, QWidget) else vp.widget)
+        ed = _ValueBox(self._vp_widget(vp))
         ed.setFixedWidth(110)
         ed.setText(text)
         ed.move(int(cx - 55), int(cy - 12))
@@ -3237,7 +3242,7 @@ class Sketcher:
                                "driving"))
             return
         self._close_editor()
-        ed = _ValueBox(vp)
+        ed = _ValueBox(self._vp_widget(vp))
         ed.setFixedWidth(110)
         unit = "deg" if c["type"] == "angle" else "mm"
         ed.setText(c.get("expr") or (fmt(c["value"]) if unit == "deg" else U.num(c["value"])))

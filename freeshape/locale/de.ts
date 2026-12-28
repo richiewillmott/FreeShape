@@ -1643,6 +1643,10 @@
         <translation>immer in der Skizzenleiste: damit wird eine Skizze beendet</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>erscheint von selbst, wenn das Part Studio Konfigurationen hat</translation>
     </message>

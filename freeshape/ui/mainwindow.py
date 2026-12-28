@@ -1042,7 +1042,7 @@ class MainWindow(QMainWindow):
         close = QToolButton()
         close.setText(tr("✓  Close sketch"))
         close.setProperty("command_id", "dwg_finish_sketch")
-        close.setEnabled(False)
+        close.setVisible(False)          # (it shows itself while a sheet sketch is open: _dwg_sketch_edit_changed)
         close.setStyleSheet("QToolButton { background:%s; color:white; font-weight:600; padding:5px 12px; border-radius:4px; }"
                             "QToolButton:disabled { background:#9aa4b1; }"
                             "QToolButton:hover { background:%s; }" % (theme.ACCENT, theme.ACCENT_DARK))
@@ -1096,7 +1096,7 @@ class MainWindow(QMainWindow):
     def _dwg_sketch_edit_changed(self, active):
         b = getattr(self, "_dwg_close_sketch_btn", None)
         if b is not None:
-            b.setEnabled(active)
+            b.setVisible(active)
         if active:
             self.tool_stack.setCurrentIndex(4)       # the sheet sketch's own tools, while it is open
         elif self.is_dwg:

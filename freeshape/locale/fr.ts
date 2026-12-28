@@ -1643,6 +1643,10 @@
         <translation>toujours dans la barre d’esquisse : c’est ainsi qu’une esquisse se termine</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>s’affiche de lui-même quand le Part Studio a des configurations</translation>
     </message>

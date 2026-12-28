@@ -1643,6 +1643,10 @@
         <translation>всегда на панели эскиза: ею завершается эскиз</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation>показывается только пока редактируется эскиз на чертеже</translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>появляется сам, когда у студии деталей есть конфигурации</translation>
     </message>

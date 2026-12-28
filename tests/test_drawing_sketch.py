@@ -364,6 +364,10 @@ def test_plus_menu_creates_and_switches_tools():
     g = DrawingDoc()
     w._add_tab(g)
     assert w.is_dwg and w.tool_stack.currentIndex() == 3
+    close_btn = w._dwg_close_sketch_btn
+    assert close_btn.isHidden()                            # Close sketch is only there while sketching
+    w.toolbar_layouts["drawing"].apply()
+    assert close_btn.isHidden()                            # …and stays hidden when the toolbar is laid out again
     btn = w.toolbar_layouts["drawing"].tools["plus"]["widget"]
     menu = w._dwg_plus_menu(btn)
     acts = {a.text(): a for a in menu.actions() if not a.isSeparator() and a.text()}
@@ -375,6 +379,7 @@ def test_plus_menu_creates_and_switches_tools():
     acts["Rectangle"].trigger()                            # CREATE: a new sketch, Rectangle already on
     assert w.dwg.sketch_edit is not None
     assert w.dwg.sketch_edit["sketcher"].tool == "rect"
+    assert not close_btn.isHidden()                        # Close sketch appears while sketching
     assert w.tool_stack.currentIndex() == 4                # the sheet sketch's toolbar
     assert w._dwg_sketch_buttons["rect"].isChecked()
     menu2 = w._dwg_plus_menu(btn)                          # inside the sketch, MODIFY is on
@@ -384,6 +389,7 @@ def test_plus_menu_creates_and_switches_tools():
     assert w.dwg.sketch_edit["sketcher"].tool == "sk_mirror"
     w.finish_sketch()                                      # the empty rectangle sketch was never created
     assert w.dwg.sketch_edit is None and w.tool_stack.currentIndex() == 3 and g.sketches == []
+    assert close_btn.isHidden()                            # …and Close sketch goes away again
     # and CREATE really draws: Line through the + menu, then Close
     menu3 = w._dwg_plus_menu(btn)
     acts3 = {a.text(): a for a in menu3.actions() if not a.isSeparator() and a.text()}
@@ -413,6 +419,28 @@ def test_sketch_reaches_pdf_and_the_thumbnail(tmp_path):
     cx, cy = int(round(ox + 125 * k)), int(round(oy - 110 * k))   # midway along its top edge
     dark = [img.pixelColor(x, y) for x in range(cx - 3, cx + 4) for y in range(cy - 3, cy + 4)]
     assert any(p.red() < 80 and p.green() < 80 and p.blue() < 80 for p in dark)
+
+
+def test_dimension_value_can_be_typed_on_the_sheet():
+    """Placing a dimension on a sheet sketch opens its value box on the canvas (not on the adapter, which crashed
+    _ValueBox), and typed digits really change the dimension."""
+    from PySide6.QtTest import QTest
+    from freeshape.sketch import DIMENSIONS
+    g, ctl, sid = _closed_line_sketch()
+    ctl.start_sketch_on_sheet(sid=sid)
+    sk = ctl.sketch_edit["sketcher"]
+    sk.set_tool("dimension")
+    _click(ctl, (35, 10))                                  # the long line
+    _click(ctl, (35, 26))                                  # where the dimension goes: its value box opens
+    ed = sk._editor
+    assert ed is not None and ed.parentWidget() is ctl.canvas
+    QTest.keyClicks(ed, "42")
+    assert ed.text().strip() == "42"
+    QTest.keyClick(ed, Qt.Key_Return)
+    QApplication.processEvents()
+    dims = [c for c in sk.sk.constraints if c["type"] in DIMENSIONS and not c.get("driven")]
+    assert len(dims) == 1 and abs(dims[0]["value"] - 42.0) < 1e-6
+    ctl.finish_sketch_edit()
 
 
 def test_sketch_exports_to_dxf_in_the_right_size(tmp_path):

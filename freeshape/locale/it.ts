@@ -1643,6 +1643,10 @@
         <translation>sempre sulla barra dello schizzo: è così che si termina uno schizzo</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>appare da sola quando il Part Studio ha configurazioni</translation>
     </message>

@@ -1643,6 +1643,10 @@
         <translation>始终在草图工具栏上: 用于结束草图</translation>
     </message>
     <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>shown by itself when the Part Studio has configurations</source>
         <translation>零件工作室有配置时自动显示</translation>
     </message>
