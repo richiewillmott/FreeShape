@@ -2836,11 +2836,13 @@ class DrawingController:
         self.canvas.update()
 
     def _bo_dialog(self):
+        # (an embedded panel on the canvas, not a top-level dialog: placing a real window here kept drawing
+        # Qt's "Unable to set geometry" warning when it resized for its label near a screen edge)
         st = self._bo
-        parent = self.w if isinstance(self.w, QWidget) else None
-        dlg = QDialog(parent)
-        dlg.setWindowTitle(tr("Broken-out section"))
-        dlg.setModal(False)
+        dlg = QFrame(self.canvas)
+        dlg.setObjectName("boPanel")
+        dlg.setStyleSheet("QFrame#boPanel { background:#f4f6f8; border:1px solid #9aa4b1; border-radius:6px; }")
+        dlg.setMinimumWidth(300)
         lay = QVBoxLayout(dlg)
         label = QLabel("")
         label.setWordWrap(True)
@@ -2855,20 +2857,9 @@ class DrawingController:
         row.addWidget(ok)
         lay.addLayout(row)
         st["dlg"], st["label"] = dlg, label
-        dlg.finished.connect(lambda *_: self._bo_abort() if self._bo else None)
+        dlg.move(12, 54)
         dlg.show()
-        try:
-            # keep the dialog fully on its screen (a move off the edge only draws Qt's setGeometry warning)
-            scr = dlg.screen()
-            if scr is not None:
-                avail = scr.availableGeometry()
-                fg = dlg.frameGeometry()
-                pos = self.canvas.mapToGlobal(self.canvas.rect().topLeft() + QPoint(12, 54))
-                x = min(max(pos.x(), avail.x()), max(avail.x(), avail.right() - fg.width() + 1))
-                y = min(max(pos.y(), avail.y()), max(avail.y(), avail.bottom() - fg.height() + 1))
-                dlg.move(x, y)
-        except Exception:
-            pass
+        dlg.raise_()
 
     def _bo_abort(self):
         st = self._bo

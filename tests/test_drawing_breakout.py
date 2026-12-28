@@ -266,6 +266,7 @@ def test_breakout_tool_rect_typed_depth_and_cancel():
     ctl = w.dwg
     ctl.start_breakout("rect")
     assert ctl._bo is not None and ctl._bo["phase"] == "contour"
+    assert ctl._bo["dlg"].parentWidget() is ctl.canvas    # embedded panel, not a top-level window
     _click(ctl, _paper(g, front, (20, 2)))
     assert ctl._bo["phase"] == "contour" and len(ctl._bo["pts"]) == 1
     _click(ctl, _paper(g, front, (40, 9)))
