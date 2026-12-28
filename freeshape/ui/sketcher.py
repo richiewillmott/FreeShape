@@ -7,7 +7,7 @@ import numpy as np
 from OpenGL import GL
 from PySide6.QtCore import Qt, QPointF, QRectF, QLineF
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPainterPath, QPolygonF, QFontMetricsF
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QLineEdit, QWidget
 
 from .. import kernel as K
 from .. import units as U
@@ -3155,7 +3155,8 @@ class Sketcher:
         return True
 
     def _make_editor(self, vp, cx, cy, text):
-        ed = _ValueBox(vp)
+        # (vp is the 3D view normally; on a drawing sheet it is an adapter whose widget is the sheet canvas)
+        ed = _ValueBox(vp if isinstance(vp, QWidget) else vp.widget)
         ed.setFixedWidth(110)
         ed.setText(text)
         ed.move(int(cx - 55), int(cy - 12))
@@ -3726,9 +3727,10 @@ class Sketcher:
             kept[name] = (key, make(*extra))
         return kept[name][1]
 
-    def _gl_shapes(self):
-        """The sketch's curves [((stipple, width, colour), points, lengths of the runs)], its virtual sharps [(u, v)]
-        and its points [((size, colour), points)]; those in a row that look the same are drawn together."""
+    def _uv_shapes(self):
+        """The sketch's curves [((stipple, width, colour), [uv polylines])], its virtual sharps [(u, v)] and its
+        points [((size, colour), [uv, ...])], in sketch coordinates; those in a row that look the same are grouped
+        together. The GL drawer maps them to the plane; the drawing sheet draws them as they are (plus its offset)."""
         sk = self.sk
         lit, bad = self._hover_refs(), self._bad_refs()  # (lit: a hovered badge's curves and points)
         curves, points = [], []
@@ -3752,8 +3754,6 @@ class Sketcher:
             if e["type"] == "text" and (eid == self.hover or eid in self.selection):
                 # the text's box, while hovered or selected
                 add(((3, 0x0F0F) if e.get("construction") else None, 1.0, tuple(col)), [np.array(sk.text_box(eid))])
-        curves = [(look, self.world_many(np.concatenate(q)).astype(np.float32), [len(x) for x in q])
-                  for look, q in curves]
         # points (endpoints, centres, sketch points); a hovered badge's show as big as a hovered point (#169)
         virtual = {e["p"] for e in sk.entities.values() if e["type"] == "point" and e.get("virtual")}
         ent_pts = {e["p"] for e in sk.entities.values() if e["type"] == "point"}
@@ -3766,7 +3766,15 @@ class Sketcher:
                 points[-1][1].append(uv)
             else:
                 points.append((look, [uv]))
-        return (curves, [tuple(sk.points[q]) for q in virtual],
+        return curves, [tuple(sk.points[q]) for q in virtual], points
+
+    def _gl_shapes(self):
+        """_uv_shapes mapped onto the sketch plane for GL: curves [((stipple, width, colour), world points,
+        lengths of the runs)], virtual sharps [(u, v)] and points [((size, colour), world points)]."""
+        curves, virtual, points = self._uv_shapes()
+        curves = [(look, self.world_many(np.concatenate(q)).astype(np.float32), [len(x) for x in q])
+                  for look, q in curves]
+        return (curves, virtual,
                 [(look, self.world_many(q).astype(np.float32)) for look, q in points])
 
     def draw_gl(self, vp):
@@ -3806,22 +3814,16 @@ class Sketcher:
         self._draw_preview_gl(vp)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
-    def _draw_preview_gl(self, vp):
-        pl = self.plane
+    def _preview_strips(self):
+        """The rubber-band preview of the tool in progress, as uv polylines [(points, closed, dashed)] — drawn by
+        the GL view in 3D and by the sheet painter for a sketch on a drawing."""
         cur = self.cursor_uv
         if cur is None:
-            return
-        GL.glColor3f(*theme.SKETCH_FREE)
-        GL.glLineWidth(1.6)
-        if self.construction:
-            GL.glEnable(GL.GL_LINE_STIPPLE)
-            GL.glLineStipple(3, 0x0F0F)
+            return []
+        out = []
 
-        def strip(pts, closed=False):
-            GL.glBegin(GL.GL_LINE_LOOP if closed else GL.GL_LINE_STRIP)
-            for u, v in pts:
-                GL.glVertex3f(*pl.to_world(u, v))
-            GL.glEnd()
+        def strip(pts, closed=False, dashed=False):
+            out.append((np.asarray(pts, float).reshape(-1, 2), closed, dashed))
         t = self.tool
         if t == "line" and self.chain_anchor is not None:
             strip([self.sk.P(self.chain_anchor), cur])
@@ -3873,10 +3875,7 @@ class Sketcher:
             pts = [q for q, _s, _c in self.temp] + [cur]
             strip(K.spline_sample(pts, False, 48, poles=t == "spline_cp") if len(pts) >= 2 else pts)
             if t == "spline_cp":
-                GL.glEnable(GL.GL_LINE_STIPPLE)
-                GL.glLineStipple(2, 0x3333)
-                strip(pts)
-                GL.glDisable(GL.GL_LINE_STIPPLE)
+                strip(pts, dashed=True)
         elif t == "arc_tan" and self.temp:
             arc = self._tangent_preview(cur)
             strip(arc if arc is not None else [self.temp[0][0], cur])
@@ -3888,10 +3887,7 @@ class Sketcher:
                 a, b, sh = pts
                 w = OPS.conic_weight(0.5)
                 strip(K.spline_sample([a, sh, b], False, 48, True, [1.0, w, 1.0]))
-                GL.glEnable(GL.GL_LINE_STIPPLE)
-                GL.glLineStipple(2, 0x3333)
-                strip([a, sh, b])
-                GL.glDisable(GL.GL_LINE_STIPPLE)
+                strip([a, sh, b], dashed=True)
         elif t == "ellipse_arc" and self.temp:
             c = np.asarray(self.temp[0][0], float)
             if len(self.temp) == 1:
@@ -3903,11 +3899,8 @@ class Sketcher:
                 r = abs(float(((self.temp[2][0] if len(self.temp) > 2 else cur) - c) @ nrm))
                 if len(self.temp) < 4:
                     a = np.linspace(0, 2 * math.pi, 97)
-                    if len(self.temp) == 3:
-                        GL.glEnable(GL.GL_LINE_STIPPLE)
-                        GL.glLineStipple(2, 0x3333)
-                    strip(c + np.outer(np.cos(a), ax) + np.outer(np.sin(a), nrm * r))
-                    GL.glDisable(GL.GL_LINE_STIPPLE)
+                    strip(c + np.outer(np.cos(a), ax) + np.outer(np.sin(a), nrm * r),
+                          dashed=len(self.temp) == 3)
                 else:
                     t1 = Sketch.ellipse_param(c, ax, r, self.temp[3][0])
                     t2 = Sketch.ellipse_param(c, ax, r, cur)
@@ -3949,7 +3942,26 @@ class Sketcher:
                 p2 = c + v / max(np.linalg.norm(v), 1e-12) * r
                 a, b = (p1, p2) if self.arc_sweep >= 0 else (p2, p1)
                 strip(_arc_pts(c, a, b))
-        GL.glDisable(GL.GL_LINE_STIPPLE)
+        return out
+
+    def _draw_preview_gl(self, vp):
+        pl = self.plane
+        cur = self.cursor_uv
+        if cur is None:
+            return
+        GL.glColor3f(*theme.SKETCH_FREE)
+        GL.glLineWidth(1.6)
+        for pts, closed, dashed in self._preview_strips():
+            stipple = dashed or self.construction
+            if stipple:
+                GL.glEnable(GL.GL_LINE_STIPPLE)
+                GL.glLineStipple(3, 0x0F0F) if self.construction else GL.glLineStipple(2, 0x3333)
+            GL.glBegin(GL.GL_LINE_LOOP if closed else GL.GL_LINE_STRIP)
+            for u, v in pts:
+                GL.glVertex3f(*pl.to_world(u, v))
+            GL.glEnd()
+            if stipple:
+                GL.glDisable(GL.GL_LINE_STIPPLE)
         # yellow dotted alignment guides (horizontal / vertical inference from a hovered point or midpoint)
         if self.infer_hits and (self.tool in DRAW_TOOLS or self.tool == "slot" or self._dragging_point()):
             GL.glColor3f(0.96, 0.78, 0.08)

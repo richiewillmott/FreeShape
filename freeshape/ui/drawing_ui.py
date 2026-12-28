@@ -16,8 +16,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from .. import drawing as DW
 from .. import kernel as K
+from ..sketch import Sketch
 from ..drawing import DIRECTIONS, LAYER_STYLE, SCALES, SHEETS, TITLE_FIELDS, scale_label
-from . import filedlg
+from . import filedlg, theme
 from .icons import icon
 
 ROLE_ID = Qt.UserRole + 1
@@ -195,6 +196,85 @@ def export_pdf(doc, path, groups=None):
     p.end()
 
 
+# =========================================================================== a Sketcher on the sheet
+class _SheetCam:
+    """The camera-shaped slice of the 3D view the Sketcher uses, over a DrawingCanvas: paper mm to screen px."""
+
+    perspective = False
+
+    def __init__(self, canvas):
+        self._canvas = canvas
+
+    @property
+    def scale(self):                                    # world mm per pixel, as Camera.scale
+        return 1.0 / self._canvas.z
+
+    @property
+    def w(self):
+        return self._canvas.width()
+
+    @property
+    def h(self):
+        return self._canvas.height()
+
+    def to_screen(self, p):
+        v = np.asarray(p, float)
+        flat = v.reshape(-1, 3)
+        c = self._canvas
+        out = np.column_stack([c.off.x() + flat[:, 0] * c.z, c.off.y() - flat[:, 1] * c.z, np.zeros(len(flat))])
+        return out[0] if v.ndim == 1 else out.reshape(v.shape)
+
+
+class SheetViewport:
+    """The 3D-view interface Sketcher expects (ray_plane, cam, pick, prompts' widget…), backed by a
+    DrawingCanvas. The sketch plane is the sheet itself — paper millimetres, 1:1, origin at the sketch's paper
+    position — so the Sketch's own coordinates never change when it is moved on the sheet. There is no model
+    behind a sheet sketch: pick() finds nothing, and the tools that project part edges simply do nothing."""
+
+    def __init__(self, canvas, ctl):
+        self.widget = canvas
+        self.canvas = canvas
+        self.ctl = ctl
+        self.cam = _SheetCam(canvas)
+        self.part_shapes = {}
+        self.selection = []
+        self.hover = None
+        self.overlay_focus = []
+
+    @property
+    def status_text(self):
+        return self.ctl.hint
+
+    @status_text.setter
+    def status_text(self, value):
+        self.ctl.hint = value
+
+    def ray_plane(self, x, y, plane):
+        P = self.canvas.to_paper(x, y)
+        return np.array([P[0], P[1], 0.0])
+
+    def pick(self, x, y, kinds=None, skip=None):
+        return None
+
+    def toggle(self, pick):
+        pass
+
+    def width(self):
+        return self.canvas.width()
+
+    def height(self):
+        return self.canvas.height()
+
+    def update(self):
+        self.canvas.update()
+
+    def setFocus(self):
+        self.canvas.setFocus()
+
+    def window(self):
+        return self.canvas.window()
+
+
 # =========================================================================== the canvas
 class DrawingCanvas(QWidget):
     def __init__(self, ctl):
@@ -301,6 +381,7 @@ class DrawingCanvas(QWidget):
             p.fillRect(r.adjusted(-1 + i, 2 + i * 1.5, 3 + i * 1.5, 4 + i * 2), QColor(0, 0, 0, a))
         ctl = self.ctl
         moving, delta = ctl.moving()
+        edit_id = ctl.sketch_edit["id"] if getattr(ctl, "sketch_edit", None) else None
         pic = getattr(self, "_pic", None)
         zooming = self._zoom_timer is not None and self._zoom_timer.isActive() and pic is not None \
             and pic["key"][0] == id(doc) and pic["key"][1] == doc.version
@@ -314,7 +395,7 @@ class DrawingCanvas(QWidget):
             p.drawPixmap(QPointF(0, 0), pic["pm"])
             p.restore()
         else:
-            pic = self._sheet_picture(doc, moving)
+            pic = self._sheet_picture(doc, moving | {edit_id} if edit_id else moving)
             p.drawPixmap(QPointF(self.off.x() - pic["off"].x() - pic["mx"], self.off.y() - pic["off"].y() - pic["my"]),
                          pic["pm"])
         p.setTransform(self.T())
@@ -344,7 +425,13 @@ class DrawingCanvas(QWidget):
                 p.setBrush(QColor(col.red(), col.green(), col.blue(), 14))
                 p.drawRect(QRectF(x0 - 3 + off_[0], y0 - 3 + off_[1], x1 - x0 + 6, y1 - y0 + 6))
         ctl.draw_tool_overlay(p, self)
+        if edit_id:
+            ctl.draw_sketch(p, self)                    # the sketch being edited, in paper coordinates
         p.resetTransform()
+        if edit_id:
+            # its dimensions, constraint badges and box: the Sketcher's overlay works in screen pixels
+            ed = ctl.sketch_edit
+            ed["sketcher"].draw_overlay(ed["adapter"], p)
         if ctl.hint:
             f = QFont()
             f.setPixelSize(12)
@@ -402,7 +489,7 @@ class DrawingCanvas(QWidget):
                 self.ctl.drag(x, y, e, self._moved)
             self._last = (x, y)
             return
-        self.ctl.hover(x, y)
+        self.ctl.hover(x, y, e)
 
     def mouseReleaseEvent(self, e):
         pos = e.position()
@@ -418,7 +505,7 @@ class DrawingCanvas(QWidget):
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.LeftButton:
-            self.ctl.double_click(e.position().x(), e.position().y())
+            self.ctl.double_click(e.position().x(), e.position().y(), e)
 
     def keyPressEvent(self, e):
         if not self.ctl.key(e):
@@ -925,6 +1012,7 @@ class DrawingController:
         self.tool = "select"
         self.hint = ""
         self._drag = None
+        self.sketch_edit = None    # {"id", "entry", "sketcher", "adapter", "snap", "is_new", "pos"} while a sheet sketch is open
         self._snap = None          # current snap target under the mouse (dimension tool)
         self._picks = []           # dimension picks so far
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
@@ -1071,20 +1159,190 @@ class DrawingController:
         doc = self.doc
         if doc is None:
             return
-        self.selection = [s for s in self.selection if doc.view(s) or doc.annot(s)]
+        self.selection = [s for s in self.selection if doc.view(s) or doc.annot(s)
+                          or (getattr(doc, "sketch", None) and doc.sketch(s))]
         self.panel.populate(doc, self.selection)
         self.canvas.update()
 
     def activate(self):
+        if self.sketch_edit:
+            return
         self.set_tool("select")
         self.canvas._fitted_for = None
         self.on_changed()
 
     def leave(self):
+        if self.sketch_edit:
+            self.finish_sketch_edit()        # switching away commits the sketch instead of losing it
+            return
         self.set_tool("select")
+
+    # ------------------------------------------------------------------ sketches on the sheet
+    def _after_sketch_event(self):
+        ed = self.sketch_edit
+        if ed:
+            self.hint = ed["sketcher"].hint()
+            self.canvas.setCursor(ed["sketcher"].cursor())
+            self.canvas.update()
+
+    def _sketch_tool_changed(self, tool):
+        self._after_sketch_event()
+
+    def start_sketch_on_sheet(self, tool=None, sid=None):
+        """Open a sheet sketch for editing (a new one, or the stored sketch `sid`, e.g. on a double-click), with
+        `tool` already active. The sketch's dict is kept in step with the drawing as it is drawn, so saving or
+        switching tabs mid-edit loses nothing; the undo step is the snapshot taken here, pushed on Close."""
+        doc = self.doc
+        if doc is None:
+            return
+        if self.sketch_edit:
+            self.finish_sketch_edit()
+        from .sketcher import Sketcher
+        snap = doc._snapshot()
+        entry = doc.sketch(sid) if sid else None
+        is_new = entry is None
+        if is_new:
+            entry = {"id": doc.new_id("sk"), "pos": [0.0, 0.0], "sketch": Sketch().to_dict()}
+            doc.sketches.append(entry)
+        pos = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+        plane = K.Plane(origin=np.array([pos[0], pos[1], 0.0]), xdir=np.array([1.0, 0, 0]),
+                        normal=np.array([0.0, 0, 1.0]))
+        sketcher = None
+
+        def on_change(final, entry=entry):
+            if sketcher is not None:
+                entry["sketch"] = sketcher.sk.to_dict()
+            self.canvas.update()
+
+        sketcher = Sketcher(plane, Sketch.from_dict(entry.get("sketch") or {}), entry["id"], on_change,
+                            self._sketch_tool_changed)
+        sketcher.variables = {}
+        sketcher.variable_kinds = {}
+        self.sketch_edit = {"id": entry["id"], "entry": entry, "sketcher": sketcher,
+                            "adapter": SheetViewport(self.canvas, self), "snap": snap, "is_new": is_new,
+                            "pos": pos.copy()}
+        if tool:
+            sketcher.set_tool(tool)
+        self._after_sketch_event()
+        self.canvas.setFocus()
+        hook = getattr(self.w, "_dwg_sketch_edit_changed", None)
+        if hook is not None:
+            hook(True)
+
+    def finish_sketch_edit(self):
+        """Close the sketch being edited: keep it on the sheet as one object (one undo step for the whole edit),
+        or nothing at all if nothing printable was drawn."""
+        ed = self.sketch_edit
+        if not ed:
+            return
+        self.sketch_edit = None
+        sk = ed["sketcher"]
+        entry = ed["entry"]
+        doc = self.doc
+        sk._close_editor()
+        sk.drop_unused_line_start()
+        entry["sketch"] = sk.sk.to_dict()
+        skip = sk.sk.helper_ids()
+        printable = any(not e.get("construction") and eid not in skip and e["type"] not in ("point", "image")
+                        for eid, e in sk.sk.entities.items())
+        if doc is not None:
+            if not printable:
+                doc.sketches = [s for s in doc.sketches if s["id"] != entry["id"]]
+                if not ed["is_new"]:
+                    doc._undo.append(ed["snap"])
+                    doc._redo.clear()
+            elif doc._snapshot() != ed["snap"]:
+                doc._undo.append(ed["snap"])
+                doc._redo.clear()
+            doc.changed()
+        self.hint = ""
+        self.canvas.setCursor(Qt.ArrowCursor)
+        hook = getattr(self.w, "_dwg_sketch_edit_changed", None)
+        if hook is not None:
+            hook(False)
+        self.canvas.update()
+
+    def draw_sketch(self, p, canvas):
+        """The sketch being edited, drawn in paper coordinates (the painter has the sheet transform set up):
+        its geometry as the 3D view draws it, the rubber-band preview and the snap marker."""
+        ed = self.sketch_edit
+        if not ed:
+            return
+        from .sketcher import DRAW_TOOLS
+        sk = ed["sketcher"]
+        pos = ed["pos"]
+        z = canvas.z
+
+        def qcol(c):
+            return QColor(c) if isinstance(c, str) else QColor.fromRgbF(float(c[0]), float(c[1]), float(c[2]))
+
+        def path_of(pts, closed=False):
+            pts = np.asarray(pts, float) + pos
+            path = QPainterPath()
+            if not len(pts):
+                return path
+            path.moveTo(QPointF(pts[0][0], pts[0][1]))
+            for q in pts[1:]:
+                path.lineTo(QPointF(q[0], q[1]))
+            if closed:
+                path.closeSubpath()
+            return path
+
+        curves, virtual, points = sk._uv_shapes()
+        for (stipple, width, col), polys in curves:
+            pen = QPen(qcol(col), max(width, 1.0) / z)
+            if stipple:
+                pen.setDashPattern([3.0, 2.0])
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            for pts in polys:
+                if len(pts) >= 2:
+                    p.drawPath(path_of(pts))
+        for (size, col), uvs in points:
+            p.setPen(QPen(qcol(col), 1.0 / z))
+            p.setBrush(qcol(col))
+            r = max(size, 1.0) * 0.5 / z
+            for uv in uvs:
+                q = np.asarray(uv, float) + pos
+                p.drawEllipse(QPointF(q[0], q[1]), r, r)
+        if virtual:
+            p.setPen(QPen(qcol(theme.SKETCH_CONSTRUCTION), 1.0 / z))
+            p.setBrush(Qt.NoBrush)
+            k = 4.0 / z
+            for uv in virtual:
+                q = np.asarray(uv, float) + pos
+                p.drawLine(QPointF(q[0] - k, q[1] - k), QPointF(q[0] + k, q[1] + k))
+                p.drawLine(QPointF(q[0] - k, q[1] + k), QPointF(q[0] + k, q[1] - k))
+        pen = QPen(qcol(theme.SKETCH_FREE), 1.6 / z)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        for pts, closed, dashed in sk._preview_strips():
+            if len(pts) < 2:
+                continue
+            p.setPen(QPen(qcol(theme.SKETCH_FREE), 1.6 / z, Qt.DashLine if (dashed or sk.construction)
+                          else Qt.SolidLine))
+            p.drawPath(path_of(pts, closed))
+        if sk.infer_hits and sk.cursor_uv is not None and (sk.tool in DRAW_TOOLS or sk.tool == "slot"
+                                                           or sk._dragging_point()):
+            p.setPen(QPen(QColor(0.96, 0.78, 0.08), 1.4 / z, Qt.DashLine))
+            cur = np.asarray(sk.cursor_uv, float) + pos
+            for s_uv, _axis in sk.infer_hits:
+                s = np.asarray(s_uv, float) + pos
+                p.drawLine(QPointF(s[0], s[1]), QPointF(cur[0], cur[1]))
+        if sk.cursor_uv is not None and (sk.tool in DRAW_TOOLS or sk.tool in ("dimension", "slot")
+                                         or sk._dragging_point()):
+            cur = np.asarray(sk.cursor_uv, float) + pos
+            p.setPen(Qt.NoPen)
+            p.setBrush(qcol(theme.HOVER if sk.snap_info else theme.SKETCH_FREE))
+            r = 4.0 / z
+            p.drawEllipse(QPointF(cur[0], cur[1]), r, r)
 
     # ------------------------------------------------------------------ tools
     def set_tool(self, tool, **kw):
+        if self.sketch_edit:
+            return                       # the sheet's own tools wait while a sketch is being edited
         self.tool = tool
         self._picks = []
         self._dim_orient = None
@@ -1477,6 +1735,11 @@ class DrawingController:
         doc = self.doc
         if doc is None:
             return
+        if self.sketch_edit:
+            ed = self.sketch_edit
+            ed["sketcher"].mouse_press(ed["adapter"], x, y, e)
+            self._after_sketch_event()
+            return
         if self.hint.startswith("⚠"):
             self.hint = ""
         P = self.canvas.to_paper(x, y)
@@ -1546,6 +1809,11 @@ class DrawingController:
         self.on_changed()
 
     def drag(self, x, y, e, moved):
+        if self.sketch_edit:
+            ed = self.sketch_edit
+            ed["sketcher"].mouse_drag(ed["adapter"], x, y, e)
+            self._after_sketch_event()
+            return
         d = self._drag
         doc = self.doc
         if d is None or doc is None or not moved:
@@ -1614,6 +1882,11 @@ class DrawingController:
         return ids, (float(d["delta"][0]), float(d["delta"][1]))
 
     def release(self, x, y, e, moved):
+        if self.sketch_edit:
+            ed = self.sketch_edit
+            ed["sketcher"].mouse_release(ed["adapter"], x, y, e, moved)
+            self._after_sketch_event()
+            return
         d, self._drag = self._drag, None
         doc = self.doc
         if d is None or doc is None:
@@ -1646,11 +1919,17 @@ class DrawingController:
                 doc.notify()
         self.canvas.update()
 
-    def hover(self, x, y):
+    def hover(self, x, y, e=None):
         doc = self.doc
         if doc is None:
             return
         self._cursor = self.canvas.to_paper(x, y)
+        if self.sketch_edit:
+            ed = self.sketch_edit
+            if ed["sketcher"].mouse_move(ed["adapter"], x, y, e):
+                self.canvas.update()
+            self.canvas.setCursor(ed["sketcher"].cursor())
+            return
         if self.tool in ("dim", "surf"):
             self._snap = self._find_snap(x, y)
             self.canvas.update()
@@ -1664,7 +1943,12 @@ class DrawingController:
             self.canvas.update()
         self.canvas.setCursor(Qt.SizeAllCursor if h else Qt.ArrowCursor)
 
-    def double_click(self, x, y):
+    def double_click(self, x, y, e=None):
+        if self.sketch_edit:
+            ed = self.sketch_edit
+            ed["sketcher"].double_click(ed["adapter"], x, y, e)
+            self._after_sketch_event()
+            return
         if self.tool != "select":
             return
         h = self._hit(x, y)
@@ -1672,6 +1956,10 @@ class DrawingController:
             self.edit(h)
 
     def context(self, x, y, gpos):
+        if self.sketch_edit:
+            self.sketch_edit["sketcher"].escape()      # right-click steps back, like Esc
+            self._after_sketch_event()
+            return
         if self.tool != "select":
             self.set_tool("select")
             return
@@ -1683,6 +1971,15 @@ class DrawingController:
 
     def key(self, e):
         k = e.key()
+        if self.sketch_edit:
+            ed = self.sketch_edit
+            if ed["sketcher"].key_press(ed["adapter"], e):
+                self._after_sketch_event()
+                return True
+            if k == Qt.Key_F and not e.modifiers():
+                self.canvas.fit()
+                return True
+            return False                   # the sketch keeps its keys (D is its Dimension, not the sheet's)
         if k == Qt.Key_Escape:
             if self.tool != "select":
                 self.set_tool("select")

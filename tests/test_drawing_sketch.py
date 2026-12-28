@@ -1,15 +1,22 @@
-"""Sketches drawn straight on the drawing sheet: storage in DrawingDoc, undo, files and exports."""
+"""Sketches drawn straight on the drawing sheet: storage in DrawingDoc, undo, files and exports, and editing one
+with the Sketcher through the sheet adapter."""
 import json
 import os
 import sys
+import types
 
-import numpy as np
-
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import numpy as np  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
 from freeshape import drawing as DW  # noqa: E402
+from freeshape import kernel as K  # noqa: E402
 from freeshape.drawing import DrawingDoc, export_dxf  # noqa: E402
 from freeshape.sketch import Sketch  # noqa: E402
+from freeshape.ui.drawing_ui import DrawingController, SheetViewport  # noqa: E402
 
 
 def rect_sketch(w=50.0, h=30.0):
@@ -135,6 +142,106 @@ def _dxf_points(doc):
         elif e.dxftype() in ("POLYLINE",):
             pts += [tuple(v.dxf.location)[:2] for v in e.vertices]
     return pts
+
+
+# ---------------------------------------------------------------------- editing on the sheet
+class _Ev:
+    def modifiers(self):
+        return Qt.NoModifier
+
+
+def _controller(doc):
+    QApplication.instance() or QApplication([])
+    return DrawingController(types.SimpleNamespace(doc=doc))
+
+
+def _click(ctl, paper_xy):
+    p = ctl.canvas.to_screen(paper_xy)
+    ctl.hover(p.x(), p.y(), _Ev())
+    ctl.press(p.x(), p.y(), _Ev())
+    ctl.release(p.x(), p.y(), _Ev(), False)
+
+
+def _key(k):
+    return types.SimpleNamespace(key=lambda: k, modifiers=lambda: Qt.NoModifier)
+
+
+def test_sheet_adapter_maps_paper_coordinates():
+    ctl = _controller(DrawingDoc())
+    vp = SheetViewport(ctl.canvas, ctl)
+    plane = K.Plane(origin=np.array([100.0, 80.0, 0.0]), xdir=np.array([1.0, 0, 0]),
+                    normal=np.array([0.0, 0, 1.0]))
+    p = ctl.canvas.to_screen((110.0, 90.0))
+    assert np.allclose(plane.to_local(vp.ray_plane(p.x(), p.y(), plane)), (10.0, 10.0))
+    assert np.allclose(vp.cam.to_screen(np.array([110.0, 90.0, 0.0]))[:2], (p.x(), p.y()))
+    assert vp.cam.scale == 1.0 / ctl.canvas.z and not vp.cam.perspective
+    assert vp.cam.to_screen(np.array([[110.0, 90.0, 0.0]])).shape == (1, 3)
+    assert vp.pick(p.x(), p.y()) is None and vp.part_shapes == {}
+
+
+def test_line_sketch_on_empty_sheet_then_close():
+    g = DrawingDoc()
+    ctl = _controller(g)
+    ctl.start_sketch_on_sheet("line")
+    assert ctl.sketch_edit is not None
+    _click(ctl, (10, 10))
+    _click(ctl, (60, 10))
+    _click(ctl, (60, 40))
+    ctl.finish_sketch_edit()
+    assert ctl.sketch_edit is None and len(g.sketches) == 1
+    sk = Sketch.from_dict(g.sketches[0]["sketch"])
+    lines = [e for e in sk.entities.values() if e["type"] == "line" and not e.get("construction")]
+    assert len(lines) == 2
+    pts = np.array([q for it in g.items_by_owner()[g.sketches[0]["id"]] for q in it[3]])
+    assert np.allclose(pts.min(axis=0), [10.0, 10.0]) and np.allclose(pts.max(axis=0), [60.0, 40.0])
+    g.undo()                                               # one sheet undo takes the whole sketch away
+    assert g.sketches == []
+
+
+def test_circle_sketch_and_empty_close_creates_nothing():
+    g = DrawingDoc()
+    ctl = _controller(g)
+    ctl.start_sketch_on_sheet("circle")
+    _click(ctl, (100, 100))
+    _click(ctl, (130, 100))
+    ctl.finish_sketch_edit()
+    assert len(g.sketches) == 1
+    sk = Sketch.from_dict(g.sketches[0]["sketch"])
+    circles = [e for e in sk.entities.values() if e["type"] == "circle"]
+    assert len(circles) == 1 and abs(circles[0]["r"] - 30.0) < 1e-9
+    undo_depth = len(g._undo)
+    ctl.start_sketch_on_sheet("line")
+    ctl.finish_sketch_edit()                               # closed empty: nothing created, no undo step
+    assert len(g.sketches) == 1 and len(g._undo) == undo_depth
+
+
+def test_escape_inside_sheet_sketch_does_not_close_it():
+    g = DrawingDoc()
+    ctl = _controller(g)
+    ctl.start_sketch_on_sheet("line")
+    _click(ctl, (10, 10))                                  # a line begun, not drawn to
+    assert ctl.key(_key(Qt.Key_Escape))
+    assert ctl.sketch_edit is not None                     # still editing…
+    assert ctl.sketch_edit["sketcher"].chain_anchor is None   # …the half line is just dropped
+    assert ctl.key(_key(Qt.Key_Escape))
+    assert ctl.sketch_edit["sketcher"].tool == "select"    # second Esc: back to Select, still not closed
+    ctl.finish_sketch_edit()
+    assert g.sketches == []
+
+
+def test_saving_mid_edit_keeps_what_was_drawn(tmp_path):
+    g = DrawingDoc()
+    ctl = _controller(g)
+    ctl.start_sketch_on_sheet("line")
+    _click(ctl, (5, 5))
+    _click(ctl, (45, 5))
+    path = str(tmp_path / "mid_edit.fdwg")
+    g.save(path)                                           # saved while still editing
+    g2 = DrawingDoc.load(path)
+    assert len(g2.sketches) == 1
+    sk = Sketch.from_dict(g2.sketches[0]["sketch"])
+    assert any(e["type"] == "line" and not e.get("construction") for e in sk.entities.values())
+    ctl.finish_sketch_edit()
 
 
 def test_sketch_exports_to_dxf_in_the_right_size(tmp_path):

@@ -1036,6 +1036,19 @@ class MainWindow(QMainWindow):
         self._tb(h, "undo", "Undo (Ctrl+Z)", self.undo)
         self._tb(h, "redo", "Redo (Ctrl+Y)", self.redo)
         h.addWidget(_sep())
+        self._tb(h, "sketch", "New sketch on the sheet — draw 2D geometry right on the sheet, no model needed",
+                 lambda: d.start_sketch_on_sheet("line"))
+        close = QToolButton()
+        close.setText(tr("✓  Close sketch"))
+        close.setProperty("command_id", "dwg_finish_sketch")
+        close.setEnabled(False)
+        close.setStyleSheet("QToolButton { background:%s; color:white; font-weight:600; padding:5px 12px; border-radius:4px; }"
+                            "QToolButton:disabled { background:#9aa4b1; }"
+                            "QToolButton:hover { background:%s; }" % (theme.ACCENT, theme.ACCENT_DARK))
+        close.clicked.connect(self.finish_sketch)
+        h.addWidget(close)
+        self._dwg_close_sketch_btn = close
+        h.addWidget(_sep())
         self._tb(h, "base_view", "Insert view — front, top, side, isometric …", d.insert_view)
         self._dwg_buttons = {}
         self._dwg_buttons["projected"] = self._tb(h, "proj_view", "Projected view — pick a view, then click beside "
@@ -1078,6 +1091,11 @@ class MainWindow(QMainWindow):
     def dwg_tool_changed(self, tool):
         for name, b in getattr(self, "_dwg_buttons", {}).items():
             b.setChecked(name == tool)
+
+    def _dwg_sketch_edit_changed(self, active):
+        b = getattr(self, "_dwg_close_sketch_btn", None)
+        if b is not None:
+            b.setEnabled(active)
 
     @property
     def is_dwg(self):
@@ -1267,7 +1285,7 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Y", self.redo)
         sc("Ctrl+Shift+Z", self.redo)
         sc("Shift+S", lambda: self._sk_key("Shift+S") or (
-            self.start_sketch() if self.mode == "idle" and not self.is_dwg else None))
+            self.start_sketch() if self.mode == "idle" else None))
         sc("Shift+E", lambda: self._feature_from_sketch("extrude"))
         sc("Shift+W", lambda: self._feature_from_sketch("revolve"))
         sc("Shift+F", lambda: self._sk_key("Shift+F") or (
@@ -1906,7 +1924,10 @@ class MainWindow(QMainWindow):
     def start_sketch(self, edit_fid=None):
         if self.mode == "simulation" and not self.is_asm and not self.is_dwg:
             self.close_simulation()            # (as start_feature)
-        if self.mode != "idle" or self.is_asm or self.is_dwg:
+        if self.is_dwg:
+            self.dwg.start_sketch_on_sheet("line")     # a sketch straight on the sheet, no plane or model
+            return
+        if self.mode != "idle" or self.is_asm:
             return
         extra, base = [], None
         if edit_fid:
@@ -2111,6 +2132,9 @@ class MainWindow(QMainWindow):
             self._live_regions(LIVE_REGIONS_BUDGET)
 
     def _sketch_tool_changed(self, tool):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self.dwg._sketch_tool_changed(tool)
+            return
         on = {}
         for name, b in self._sketch_buttons.items():
             if name == "construction":
@@ -2132,18 +2156,33 @@ class MainWindow(QMainWindow):
             self.viewport.update()
 
     def _sk(self, method):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            ed = self.dwg.sketch_edit
+            getattr(ed["sketcher"], method)()
+            self.dwg.canvas.update()
+            self.dwg.canvas.setFocus()
+            return
         if self.sketcher:
             getattr(self.sketcher, method)()
             self.viewport.update()
             self.viewport.setFocus()
 
     def _sk_tool(self, tool):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            ed = self.dwg.sketch_edit
+            ed["sketcher"].set_tool(tool)
+            self.dwg.canvas.update()
+            self.dwg.canvas.setFocus()
+            return
         if self.sketcher:
             self.sketcher.set_tool(tool)
             self.viewport.update()
             self.viewport.setFocus()
 
     def finish_sketch(self):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self.dwg.finish_sketch_edit()
+            return
         if self.mode != "sketch":
             return
         ctx = self.sk_ctx
@@ -3137,13 +3176,17 @@ class MainWindow(QMainWindow):
 
     # ================================================================== undo / misc
     def undo(self):
-        if self.mode == "sketch":
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self._sk("undo")
+        elif self.mode == "sketch":
             self._sk("undo")
         elif self.mode == "idle":
             self.doc.undo()
 
     def redo(self):
-        if self.mode == "sketch":
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self._sk("redo")
+        elif self.mode == "sketch":
             self._sk("redo")
         elif self.mode == "idle":
             self.doc.redo()
@@ -3167,6 +3210,9 @@ class MainWindow(QMainWindow):
 
     def _delete_key(self):
         if self.is_dwg:
+            if getattr(self.dwg, "sketch_edit", None):
+                self._sk("delete_selection")
+                return
             if self.dwg.selection:
                 self.doc.delete(self.dwg.selection)
                 self.dwg.selection = []
