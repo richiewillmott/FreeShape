@@ -1,0 +1,165 @@
+"""Broken-out (local) sections on a drawing view: geometry, storage, undo and files (no interface yet)."""
+import json
+import os
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox  # noqa: E402
+
+from freeshape import kernel as K  # noqa: E402
+from freeshape.drawing import DIRECTIONS, DrawingDoc  # noqa: E402
+
+
+def plate_with_blind_hole():
+    """60x40x10 plate with a blind hole from the top face (axis vertical, centre (30, 20), r5, bottom at z=4)."""
+    box = BRepPrimAPI_MakeBox(60.0, 40.0, 10.0).Shape()
+    return K.cut(box, K.cylinder((30, 20, 4), (0, 0, 1), 5, 8))
+
+
+def drawing(shape_box):
+    g = DrawingDoc()
+    g.source = {"kind": "studio"}
+    g.resolver = lambda src: shape_box[0]
+    g.refresh(notify=False)
+    return g
+
+
+# front view: uv = (x, z). Contour around the hole; depth plane y=20 (the hole's centre) -> s = -20 along d=(0,-1,0).
+RECT = {"kind": "rect", "pts": [[20, 2], [40, 2], [40, 9], [20, 9]]}
+DEPTH_S = -20.0
+
+
+def setup():
+    shape = [plate_with_blind_hole()]
+    g = drawing(shape)
+    front = g.add_view(*DIRECTIONS["Front"], (100, 150), checkpoint=False)
+    return g, shape[0], front
+
+
+def test_breakout_removes_material_inside_the_contour():
+    g, shape, front = setup()
+    before = K.volume(shape)
+    bo = g.add_breakout(front, RECT, DEPTH_S)
+    assert bo["depth_ref"]["s"] == DEPTH_S and front["breakouts"] == [bo]
+    cut_shape = g.view_shape(front)
+    assert cut_shape is not shape
+    removed = before - K.volume(cut_shape)
+    # the front slab inside the contour (20 wide, 7 high, 20 deep) minus the hole's void in it
+    assert 2000 < removed < 2800
+    # the original model is untouched, and a view without breakouts still shows it whole
+    assert abs(K.volume(shape) - before) < 1e-6
+    top = g.add_view(*DIRECTIONS["Top"], (100, 60), checkpoint=False)
+    assert g.view_shape(top) is shape
+
+
+def test_breakout_reveals_the_hole_inside():
+    g, shape, front = setup()
+    plain = [c for c in g.curves(front)["visible"] if c[0] == "line"]
+    g.add_breakout(front, RECT, DEPTH_S)
+    vis = [c for c in g.curves(front)["visible"] if c[0] == "line"]
+    # the hole's bottom (z=4, x 25..35) was hidden inside the part; the cut shows its edge
+    def hole_bottom(curves):
+        return any(abs(min(c[1][1], c[2][1]) - 4) < 0.1 and abs(max(c[1][1], c[2][1]) - 4) < 0.1
+                   and abs(c[2][0] - c[1][0]) > 3 for c in curves)
+    assert hole_bottom(vis) and not hole_bottom(plain)
+
+
+def test_tool_wall_edges_are_not_drawn():
+    g, shape, front = setup()
+    g.add_breakout(front, RECT, DEPTH_S)
+    poly = np.asarray(g.breakout_uv_points(front["breakouts"][0]), float)
+
+    def on_contour(q):
+        q = np.asarray(q, float)
+        A, B = poly, np.roll(poly, -1, axis=0)
+        AB = B - A
+        t = np.clip(((q - A) * AB).sum(axis=1) / np.maximum((AB * AB).sum(axis=1), 1e-18), 0, 1)
+        return float(np.min(np.linalg.norm(A + AB * t[:, None] - q, axis=1))) <= 0.05
+
+    for layer in ("visible", "hidden"):
+        for c in g.curves(front)[layer]:
+            if c[0] == "line":
+                mid = (np.asarray(c[1], float) + np.asarray(c[2], float)) / 2
+                assert not (on_contour(c[1]) and on_contour(c[2]) and on_contour(mid)), (layer, c)
+
+
+def test_breakout_survives_save_reopen_move_and_scale(tmp_path):
+    g, shape, front = setup()
+    g.add_breakout(front, RECT, DEPTH_S)
+    vol = K.volume(g.view_shape(front))
+    path = str(tmp_path / "breakout.fdwg")
+    g.save(path)
+    g2 = DrawingDoc.load(path)
+    f2 = g2.views[0]
+    assert f2["breakouts"] == front["breakouts"]
+    assert abs(K.volume(g2.view_shape(f2)) - vol) < 1e-3
+    # moving the view on the paper does not move the cut (contour is in model coordinates)…
+    doc2 = g2
+    doc2.move_view(f2, np.array([15.0, -10.0]))
+    assert abs(K.volume(doc2.view_shape(f2)) - vol) < 1e-3
+    # …but changing its scale is a different picture (the view key knows)
+    k1 = doc2._view_key(f2)
+    f2["scale"] = 2.0
+    assert doc2._view_key(f2) != k1
+
+
+def test_invalid_contours_and_depths_are_refused():
+    g, shape, front = setup()
+    with pytest.raises(ValueError):
+        g.add_breakout(front, {"kind": "rect", "pts": [[0, 0], [10, 0]]}, DEPTH_S)          # not closed
+    with pytest.raises(ValueError):
+        g.add_breakout(front, {"kind": "spline", "pts": [[0, 0], [10, 10], [10, 0], [0, 10]]}, DEPTH_S)  # bow-tie
+    with pytest.raises(ValueError):
+        g.add_breakout(front, RECT, 5.0)                                                   # in front of the part
+    with pytest.raises(ValueError):
+        g.add_breakout(front, RECT, -45.0)                                                 # behind the part
+    with pytest.raises(ValueError):
+        g.add_breakout(front, {"kind": "circle", "c": [30, 5], "r": 0}, DEPTH_S)
+    assert not front.get("breakouts")
+
+
+def test_multiple_breakouts_delete_and_undo():
+    g, shape, front = setup()
+    b1 = g.add_breakout(front, RECT, DEPTH_S)
+    b2 = g.add_breakout(front, {"kind": "circle", "c": [10, 5], "r": 4}, -10.0)
+    assert len(front["breakouts"]) == 2
+    vol2 = K.volume(g.view_shape(front))
+    g.delete([f"{front['id']}:{b1['id']}"])                  # by its boundary pseudo-id, one undo step
+    assert [b["id"] for b in front["breakouts"]] == [b2["id"]]
+    assert K.volume(g.view_shape(front)) > vol2
+    g.undo()
+    front = g.views[0]                                     # (undo restores fresh view dicts)
+    assert [b["id"] for b in front["breakouts"]] == [b1["id"], b2["id"]]
+    g.delete([front["id"]])                                  # deleting the view takes its breakouts with it
+    assert g.views == []
+
+
+def test_update_breakout_and_old_files():
+    g, shape, front = setup()
+    bo = g.add_breakout(front, RECT, DEPTH_S)
+    g.update_breakout(front, bo["id"], {"kind": "circle", "c": [30, 5], "r": 6}, -15.0)
+    assert front["breakouts"][0]["contour"]["kind"] == "circle"
+    assert front["breakouts"][0]["depth_ref"]["s"] == -15.0
+    g.undo()
+    front = g.views[0]                                     # (undo restores fresh view dicts)
+    assert front["breakouts"][0]["contour"] == RECT
+    # a drawing saved before breakouts existed opens with none
+    d = json.loads(g.to_json())
+    for v in d["views"]:
+        v.pop("breakouts", None)
+    g2 = DrawingDoc.from_dict(d, refresh=False)
+    assert all(not v.get("breakouts") for v in g2.views)
+
+
+def test_kernel_breakout_cut_directly():
+    shape = plate_with_blind_hole()
+    r, u, d = K.view_axes((0, -1, 0), (0, 0, 1))
+    pts = [(20, 2), (40, 2), (40, 9), (20, 9)]
+    out = K.breakout_cut(shape, r, u, d, pts, DEPTH_S)
+    assert 0 < K.volume(out) < K.volume(shape)
+    with pytest.raises(Exception):
+        K.breakout_cut(shape, r, u, d, pts, 10.0)            # plane outside the part

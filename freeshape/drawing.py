@@ -556,23 +556,33 @@ class DrawingDoc:
 
     def view_shape(self, v):
         """What a view shows: the model, or for a section view the model with the part in front of the cut
-        removed (cached until the model or the cut changes). A detail view shows what its parent shows."""
+        removed, and in any view with the material inside its broken-out sections removed down to their depth
+        planes (all cached until the model, the cut or a breakout changes). A detail view shows what its
+        parent shows. A breakout that can't be built on the model as it now is is skipped (the whole view)."""
         if self.shape is None:
             return None
         if v.get("type") == "detail":
             p = self.view(v.get("parent"))
             return self.view_shape(p) if p is not None else self.shape
-        if v.get("type") != "section" or not v.get("cut"):
+        bo = v.get("breakouts") or []
+        sec = v.get("type") == "section" and v.get("cut")
+        if not sec and not bo:
             return self.shape
-        key = (id(self.shape), tuple(v["cut"]["p0"]), tuple(v["d"]))
+        key = (id(self.shape), tuple(v["cut"]["p0"]) if sec else None, tuple(v["d"]) if sec else None,
+               json.dumps(bo, sort_keys=True))
         cache = self.__dict__.setdefault("_cut_cache", {})
         hit = cache.get(v["id"])
         if hit is not None and hit[0] == key and hit[2] is self.shape:
             return hit[1]
         try:
-            shp = K.section_cut(self.shape, v["cut"]["p0"], v["d"])
+            shp = K.section_cut(self.shape, v["cut"]["p0"], v["d"]) if sec else self.shape
         except Exception:
             shp = self.shape
+        for b in bo:
+            try:
+                shp = self._apply_breakout(shp, v, b)
+            except Exception as ex:
+                self.__dict__.setdefault("_bo_errors", {})[f"{v['id']}:{b['id']}"] = str(ex)
         cache[v["id"]] = (key, shp, self.shape)
         return shp
 
@@ -585,14 +595,72 @@ class DrawingDoc:
             return empty
         try:
             ex = K.hlr_cached(shp, v["d"], v["up"])
-            if ex is not None:
-                return ex
-            if self.hlr_async is not None and not K.hlr_is_quick(shp):
-                self.hlr_async(self, v)
-                return K.hlr_project(shp, v["d"], v["up"], fast=True)
-            return K.hlr_project(shp, v["d"], v["up"])
+            if ex is None:
+                if self.hlr_async is not None and not K.hlr_is_quick(shp):
+                    self.hlr_async(self, v)
+                    ex = K.hlr_project(shp, v["d"], v["up"], fast=True)
+                else:
+                    ex = K.hlr_project(shp, v["d"], v["up"])
         except Exception:
             return empty
+        return self._breakout_filter(v, ex)
+
+    def _breakout_filter(self, v, res):
+        """Drop HLR pieces that lie on a breakout contour: those are the walls of the removed material (and the
+        cut face's outline), replaced by the thin wavy boundary. Cached on the unfiltered curves' identity."""
+        ev = self.view(v.get("parent")) if v.get("type") == "detail" else v
+        bo = (ev or {}).get("breakouts") or []
+        if not bo or ev is None:
+            return res
+        key = (id(res), json.dumps(bo, sort_keys=True))
+        cache = self.__dict__.setdefault("_bo_curve_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is res:
+            return hit[1]
+        polys = [np.asarray(self.breakout_uv_points(b), float) for b in bo]
+        tol = 0.05
+
+        def on_contour(q):
+            q = np.asarray(q, float)
+            for P in polys:
+                if not len(P):
+                    continue
+                A, B = P, np.roll(P, -1, axis=0)
+                AB = B - A
+                t = np.clip(((q - A) * AB).sum(axis=1) / np.maximum((AB * AB).sum(axis=1), 1e-18), 0, 1)
+                if float(np.min(np.linalg.norm(A + AB * t[:, None] - q, axis=1))) <= tol:
+                    return True
+            return False
+
+        out = {}
+        for layer, lst in res.items():
+            kept = []
+            for c in lst:
+                if c[0] == "line":
+                    mid = (np.asarray(c[1], float) + np.asarray(c[2], float)) / 2
+                    if on_contour(c[1]) and on_contour(c[2]) and on_contour(mid):
+                        continue
+                    kept.append(c)
+                elif c[0] == "poly":
+                    pts = list(c[1])
+                    for p, q in zip(pts, pts[1:]):
+                        m = (np.asarray(p, float) + np.asarray(q, float)) / 2
+                        if on_contour(p) and on_contour(q) and on_contour(m):
+                            continue
+                        kept.append(("line", p, q))
+                elif c[0] == "circle":
+                    cen = np.asarray(c[1], float)
+                    a0, a1 = float(c[3]), float(c[4])
+                    sam = [cen + float(c[2]) * np.array([math.cos(t), math.sin(t)])
+                           for t in np.linspace(a0, a1, 17)]
+                    if all(on_contour(q) for q in sam):
+                        continue
+                    kept.append(c)
+                else:
+                    kept.append(c)
+            out[layer] = kept
+        cache[key] = (res, out)
+        return out
 
     def exact_ready(self):
         return self.shape is None or all(K.hlr_cached(self.view_shape(v), v["d"], v["up"]) is not None
@@ -743,6 +811,130 @@ class DrawingDoc:
         self.changed()
         return v
 
+    # ------------------------------------------------------------------ broken-out sections (local cuts on a view)
+    @staticmethod
+    def breakout_uv_points(bo):
+        """A breakout contour as densified closed points in the view's model coordinates (uv)."""
+        c = bo.get("contour") or {}
+        if c.get("kind") == "circle":
+            cen = np.asarray(c["c"], float)
+            a = np.linspace(0, 2 * math.pi, 65)[:-1]
+            return [tuple(q) for q in cen + float(c["r"]) * np.c_[np.cos(a), np.sin(a)]]
+        pts = [tuple(float(x) for x in q) for q in c.get("pts", [])]
+        if c.get("kind") == "spline" and len(pts) >= 3:
+            return [tuple(q) for q in K.spline_sample(pts, True, 96)]
+        return pts
+
+    @staticmethod
+    def _validate_contour(contour):
+        """Raise ValueError unless `contour` is a usable closed breakout contour (in view model coordinates)."""
+        c = contour or {}
+        kind = c.get("kind")
+        if kind == "circle":
+            cen, r = c.get("c"), c.get("r")
+            if cen is None or len(cen) != 2 or not all(math.isfinite(float(x)) for x in cen) \
+                    or r is None or not math.isfinite(float(r)) or float(r) <= 0:
+                raise ValueError("Draw a circle for the broken-out section")
+            return {"kind": "circle", "c": [float(cen[0]), float(cen[1])], "r": float(r)}
+        if kind not in ("spline", "rect"):
+            raise ValueError("Draw a closed contour for the broken-out section")
+        pts = []
+        for q in c.get("pts", []):
+            if len(q) != 2 or not all(math.isfinite(float(x)) for x in q):
+                raise ValueError("The contour must be closed — click to close it, then OK")
+            pts.append((float(q[0]), float(q[1])))
+        # drop a repeated closing point and consecutive duplicates
+        clean = []
+        for q in pts:
+            if not clean or np.linalg.norm(np.asarray(q) - np.asarray(clean[-1])) > 1e-9:
+                clean.append(q)
+        if len(clean) > 1 and np.linalg.norm(np.asarray(clean[0]) - np.asarray(clean[-1])) <= 1e-9:
+            clean.pop()
+        if len(clean) < 3:
+            raise ValueError("The contour must be closed — click to close it, then OK")
+        P = np.asarray(clean, float)
+        area2 = abs(float(np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])))
+        if area2 < 1e-9:
+            raise ValueError("The contour is too small — draw a closed area first")
+        n = len(P)
+
+        def seg_cross(a, b, c, d):
+            def ori(p, q, r):
+                return float((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+            o1, o2, o3, o4 = ori(a, b, c), ori(a, b, d), ori(c, d, a), ori(c, d, b)
+            return (o1 * o2 < -1e-12) and (o3 * o4 < -1e-12)
+
+        for i in range(n):
+            for j in range(i + 2, n):
+                if i == 0 and j == n - 1:
+                    continue                       # (adjacent through the closing point)
+                if seg_cross(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n]):
+                    raise ValueError("The contour crosses itself — fix the loop, then OK")
+        return {"kind": kind, "pts": [[float(x), float(y)] for x, y in clean]}
+
+    def _depth_range(self, v):
+        """(lo, hi) of the model along the view's direction: the depth plane's position s = P·d̂ lies between."""
+        if self.shape is None:
+            return None
+        _r, _u, d = self.axes(v)
+        lo, hi = self._bbox()
+        corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        ss = corners @ d
+        return float(ss.min()), float(ss.max())
+
+    def add_breakout(self, v, contour, s_depth, checkpoint=True):
+        """Add a broken-out section to view `v`: material inside `contour` (view model coordinates) is removed
+        down to the plane `P·d = s_depth`. Raises ValueError on a bad contour or a depth outside the part."""
+        contour = self._validate_contour(contour)
+        s_depth = float(s_depth)
+        rng = self._depth_range(v)
+        if rng is not None and not (rng[0] + 1e-9 < s_depth < rng[1] - 1e-9):
+            raise ValueError("That depth is outside the part — pick a plane inside it")
+        bo = {"id": self.new_id("B"), "contour": contour, "depth_ref": {"s": s_depth}}
+        # prove it builds on the model as it is now, before anything is stored
+        if self.shape is not None:
+            try:
+                self._apply_breakout(self.shape, v, bo)
+            except Exception as ex:
+                raise ValueError(f"That broken-out section can't be built: {ex}")
+        if checkpoint:
+            self.checkpoint()
+        v.setdefault("breakouts", []).append(bo)
+        self.__dict__.get("_cut_cache", {}).pop(v["id"], None)
+        self.changed()
+        return bo
+
+    def update_breakout(self, v, bid, contour, s_depth, checkpoint=True):
+        """Replace a breakout's contour and depth (one undo step)."""
+        bo = next((b for b in v.get("breakouts", []) if b["id"] == bid), None)
+        if bo is None:
+            raise ValueError("That broken-out section is gone")
+        contour = self._validate_contour(contour)
+        s_depth = float(s_depth)
+        rng = self._depth_range(v)
+        if rng is not None and not (rng[0] + 1e-9 < s_depth < rng[1] - 1e-9):
+            raise ValueError("That depth is outside the part — pick a plane inside it")
+        trial = {"id": bid, "contour": contour, "depth_ref": {"s": s_depth}}
+        if self.shape is not None:
+            try:
+                self._apply_breakout(self.shape, v, trial)
+            except Exception as ex:
+                raise ValueError(f"That broken-out section can't be built: {ex}")
+        if checkpoint:
+            self.checkpoint()
+        bo["contour"] = contour
+        bo["depth_ref"] = {"s": s_depth}
+        self.__dict__.get("_cut_cache", {}).pop(v["id"], None)
+        self.changed()
+        return bo
+
+    def _apply_breakout(self, shape, v, bo):
+        r, u, d = self.axes(v)
+        return K.breakout_cut(shape, r, u, d, self.breakout_uv_points(bo), float(bo["depth_ref"]["s"]))
+
+    def breakout(self, v, bid):
+        return next((b for b in (v or {}).get("breakouts", []) if b["id"] == bid), None)
+
     def view_title(self, v):
         if v.get("type") == "section" and v.get("letter"):
             return f"SECTION {v['letter']}-{v['letter']}"
@@ -781,6 +973,14 @@ class DrawingDoc:
 
     def delete(self, ids):
         ids = set(ids)
+        # a broken-out section is deleted by its "<view id>:<breakout id>" pseudo-id (its boundary's selection)
+        bo_remove = []
+        for oid in ids:
+            if isinstance(oid, str) and ":" in oid:
+                vid, bid = oid.split(":", 1)
+                vv = self.view(vid)
+                if vv is not None and self.breakout(vv, bid) is not None:
+                    bo_remove.append((vid, bid))
         # deleting a view takes its projected views and its dimensions with it
         grow = True
         while grow:
@@ -791,6 +991,11 @@ class DrawingDoc:
                     grow = True
         self.checkpoint()
         self.views = [v for v in self.views if v["id"] not in ids]
+        for vid, bid in bo_remove:
+            vv = self.view(vid)
+            if vv is not None:
+                vv["breakouts"] = [b for b in vv.get("breakouts", []) if b["id"] != bid]
+                self.__dict__.get("_cut_cache", {}).pop(vid, None)
         self.annots = [a for a in self.annots if a["id"] not in ids and a.get("view") not in ids
                        and a.get("sketch") not in ids]
         self.sketches = [s for s in getattr(self, "sketches", []) if s["id"] not in ids]
@@ -1340,7 +1545,7 @@ class DrawingDoc:
         return (id(self.view_shape(v)), id(cv), tuple(v["d"]), tuple(v["up"]), tuple(v["o"]), self.view_scale(v),
                 bool(v.get("hidden")), bool(v.get("tangent")), bool(v.get("centre_marks", True)), self.view_title(v),
                 json.dumps(bends) if bends else "", json.dumps(kids), json.dumps(v.get("detail")),
-                json.dumps(v.get("cut")))
+                json.dumps(v.get("cut")), json.dumps(v.get("breakouts") or []))
 
     # items: (kind, layer, owner, ...) — kinds: line (p0, p1) · arc (c, r, a0deg, a1deg) · circle (c, r) ·
     #        poly (pts) · tri (p0, p1, p2) filled · text (pos, text, height, angle_deg, halign, valign)
@@ -1861,6 +2066,8 @@ class DrawingDoc:
             except Exception:
                 g._fallback = None
         nums = [int("".join(c for c in x["id"] if c.isdigit()) or 0) for x in g.views + g.annots + g.sketches]
+        nums += [int("".join(c for c in b["id"] if c.isdigit()) or 0)
+                 for v in g.views for b in v.get("breakouts", [])]
         g._counter = max(nums + [0])
         g._saved_views = d.get("_views")
         g.resolver = resolver

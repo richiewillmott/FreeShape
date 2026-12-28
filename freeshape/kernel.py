@@ -3440,6 +3440,44 @@ def _any_perp(n):
     return x / np.linalg.norm(x)
 
 
+def breakout_cut(shape, r, u, d, contour_uv, s_depth, depth_tol=1e-9):
+    """A broken-out section: inside `contour_uv` (2D points in the view plane spanned by unit right `r` and up
+    `u`), remove everything in front of the plane `P·d = s_depth` (`d` unit, towards the viewer), leaving the
+    rest. The contour is extruded from in front of the model back to that plane and cut out of each solid on its
+    own, so a multi-part model stays separate parts and the model itself is untouched."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
+    r, u, d = _unit_np(r), _unit_np(u), _unit_np(d)
+    lo, hi = bbox(shape)
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    ss = corners @ d
+    s_lo, s_hi = float(ss.min()), float(ss.max())
+    if not (s_lo + depth_tol < float(s_depth) < s_hi - depth_tol):
+        raise KernelError("The depth is outside the part")
+    margin = float(np.linalg.norm(hi - lo)) * 0.5 + 10
+    front = s_hi + margin
+    poly = BRepBuilderAPI_MakePolygon()
+    seen = []
+    for pu, pv in contour_uv:
+        q = r * float(pu) + u * float(pv) + d * front
+        if seen and np.linalg.norm(q - seen[-1]) < 1e-9:
+            continue
+        seen.append(q)
+        poly.Add(_pnt(q))
+    if len(seen) < 3:
+        raise KernelError("The contour is too small")
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    tool = extrude([face], -d, front - float(s_depth))
+    out = []
+    for sol in solids(shape) or [shape]:
+        try:
+            q = cut(sol, tool)
+        except Exception:
+            q = sol
+        out.extend(solids(q) or [q])
+    return compound(out)
+
+
 def section_faces(cut_shape, p0, n, tol=1e-6):
     """The cut faces of a section (those lying in the cutting plane), grouped by solid: [[faces of solid 0], …]."""
     p0, n = np.asarray(p0, float), _unit_np(n)
