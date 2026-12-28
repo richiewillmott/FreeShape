@@ -179,6 +179,7 @@ class DrawingDoc:
                       "company": "", "material": "", "tolerance": "ISO 2768-m", "sheet": "1/1"}
         self.views: list[dict] = []
         self.annots: list[dict] = []
+        self.sketches: list[dict] = []     # 2D sketches drawn on the sheet: {"id", "pos": [x, y] (paper mm), "sketch"}
         self.shape = None
         self.error = None
         self._fallback = None                # the shape saved in the file (used if the source can't be found)
@@ -199,7 +200,8 @@ class DrawingDoc:
     # ------------------------------------------------------------------ ids, undo
     def new_id(self, prefix):
         self._counter += 1
-        used = {v["id"] for v in self.views} | {a["id"] for a in self.annots}
+        used = ({v["id"] for v in self.views} | {a["id"] for a in self.annots}
+                | {s["id"] for s in getattr(self, "sketches", [])})
         while f"{prefix}{self._counter}" in used:
             self._counter += 1
         return f"{prefix}{self._counter}"
@@ -210,16 +212,20 @@ class DrawingDoc:
     def annot(self, aid):
         return next((a for a in self.annots if a["id"] == aid), None)
 
+    def sketch(self, sid):
+        return next((s for s in getattr(self, "sketches", []) if s["id"] == sid), None)
+
     def is_empty(self):
-        return not self.views and not self.annots
+        return not self.views and not self.annots and not getattr(self, "sketches", [])
 
     def _snapshot(self):
         return json.dumps({"sheet": self.sheet, "title": self.title, "views": self.views, "annots": self.annots,
-                           "source": self.source})
+                           "sketches": getattr(self, "sketches", []), "source": self.source})
 
     def _restore(self, snap):
         d = json.loads(snap)
         self.sheet, self.title, self.views, self.annots = d["sheet"], d["title"], d["views"], d["annots"]
+        self.sketches = d.get("sketches", [])     # (a snapshot from before sheet sketches has none)
         if d.get("source") != self.source:
             self.source = d.get("source")
             self.refresh(notify=False)
@@ -786,6 +792,7 @@ class DrawingDoc:
         self.checkpoint()
         self.views = [v for v in self.views if v["id"] not in ids]
         self.annots = [a for a in self.annots if a["id"] not in ids and a.get("view") not in ids]
+        self.sketches = [s for s in getattr(self, "sketches", []) if s["id"] not in ids]
         self.changed()
 
     def auto_layout(self, which=("Front", "Top", "Right", "Isometric")):
@@ -1252,9 +1259,33 @@ class DrawingDoc:
             except Exception:
                 lst = []
             by[a["id"]] = lst
+        for s in getattr(self, "sketches", []):
+            lst = []
+            try:
+                self._sketch_items(lst, s)
+            except Exception:
+                lst = []
+            by[s["id"]] = lst
         self._owner_cache = new_cache
         self._by_owner = by
         return by
+
+    def _sketch_items(self, out, entry):
+        """A sheet sketch's printable geometry: its non-construction curves as polylines, shifted by the sketch's
+        paper position. Construction geometry, helpers and sketch points never reach the sheet (or the exports)."""
+        from .sketch import Sketch
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        pos = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+        own = entry["id"]
+        skip = sk.helper_ids()
+        for eid, e in sk.entities.items():
+            if eid in skip or e.get("construction") or e["type"] in ("point", "image"):
+                continue
+            for pts in sk.polylines(eid, 96):
+                pts = np.asarray(pts, float)
+                if len(pts) < 2:
+                    continue
+                out.append(("poly", "SKETCH", own, [tuple(q) for q in pts + pos]))
 
     def _view_key(self, v):
         cv = self.curves(v)
@@ -1718,7 +1749,8 @@ class DrawingDoc:
     def to_json(self, embed=True):
         d = {"format": FILE_FORMAT, "version": FILE_VERSION, "name": self.name, "uid": self.uid,
              "source": copy.deepcopy(self.source), "sheet": self.sheet, "title": self.title,
-             "views": self.views, "annots": self.annots, "bom": self.bom}
+             "views": self.views, "annots": self.annots, "bom": self.bom,
+             "sketches": getattr(self, "sketches", [])}
         if embed and self.shape is not None:
             try:
                 raw = K.shape_to_brep(self.shape)
@@ -1770,6 +1802,7 @@ class DrawingDoc:
         g.title.update(d.get("title", {}))
         g.views = d.get("views", [])
         g.annots = d.get("annots", [])
+        g.sketches = d.get("sketches", []) or []     # (drawings saved before sheet sketches have none)
         g.bom = d.get("bom", [])
         g.path = path
         src = g.source or {}
@@ -1782,7 +1815,7 @@ class DrawingDoc:
                 g._fallback = K.shape_from_brep(base64.b64decode(d["_brep"]))
             except Exception:
                 g._fallback = None
-        nums = [int("".join(c for c in x["id"] if c.isdigit()) or 0) for x in g.views + g.annots]
+        nums = [int("".join(c for c in x["id"] if c.isdigit()) or 0) for x in g.views + g.annots + g.sketches]
         g._counter = max(nums + [0])
         g._saved_views = d.get("_views")
         g.resolver = resolver
@@ -1832,6 +1865,7 @@ LAYER_STYLE = {
     "BOM": (0.25, None, 7, "CONTINUOUS"),
     "BOM_THICK": (0.5, None, 7, "CONTINUOUS"),
     "BALLOON": (0.25, None, 7, "CONTINUOUS"),
+    "SKETCH": (0.35, None, 7, "CONTINUOUS"),
 }
 
 

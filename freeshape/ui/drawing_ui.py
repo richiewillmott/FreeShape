@@ -33,7 +33,7 @@ LAYER_COLOR = {
     "DIM": QColor(14, 16, 20), "DIM_LOST": QColor(217, 48, 37), "NOTE": QColor(14, 16, 20),
     "BEND": QColor(200, 40, 40), "HATCH": QColor(70, 76, 86), "CUT": QColor(14, 16, 20),
     "CUT_THICK": QColor(14, 16, 20), "DETAIL": QColor(14, 16, 20), "BOM": QColor(14, 16, 20),
-    "BOM_THICK": QColor(14, 16, 20), "BALLOON": QColor(14, 16, 20),
+    "BOM_THICK": QColor(14, 16, 20), "BALLOON": QColor(14, 16, 20), "SKETCH": QColor(14, 16, 20),
 }
 
 
