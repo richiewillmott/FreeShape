@@ -918,6 +918,14 @@ def draw(name: str, p: QPainter):
         p.drawRect(QRectF(-6, -6, 12, 12))
         p.restore()
         _arrow(p, 10, 21, 17.5, 13.5, BLUE, 1.5)
+    elif name == "sk_scale":
+        p.setPen(_pen(INK, 1.8))
+        p.drawRect(QRectF(4, 14, 11, 11))
+        p.setPen(_pen(BLUE, 1.8))
+        p.drawRect(QRectF(13, 5, 15, 15))
+        _arrow(p, 12, 20, 21, 10.5, BLUE, 1.5)
+    elif name == "plus":
+        _plus(p, 16, 16, 9, BLUE, 3.0)
     elif name in ("insert_dxf", "insert_image"):
         _doc(p, 3, 3, 19, 25)
         if name == "insert_dxf":
@@ -1581,9 +1589,9 @@ BUILTIN_NAMES = (
     "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",
     "new_folder", "normal_to", "note", "offset", "offset_surface", "origin", "part", "pdf", "plane", "plugin",
     "surf_finish",
-    "point", "point_pattern", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
+    "point", "point_pattern", "plus", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
     "revolve", "rib", "search", "section", "section_view", "sheet", "shell", "sk_chamfer", "sk_copy",
-    "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_split", "sk_text", "sk_transform",
+    "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_scale", "sk_split", "sk_text", "sk_transform",
     "simulation", "sketch", "slot", "sm_base", "sm_convert", "sm_flange", "sm_hem", "sm_jog", "sm_tab", "spline",
     "spline_cp",
     "split", "sweep", "thicken", "thread", "trim", "undo", "use", "use_intersect", "variable", "variables_table",

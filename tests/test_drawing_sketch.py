@@ -7,6 +7,7 @@ import types
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 import numpy as np  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
@@ -320,6 +321,79 @@ def test_panel_lists_the_sketch_and_double_click_edits_it():
     assert ctl.sketch_edit is not None and ctl.sketch_edit["id"] == sid
     ctl.finish_sketch_edit()                               # opened and closed unchanged: still one undo step only
     assert len(g.sketches) == 1
+
+
+# ---------------------------------------------------------------------- MODIFY tools and the + menu
+def test_scale_tool_on_the_sheet():
+    g, ctl, sid = _closed_line_sketch()
+    ctl.start_sketch_on_sheet(sid=sid)
+    sk = ctl.sketch_edit["sketcher"]
+    _click(ctl, (35, 10))                                  # select the long line
+    sel = [i for i in sk.selection if i in sk.sk.entities]
+    assert len(sel) == 1 and sk.sk.entities[sel[0]]["type"] == "line"
+    sk.set_tool("sk_scale")                                # (the selection is kept, like Transform/Copy)
+    assert sk.selection == sel
+    _click(ctl, (10, 10))                                  # scale about the line's start point
+    ed = sk._editor
+    assert ed is not None
+    ed.setText("2")
+    ed.textEdited.emit("2")
+    ed.returnPressed.emit()
+    QApplication.processEvents()
+    pts = [sk.sk.P(p) for p in sk.sk.entity_points(sel[0])]
+    assert any(np.allclose(q, (10.0, 10.0), atol=1e-3) for q in pts)
+    assert any(np.allclose(q, (110.0, 10.0), atol=1e-3) for q in pts)   # doubled about (10, 10)
+    ctl.finish_sketch_edit()
+
+
+def test_erase_tool_on_the_sheet():
+    g, ctl, sid = _closed_line_sketch()
+    ctl.start_sketch_on_sheet(sid=sid)
+    sk = ctl.sketch_edit["sketcher"]
+    before = len([e for e in sk.sk.entities.values() if e["type"] == "line"])
+    sk.set_tool("sk_erase")
+    _click(ctl, (35, 10))                                  # on the long line
+    after = len([e for e in sk.sk.entities.values() if e["type"] == "line" and not e.get("construction")])
+    assert after == before - 1
+    ctl.finish_sketch_edit()
+
+
+def test_plus_menu_creates_and_switches_tools():
+    from test_nav import _window
+    app, w, vp = _window()
+    g = DrawingDoc()
+    w._add_tab(g)
+    assert w.is_dwg and w.tool_stack.currentIndex() == 3
+    btn = w.toolbar_layouts["drawing"].tools["plus"]["widget"]
+    menu = w._dwg_plus_menu(btn)
+    acts = {a.text(): a for a in menu.actions() if not a.isSeparator() and a.text()}
+    for label in ("Line", "Circle", "Polyline", "Rectangle", "3-point arc", "Ellipse", "Spline",
+                  "Polygon", "Point", "Move", "Copy", "Rotate", "Mirror", "Scale", "Offset", "Trim",
+                  "Extend", "Erase", "Fillet", "Chamfer", "Dimension"):
+        assert label in acts, label
+    assert not acts["Mirror"].isEnabled() and not acts["Dimension"].isEnabled()   # no sketch open yet
+    acts["Rectangle"].trigger()                            # CREATE: a new sketch, Rectangle already on
+    assert w.dwg.sketch_edit is not None
+    assert w.dwg.sketch_edit["sketcher"].tool == "rect"
+    assert w.tool_stack.currentIndex() == 4                # the sheet sketch's toolbar
+    assert w._dwg_sketch_buttons["rect"].isChecked()
+    menu2 = w._dwg_plus_menu(btn)                          # inside the sketch, MODIFY is on
+    acts2 = {a.text(): a for a in menu2.actions() if not a.isSeparator() and a.text()}
+    assert acts2["Mirror"].isEnabled() and acts2["Dimension"].isEnabled()
+    acts2["Mirror"].trigger()
+    assert w.dwg.sketch_edit["sketcher"].tool == "sk_mirror"
+    w.finish_sketch()                                      # the empty rectangle sketch was never created
+    assert w.dwg.sketch_edit is None and w.tool_stack.currentIndex() == 3 and g.sketches == []
+    # and CREATE really draws: Line through the + menu, then Close
+    menu3 = w._dwg_plus_menu(btn)
+    acts3 = {a.text(): a for a in menu3.actions() if not a.isSeparator() and a.text()}
+    acts3["Line"].trigger()
+    _click(w.dwg, (10, 10))
+    _click(w.dwg, (70, 10))
+    w.finish_sketch()
+    assert len(g.sketches) == 1
+    sk = Sketch.from_dict(g.sketches[0]["sketch"])
+    assert any(e["type"] == "line" and not e.get("construction") for e in sk.entities.values())
 
 
 def test_sketch_exports_to_dxf_in_the_right_size(tmp_path):

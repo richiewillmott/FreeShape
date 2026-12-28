@@ -35,7 +35,7 @@ from .icons import icon
 
 # (key, name shown) for each page of the main window's toolbar stack, in page order
 TOOLBARS = [("studio", N_("Part Studio")), ("sketch", N_("Sketch")), ("assembly", N_("Assembly")),
-            ("drawing", N_("Drawing"))]
+            ("drawing", N_("Drawing")), ("dwg_sketch", N_("Drawing sketch"))]
 NAMES = dict(TOOLBARS)
 SETTINGS_KEY = "toolbar/"
 SPACE = "space"

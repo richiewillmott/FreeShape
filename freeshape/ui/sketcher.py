@@ -81,6 +81,8 @@ TOOL_HINTS = {
                     "the angle.",
     "sk_copy": "Select geometry, then click the point to turn the copy about; type the move along X and Y, then "
                "the angle.",
+    "sk_scale": "Select geometry, then click the point to scale about; type the factor (2 makes it twice as big).",
+    "sk_erase": "Click geometry to erase it.",
     "use_intersect": "Click part faces that cut through the sketch plane: where they cross it comes into the "
                      "sketch as fixed construction geometry.",
     "offset": "Click a line, arc or circle to offset its whole chain; type the distance (negative = other side).",
@@ -106,7 +108,7 @@ PATTERN_TAGS = {               # the same, in a few words beside the mouse
     ("sk_lpattern", "second_end"): "2nd direction: where the next row goes",
     ("sk_cpattern", "place"): "Centre of the pattern",
 }
-PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy"}   # keep the selection when chosen
+PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy", "sk_scale"}   # keep the selection when chosen
 BOX_TOOLS = {"select"} | PICK_FIRST_TOOLS         # dragging a box on empty space selects
 
 
@@ -1210,13 +1212,19 @@ class Sketcher:
                     return True
                 self.changed(True)
             return True
+        if t == "sk_erase":
+            h = self.hit(vp, x, y, kinds=("point", "entity"))
+            if h:
+                self.selection = [h[1]]
+                self.delete_selection()
+            return True
         if t in DRAW_TOOLS:
             return self._draw_click(vp, x, y)
         if t in PICK_FIRST_TOOLS and not self._placing() and self.hit(vp, x, y, kinds=("point", "entity")) is None:
             self._box_start, self._box = (x, y), None   # a box, or (let go without dragging) a click: mouse_release
             return True
         if t in ("sk_fillet", "sk_chamfer", "offset", "slot", "sk_mirror", "sk_lpattern", "sk_cpattern",
-                 "sk_transform", "sk_copy"):
+                 "sk_transform", "sk_copy", "sk_scale"):
             return self._ops_click(vp, x, y, e)
         return False
 
@@ -1384,7 +1392,7 @@ class Sketcher:
             self._draw_click(vp, x, y)
 
     PASSIVE_TOOLS = ("select", "sk_fillet", "sk_chamfer", "offset", "sk_split", "sk_extend", "sk_mirror",
-                     "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy")
+                     "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy", "sk_scale", "sk_erase")
 
     def mouse_move(self, vp, x, y, e):
         """Track the mouse. Returns False when nothing on screen changed (just moving over empty space or
@@ -1430,7 +1438,7 @@ class Sketcher:
             self._last_ang = ang
         if self.tool == "select" or self.tool in CONSTRAINT_TOOLS or self.tool in (
                 "sk_fillet", "sk_chamfer", "offset", "sk_split", "sk_extend", "sk_mirror", "sk_lpattern",
-                "sk_cpattern", "sk_transform", "sk_copy"):
+                "sk_cpattern", "sk_transform", "sk_copy", "sk_scale", "sk_erase"):
             kinds = ("point", "entity", "constraint") if self.tool == "select" else (
                 ("point",) if self.tool in ("sk_fillet", "sk_chamfer") else
                 ("entity",) if self.tool in ("offset", "sk_split", "sk_extend") else ("point", "entity"))
@@ -2764,6 +2772,12 @@ class Sketcher:
                 self.changed(True)
                 self.set_tool("select")
                 return True
+        if t == "sk_scale" and sel and (h is None or h[0] == "point"):
+            centre = sk.P(h[1]) if h else uv
+            self._prompt(vp, centre, "Scale factor", 1.0,
+                         lambda f: OPS.transform(self.sk, sel, 0.0, 0.0, 0.0, centre, scale=float(f)),
+                         unitless=True, done=self._finish_pick_tool)
+            return True
         if t in ("sk_transform", "sk_copy") and sel and (h is None or h[0] == "point"):
             centre = sk.P(h[1]) if h else uv
             vals = {"dx": 0.0, "dy": 0.0, "ang": 0.0}
@@ -2991,7 +3005,8 @@ class Sketcher:
         vp.update()
 
     def _prompt(self, vp, uv_pos, label, initial, apply, base=None, then=None, done=None,
-                allow_negative=False, minimum=None, integer=False, expr_target=None, expr_scale=1.0):
+                allow_negative=False, minimum=None, integer=False, expr_target=None, expr_scale=1.0,
+                unitless=False):
         """Run `apply(value)` on a fresh copy of the sketch while the user types the value — the
         geometry updates live. Enter keeps it (then runs `then(base)` for a follow-up value)."""
         push = base is None
@@ -3027,7 +3042,7 @@ class Sketcher:
 
         run(initial)
         s = self.scr(vp, uv_pos)
-        is_len = not integer and "angle" not in label.lower() and "number" not in label.lower()
+        is_len = not integer and not unitless and "angle" not in label.lower() and "number" not in label.lower()
         ed = self._make_editor(vp, s[0] + 70, s[1] - 26, U.num(initial) if is_len else fmt(initial))
         if integer:                                    # a count: the mouse wheel steps it (#99)
             ed.wheel_step, ed.wheel_min = 1, (minimum if minimum is not None else 1)

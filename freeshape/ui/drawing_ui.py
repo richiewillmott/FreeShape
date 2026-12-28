@@ -1198,6 +1198,9 @@ class DrawingController:
 
     def _sketch_tool_changed(self, tool):
         self._after_sketch_event()
+        hook = getattr(self.w, "_dwg_sketch_tool_changed", None)
+        if hook is not None:
+            hook(tool)
 
     def start_sketch_on_sheet(self, tool=None, sid=None):
         """Open a sheet sketch for editing (a new one, or the stored sketch `sid`, e.g. on a double-click), with

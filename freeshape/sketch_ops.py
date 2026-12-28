@@ -414,20 +414,31 @@ def extend(sk: Sketch, eid: str, at) -> str:
 
 # --------------------------------------------------------------------------- transform
 
-def transform(sk: Sketch, ids, dx: float, dy: float, angle_deg: float = 0.0, centre=(0.0, 0.0), copy=False):
-    """Move (and turn by `angle_deg` about `centre`) the selected geometry, or with copy=True a copy of it,
-    keeping the copy's shape constraints. Returns the ids of the geometry moved / made."""
+def transform(sk: Sketch, ids, dx: float, dy: float, angle_deg: float = 0.0, centre=(0.0, 0.0), copy=False,
+              scale: float = 1.0):
+    """Move (and turn by `angle_deg` about `centre`, scaled by `scale` about it) the selected geometry, or with
+    copy=True a copy of it, keeping the copy's shape constraints. Returns the ids of the geometry moved / made."""
     ents = [i for i in _geometry(sk, ids)]
     c = np.asarray(centre, float)
     a = math.radians(angle_deg)
     R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
     off = np.array([float(dx), float(dy)])
+    k = float(scale)
 
     def T(p):
-        return c + R @ (np.asarray(p, float) - c) + off
+        return c + k * (R @ (np.asarray(p, float) - c)) + off
+
+    def sized(e):
+        # a uniform scale takes radii (and text size) with it; arcs take theirs from their points
+        if e["type"] in ("circle", "ellipse", "ellipse_arc") and "r" in e:
+            e["r"] = float(e["r"]) * k
+        elif e["type"] == "text" and "size" in e:
+            e["size"] = float(e["size"]) * k
     if copy:
         cons = SHAPE_CONS_LIN if abs(angle_deg) < 1e-12 else SHAPE_CONS_ROT
         _, emap = _copy(sk, ents, T, copy_cons=cons)
+        for i in emap.values():
+            sized(sk.entities[i])
         sk.solve()
         return list(emap.values())
     pts = {p for i in ents for p in sk.entity_points(i)} - {ORIGIN}
@@ -436,6 +447,7 @@ def transform(sk: Sketch, ids, dx: float, dy: float, angle_deg: float = 0.0, cen
         sk.points[p] = T(sk.P(p)).tolist()
         weights[(p, 0)] = weights[(p, 1)] = 1e3
     for i in ents:
+        sized(sk.entities[i])
         if sk.entities[i]["type"] == "text":
             sk.entities[i]["angle"] = float(sk.entities[i].get("angle", 0.0)) + angle_deg
     sk.solve(weights=weights)
