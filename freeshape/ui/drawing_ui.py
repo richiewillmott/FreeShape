@@ -431,10 +431,12 @@ class DrawingCanvas(QWidget):
                 vv = doc.view(vid)
                 bo = doc.breakout(vv, bid) if vv is not None and getattr(doc, "breakout", None) else None
                 if bo is not None:
-                    pts = [QPointF(q[0] + off_[0], q[1] + off_[1]) for q in doc.breakout_boundary_paper(vv, bo)]
                     p.setPen(QPen(QColor(col), 1.8 / self.z))
                     p.setBrush(Qt.NoBrush)
-                    p.drawPolyline(QPolygonF(pts))
+                    for run in doc.breakout_boundary_runs(vv, bo):
+                        pts = [QPointF(q[0] + off_[0], q[1] + off_[1]) for q in run]
+                        if len(pts) >= 2:
+                            p.drawPolyline(QPolygonF(pts))
         ctl.draw_tool_overlay(p, self)
         if edit_id:
             ctl.draw_sketch(p, self)                    # the sketch being edited, in paper coordinates
@@ -2800,7 +2802,7 @@ class DrawingController:
                 p.drawEllipse(QPointF(*P), r * 2, r * 2)          # where the enlarged (2×) view will go
 
     # ------------------------------------------------------------------ broken-out section tool
-    def start_breakout(self, kind="spline", vid=None, bid=None):
+    def start_breakout(self, kind="rect", vid=None, bid=None):
         """Start (or, with vid/bid, re-edit) a broken-out section: pick contour points on view A, then the depth
         plane on a linked view B. Nothing is stored until OK."""
         doc = self.doc
@@ -2854,11 +2856,19 @@ class DrawingController:
         lay.addLayout(row)
         st["dlg"], st["label"] = dlg, label
         dlg.finished.connect(lambda *_: self._bo_abort() if self._bo else None)
+        dlg.show()
         try:
-            dlg.move(self.canvas.mapToGlobal(self.canvas.rect().topLeft() + QPoint(12, 54)))
+            # keep the dialog fully on its screen (a move off the edge only draws Qt's setGeometry warning)
+            scr = dlg.screen()
+            if scr is not None:
+                avail = scr.availableGeometry()
+                fg = dlg.frameGeometry()
+                pos = self.canvas.mapToGlobal(self.canvas.rect().topLeft() + QPoint(12, 54))
+                x = min(max(pos.x(), avail.x()), max(avail.x(), avail.right() - fg.width() + 1))
+                y = min(max(pos.y(), avail.y()), max(avail.y(), avail.bottom() - fg.height() + 1))
+                dlg.move(x, y)
         except Exception:
             pass
-        dlg.show()
 
     def _bo_abort(self):
         st = self._bo
@@ -3106,13 +3116,14 @@ class DrawingController:
         tol = 6.0 / self.canvas.z
         for v in reversed(doc.views):
             for bo in reversed(v.get("breakouts") or []):
-                pts = [np.asarray(q, float) for q in doc.breakout_boundary_paper(v, bo)]
-                for a, b in zip(pts, pts[1:]):
-                    ab = b - a
-                    L2 = float(ab @ ab)
-                    t = 0.0 if L2 < 1e-18 else float(np.clip(((P - a) @ ab) / L2, 0, 1))
-                    if float(np.linalg.norm(a + ab * t - P)) <= tol:
-                        return f"{v['id']}:{bo['id']}"
+                for run in doc.breakout_boundary_runs(v, bo):
+                    pts = [np.asarray(q, float) for q in run]
+                    for a, b in zip(pts, pts[1:]):
+                        ab = b - a
+                        L2 = float(ab @ ab)
+                        t = 0.0 if L2 < 1e-18 else float(np.clip(((P - a) @ ab) / L2, 0, 1))
+                        if float(np.linalg.norm(a + ab * t - P)) <= tol:
+                            return f"{v['id']}:{bo['id']}"
         return None
 
     # ------------------------------------------------------------------ overlay (tool feedback)

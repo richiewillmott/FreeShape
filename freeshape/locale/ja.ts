@@ -444,18 +444,6 @@
         <translation>詳細図 — 円で囲んだ範囲を拡大して表示します</translation>
     </message>
     <message>
-        <source>Broken-out section — draw a closed contour on a view, then the depth on a linked view</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Broken-out section — a rectangular contour: two opposite corners</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Broken-out section — a circular contour: centre, then the radius</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Note (N)</source>
         <translation>注記 (N)</translation>
     </message>
@@ -614,6 +602,14 @@
     <message>
         <source>Trim (M)</source>
         <translation>トリム (M)</translation>
+    </message>
+    <message>
+        <source>Broken-out section — a rectangular contour: two opposite corners, then the depth on a linked view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Broken-out section — a circular contour: centre, then the radius, then the depth on a linked view</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, for the angle between them)</source>

@@ -2163,18 +2163,6 @@
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
     </message>
     <message>
-        <source>Broken-out section — draw a closed contour on a view, then the depth on a linked view</source>
-        <translation>Местный разрез — нарисуйте замкнутый контур на виде, затем глубину на связанном виде</translation>
-    </message>
-    <message>
-        <source>Broken-out section — a rectangular contour: two opposite corners</source>
-        <translation>Местный разрез — прямоугольный контур: два противоположных угла</translation>
-    </message>
-    <message>
-        <source>Broken-out section — a circular contour: centre, then the radius</source>
-        <translation>Местный разрез — круговой контур: центр, затем радиус</translation>
-    </message>
-    <message>
         <source>Note (N)</source>
         <translation>Примечание (N)</translation>
     </message>
@@ -2333,6 +2321,14 @@
     <message>
         <source>Trim (M)</source>
         <translation>Подрезать (M)</translation>
+    </message>
+    <message>
+        <source>Broken-out section — a rectangular contour: two opposite corners, then the depth on a linked view</source>
+        <translation>Местный разрез — прямоугольный контур: два противоположных угла, затем глубину на связанном виде</translation>
+    </message>
+    <message>
+        <source>Broken-out section — a circular contour: centre, then the radius, then the depth on a linked view</source>
+        <translation>Местный разрез — круговой контур: центр, затем радиус, затем глубину на связанном виде</translation>
     </message>
     <message>
         <source>Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, for the angle between them)</source>

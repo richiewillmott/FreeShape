@@ -167,25 +167,30 @@ def test_breakout_hatch_lies_inside_the_contour():
         assert 20 - 1e-6 <= mid[0] <= 40 + 1e-6 and 2 - 1e-6 <= mid[1] <= 9 + 1e-6, (p, q)
 
 
-def test_wavy_boundary_is_thin_and_waves():
+def test_boundary_is_straight_and_only_on_the_part():
     g, shape, front = setup()
-    g.add_breakout(front, RECT, DEPTH_S)
-    items = g.items_by_owner()[front["id"]]
-    bnd = [it for it in items if it[1] == "BREAKOUT"]
-    assert len(bnd) == 1 and bnd[0][0] == "poly"
-    pts = np.array(bnd[0][3], float)
-    assert len(pts) > 24
-    # every boundary point stays near the straight contour, and some actually wave off it
-    P = np.array([g.to_paper(front, q) for q in g.breakout_uv_points(front["breakouts"][0])], float)
+    # a contour reaching past the plate's left (x<0) and bottom (z<0) edges
+    bo = g.add_breakout(front, {"kind": "rect", "pts": [[-10, -2], [30, -2], [30, 9], [-10, 9]]}, DEPTH_S)
+    runs = g.breakout_boundary_runs(front, bo)
+    assert runs
+    pts_uv = [g.from_paper(front, q) for run in runs for q in run]
+    # straight: every point lies on the rectangle's edges
+    P = np.array(bo["contour"]["pts"], float)
 
     def dist(q):
+        q = np.asarray(q, float)
         A, B = P, np.roll(P, -1, axis=0)
         AB = B - A
         t = np.clip(((q - A) * AB).sum(axis=1) / np.maximum((AB * AB).sum(axis=1), 1e-18), 0, 1)
         return float(np.min(np.linalg.norm(A + AB * t[:, None] - q, axis=1)))
 
-    ds = [dist(q) for q in pts]
-    assert max(ds) > 0.3 and max(ds) < 1.0
+    assert max(dist(q) for q in pts_uv) < 1e-6
+    # clipped: nothing outside the plate's front silhouette (x 0..60, z 0..10)
+    assert all(-0.01 <= q[0] <= 60.01 and -0.01 <= q[1] <= 10.01 for q in pts_uv)
+    assert all(q[0] >= -0.01 for q in pts_uv)              # the part past x<0 draws no boundary
+    items = g.items_by_owner()[front["id"]]
+    bnd = [it for it in items if it[1] == "BREAKOUT"]
+    assert len(bnd) == len(runs) and all(it[0] == "poly" for it in bnd)
 
 
 def test_breakout_exports_to_dxf_and_pdf(tmp_path):

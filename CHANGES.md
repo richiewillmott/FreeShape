@@ -3,10 +3,10 @@
 
 ## Unreleased
 
-- **Broken-out (local) sections in drawings**: draw a closed contour on a view — freehand spline, rectangle or
-  circle — then pick the depth on a linked view, where the cutting plane follows the mouse (snapping to corners,
-  edges and centres, or type the distance from the front face). Inside the contour the material is removed down
-  to that plane, the cut faces are hatched, and the boundary is the usual thin wavy line; no separate view is
+- **Broken-out (local) sections in drawings**: draw a rectangular or circular contour on a view, then pick the
+  depth on a linked view, where the cutting plane follows the mouse (snapping to corners, edges and centres, or
+  type the distance from the front face). Inside the contour the material is removed down to that plane, the cut
+  faces are hatched, and the boundary is a thin line shown only where it lies on the part; no separate view is
   created. Double-click the boundary to change the contour or depth, Delete removes it, and several can live on
   one view. They survive saving, reopening and model edits, and print/export (PDF, DXF) as shown.
 

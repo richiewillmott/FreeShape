@@ -1699,7 +1699,8 @@ class DrawingDoc:
             self._hatch_items(out, v, T)
         for bo in v.get("breakouts") or []:
             self._breakout_hatch_items(out, v, T, bo)
-            out.append(("poly", "BREAKOUT", v["id"], self.breakout_boundary_paper(v, bo)))
+            for run in self.breakout_boundary_runs(v, bo):
+                out.append(("poly", "BREAKOUT", v["id"], run))
         for ch in self.views:
             if ch.get("parent") != v["id"]:
                 continue
@@ -1733,35 +1734,109 @@ class DrawingDoc:
                 for P, Q in K.hatch_segments(f, np.asarray(p0) + across * off, along, across, spacing):
                     out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
 
-    def breakout_boundary_paper(self, v, bo):
-        """The broken-out boundary on paper: the contour with a thin freehand wave along it (ISO 128), as a
-        closed polyline of paper points (last point repeats the first)."""
-        pts = [np.asarray(self.to_paper(v, q), float) for q in self.breakout_uv_points(bo)]
-        if len(pts) < 3:
-            return [tuple(q) for q in pts]
-        closed = pts + [pts[0]]
-        seg = [float(np.linalg.norm(b - a)) for a, b in zip(closed, closed[1:])]
-        total = sum(seg)
+    def _silhouette_tris(self, v):
+        """The view's silhouette as projected triangles (uv): the model's mesh seen from this view, cached per
+        cut shape. None if it can't be had (callers then draw everything)."""
+        shp = self.view_shape(v)
+        if shp is None:
+            return None
+        key = (id(shp), tuple(np.round(v["d"], 9)), tuple(np.round(v["up"], 9)))
+        cache = self.__dict__.setdefault("_sil_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is shp:
+            return hit[1]
+        T = None
+        try:
+            m = K.tessellate(shp)
+            verts = np.asarray(m.verts, float)
+            tris = np.asarray(m.tris)
+            if len(verts) and len(tris):
+                T = self.project(v, verts)[tris]
+        except Exception:
+            T = None
+        cache[key] = (shp, T)
+        return T
+
+    @staticmethod
+    def _in_silhouette(T, pts):
+        """Which of the uv points lie inside the projected triangles `T` (the part's outline in this view)."""
+        pts = np.asarray(pts, float).reshape(-1, 2)
+        if T is None or not len(T):
+            return np.ones(len(pts), bool)
+        A, B, C = T[:, 0], T[:, 1], T[:, 2]
+        lo, hi = T.min(axis=1), T.max(axis=1)
+        v0, v1 = B - A, C - A
+        den = v0[:, 0] * v1[:, 1] - v0[:, 1] * v1[:, 0]
+        ok = np.abs(den) > 1e-12
+        out = np.zeros(len(pts), bool)
+        for i, q in enumerate(pts):
+            cand = ok & (q[0] >= lo[:, 0] - 1e-9) & (q[0] <= hi[:, 0] + 1e-9) \
+                & (q[1] >= lo[:, 1] - 1e-9) & (q[1] <= hi[:, 1] + 1e-9)
+            if not cand.any():
+                continue
+            w = q - A[cand]
+            dd = den[cand]
+            al = (w[:, 0] * v1[cand, 1] - w[:, 1] * v1[cand, 0]) / dd
+            be = (v0[cand, 0] * w[:, 1] - v0[cand, 1] * w[:, 0]) / dd
+            out[i] = bool(np.any((al >= -1e-9) & (be >= -1e-9) & (al + be <= 1 + 1e-9)))
+        return out
+
+    def breakout_boundary_runs(self, v, bo):
+        """The broken-out boundary on paper: the (rectangular/circular) contour as a thin straight line, but
+        only where it lies on the part — runs of paper points (each run a polyline) that stay inside the view's
+        silhouette. Cached per cut shape, breakout, view placement and scale."""
+        shp = self.view_shape(v)
+        key = (id(shp), v["id"], json.dumps(bo, sort_keys=True), tuple(v["o"]), self.view_scale(v))
+        cache = self.__dict__.setdefault("_bo_bnd_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is shp:
+            return hit[1]
+        raw = [np.asarray(q, float) for q in self.breakout_uv_points(bo)]
+        if len(raw) < 3:
+            runs = [[tuple(self.to_paper(v, q)) for q in raw]] if raw else []
+            cache[key] = (shp, runs)
+            return runs
+        closed = raw + [raw[0]]
+        seg = np.array([float(np.linalg.norm(b - a)) for a, b in zip(closed, closed[1:])])
+        total = float(seg.sum())
         if total < 1e-9:
-            return [tuple(q) for q in pts]
-        step = 1.5
+            cache[key] = (shp, [])
+            return []
+        step = 1.5 / self.view_scale(v)                      # ~1.5 mm on paper
         n = max(24, int(total / step))
-        out = []
-        edges = np.array(closed, float)
         cum = np.concatenate([[0.0], np.cumsum(seg)])
+        edges = np.array(closed, float)
+        samples = []
         for i in range(n):
             s = total * i / n
-            k = int(np.searchsorted(cum, s, side="right") - 1)
-            k = min(k, len(seg) - 1)
+            k = min(int(np.searchsorted(cum, s, side="right") - 1), len(seg) - 1)
             a, b = edges[k], edges[k + 1]
-            L = seg[k] or 1.0
-            q = a + (b - a) * ((s - cum[k]) / L)
-            tang = (b - a) / L
-            nrm = np.array([-tang[1], tang[0]])
-            q = q + nrm * (0.6 * math.sin(2 * math.pi * s / 6.0))     # ~0.6 mm wave, 6 mm along
-            out.append(tuple(q))
-        out.append(out[0])
-        return out
+            samples.append(a + (b - a) * ((s - cum[k]) / (seg[k] or 1.0)))
+        S = np.array(samples)
+        mids = (S + np.roll(S, -1, axis=0)) / 2
+        inside = self._in_silhouette(self._silhouette_tris(v), mids)
+        runs = []
+        if inside.all():
+            loop = [tuple(self.to_paper(v, q)) for q in S]
+            loop.append(loop[0])
+            runs = [loop]
+        elif inside.any():
+            start = int(np.argmax(~inside))                  # begin just after a gap, so runs don't wrap
+            idx = [(start + 1 + i) % n for i in range(n)]
+            cur = []
+            for i in idx:
+                if inside[i]:
+                    if not cur:
+                        cur = [tuple(self.to_paper(v, S[i]))]
+                    cur.append(tuple(self.to_paper(v, S[(i + 1) % n])))
+                elif len(cur) >= 2:
+                    runs.append(cur)
+                    cur = []
+            if len(cur) >= 2:
+                runs.append(cur)
+            runs = [r for r in runs if len(r) >= 2]
+        cache[key] = (shp, runs)
+        return runs
 
     def _bo_contains(self, bo, uv):
         """Is view point `uv` (model units) inside a breakout contour?"""
