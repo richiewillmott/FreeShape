@@ -3985,6 +3985,10 @@ class MainWindow(QMainWindow):
             # clears the feature list's selection too, as in Onshape
             self.left.parts.select_parts(pk.key[0] for pk in sel if pk.kind == "part")
             self.left.parts.mark_related(pk.key[0] for pk in sel if pk.kind in ("face", "edge", "vertex"))
+            # and the parts list scrolls to the part of the latest pick, as the feature list does to its feature
+            on_part = [pk.key[0] for pk in sel if pk.kind in ("part", "face", "edge", "vertex")]
+            if on_part:
+                self.left.parts.reveal(on_part[-1])
             if not sel:
                 self.left.features.blockSignals(True)
                 self.left.features.clearSelection()
@@ -3992,7 +3996,7 @@ class MainWindow(QMainWindow):
                 self.left.features.viewport().update()
                 self._update_feature_hl()
             # and, as Onshape does, the feature that made what's picked is marked in the feature list
-            made_by = set()
+            made_by, latest = set(), None
             for pk in sel[:50]:
                 try:
                     fid = self._feature_of_pick(pk)
@@ -4000,7 +4004,11 @@ class MainWindow(QMainWindow):
                     fid = None
                 if fid:
                     made_by.add(fid)
+                    latest = fid
             self.left.features.mark_related(made_by)
+            # and the list scrolls to it (opening its folder if need be), so you can see what you clicked
+            if latest is not None:
+                self.left.features.reveal(latest)
         if self.is_asm:
             self.asm.panel.select_instances({pk.key[0] for pk in sel if pk.kind in ("face", "edge", "part")})
         text = self._measure_text(sel)
