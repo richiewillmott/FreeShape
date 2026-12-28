@@ -986,12 +986,28 @@
         <translation>No hay documentos recientes</translation>
     </message>
     <message>
+        <source>Expand all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Collapse</source>
         <translation>Contraer</translation>
     </message>
     <message>
         <source>Expand</source>
         <translation>Expandir</translation>
+    </message>
+    <message>
+        <source>Show contents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide contents</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rename…</source>

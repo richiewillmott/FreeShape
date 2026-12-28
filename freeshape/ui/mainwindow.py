@@ -3241,6 +3241,16 @@ class MainWindow(QMainWindow):
         except ValueError as e:
             QMessageBox.information(self, APP_NAME, str(e))
 
+    def _all_folders_actions(self, m):
+        """Expand all folders / Collapse all folders, for the feature list's menus."""
+        has = bool(self.doc is not None and getattr(self.doc, "folders", None))
+        for label, open_ in ((tr("Expand all folders"), True), (tr("Collapse all folders"), False)):
+            a = m.addAction(label, lambda o=open_: self._set_all_folders(o))
+            a.setEnabled(has)
+
+    def _set_all_folders(self, open_):
+        self.doc.set_folders_open(list(self.doc.folders), open_)
+
     def _folder_context(self, fo, gpos):
         info = self.doc.folders.get(fo)
         if info is None or self.mode != "idle":
@@ -3248,6 +3258,11 @@ class MainWindow(QMainWindow):
         members = self.doc.folder_members(fo)
         m = QMenu(self)
         m.addAction(tr("Collapse") if info.get("open", True) else tr("Expand"), lambda: self._toggle_folder(fo))
+        self._all_folders_actions(m)
+        hidden = self.doc.folder_hidden(fo)
+        if hidden is not None:
+            m.addAction(tr("Show contents") if hidden else tr("Hide contents"),
+                        lambda: self.doc.set_folder_hidden(fo, not hidden))
         m.addAction(tr("Rename…"), lambda: self._rename_folder(fo))
         m.addSeparator()
         all_sup = all((self.doc.feature(i) or {}).get("suppressed") for i in members)
@@ -3555,13 +3570,22 @@ class MainWindow(QMainWindow):
         return bool(found)
 
     def _tree_eye(self, key):
-        """The eye in the feature list: show / hide a sketch or plane."""
-        _kind, fid = key.split(":", 1)
-        if self.doc is not None and hasattr(self.doc, "toggle_feature_hidden"):
+        """The eye in the feature list: show / hide a sketch or plane, or everything a folder made."""
+        kind, fid = key.split(":", 1)
+        if self.doc is None:
+            return
+        if kind == "folder" and hasattr(self.doc, "set_folder_hidden"):
+            self.doc.set_folder_hidden(fid, not self.doc.folder_hidden(fid))
+        elif hasattr(self.doc, "toggle_feature_hidden"):
             self.doc.toggle_feature_hidden(fid)
 
     def _tree_context(self, key, gpos):
         kind, fid = key.split(":", 1)
+        if kind == "list":                               # empty space in the list
+            m = QMenu(self)
+            self._all_folders_actions(m)
+            m.exec(gpos)
+            return
         if kind == "folder":
             self._folder_context(fid, gpos)
             return
@@ -3618,6 +3642,7 @@ class MainWindow(QMainWindow):
         if any((self.doc.feature(i) or {}).get("folder") for i in ids):
             m.addAction(tr("Remove {n} features from folder").format(n=len(ids)) if many
                         else tr("Remove from folder"), lambda: self._remove_from_folder(ids))
+        self._all_folders_actions(m)
         m.addSeparator()
         m.addAction(tr("Delete"), lambda: self._delete_features(ids))
         err = self.doc.errors.get(fid)

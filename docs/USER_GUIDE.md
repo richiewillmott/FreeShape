@@ -324,7 +324,9 @@ confirm it. Double-click to edit any
 feature; the model rolls back while you edit and everything
 after it regenerates when you accept. Right-click for rename, suppress, roll to here, hide/show, delete, and
 **Add to new folder** to group features that sit next to each other (collapse a folder with its arrow; right-click
-a folder to rename, suppress all, ungroup or delete it; drag features in and out). **Copy and paste features**: select
+a folder to rename, suppress all, ungroup or delete it; drag features in and out). A folder's eye hides or shows
+everything its features made: their parts, or, in a folder that made no parts, its sketches and planes. **Expand all
+folders** and **Collapse all folders** are in the list's right-click menus. **Copy and paste features**: select
 them and press `Ctrl+C` (or right-click → *Copy*), then `Ctrl+V` pastes copies at the rollback bar — in this Part
 Studio or another, even in another FreeShape window — or right-click → *Paste after this*. A pasted extrude of a
 pasted sketch uses the new sketch; references to features you didn't copy are kept, so pasted elsewhere a feature

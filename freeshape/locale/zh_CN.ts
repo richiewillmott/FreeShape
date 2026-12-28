@@ -986,12 +986,28 @@
         <translation>没有最近的文档</translation>
     </message>
     <message>
+        <source>Expand all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Collapse</source>
         <translation>折叠</translation>
     </message>
     <message>
         <source>Expand</source>
         <translation>展开</translation>
+    </message>
+    <message>
+        <source>Show contents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide contents</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rename…</source>

@@ -986,12 +986,28 @@
         <translation>Keine zuletzt verwendeten Dokumente</translation>
     </message>
     <message>
+        <source>Expand all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Collapse</source>
         <translation>Einklappen</translation>
     </message>
     <message>
         <source>Expand</source>
         <translation>Ausklappen</translation>
+    </message>
+    <message>
+        <source>Show contents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide contents</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rename…</source>

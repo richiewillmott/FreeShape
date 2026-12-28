@@ -986,12 +986,28 @@
         <translation>Нет недавних документов</translation>
     </message>
     <message>
+        <source>Expand all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Collapse all folders</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Collapse</source>
         <translation>Свернуть</translation>
     </message>
     <message>
         <source>Expand</source>
         <translation>Развернуть</translation>
+    </message>
+    <message>
+        <source>Show contents</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Hide contents</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rename…</source>
