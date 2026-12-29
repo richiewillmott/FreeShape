@@ -771,12 +771,35 @@ class MainWindow(QMainWindow):
         return toolbar_layout.customize(self)
 
     def open_layer_manager(self):
-        """View → Layer Manager…: the document's sketch layers (Part Studio sketches only)."""
+        """View → Layer Manager…: the document's sketch layers (Part Studio sketches only). Shown non-modal
+        (and centred on this window, clamped to its screen) so it can't hide behind the window or off-screen."""
         if self.doc is None or getattr(self.doc, "kind", "") != "studio":
-            self.status.showMessage(tr("Layers are for Part Studio sketches"), 4000)
+            self.status.showMessage(tr("Layers are for Part Studio sketches"), 6000)
+            return
+        dlg = getattr(self, "_layer_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.raise_()
+            dlg.activateWindow()
             return
         from .layers_ui import LayerManagerDialog
-        LayerManagerDialog(self, self.doc).exec()
+        dlg = LayerManagerDialog(self, self.doc)
+        self._layer_dlg = dlg
+        dlg.finished.connect(lambda *_: setattr(self, "_layer_dlg", None))
+        dlg.finished.connect(lambda *_: dlg.deleteLater())
+        dlg.show()
+        try:
+            scr = dlg.screen()
+            if scr is not None:
+                avail, fg, pw = scr.availableGeometry(), dlg.frameGeometry(), self.frameGeometry()
+                x = pw.x() + (pw.width() - fg.width()) // 2
+                y = pw.y() + (pw.height() - fg.height()) // 2
+                x = min(max(x, avail.x()), max(avail.x(), avail.right() - fg.width() + 1))
+                y = min(max(y, avail.y()), max(avail.y(), avail.bottom() - fg.height() + 1))
+                dlg.move(x, y)
+        except Exception:
+            pass
+        dlg.raise_()
+        dlg.activateWindow()
 
     def customize_s_menu(self):
         from .shortcut_menu import CustomizeDialog, current_context

@@ -19,7 +19,12 @@ class LayerManagerDialog(QDialog):
         self.win, self.doc = win, doc
         self.setWindowTitle(tr("Layer Manager"))
         self.resize(660, 430)
+        self.setMinimumSize(560, 360)
         lay = QVBoxLayout(self)
+        hint = QLabel(tr("Tick Current for the layer new geometry is drawn on. Edit a row (name, colour, "
+                        "visibility, lock, line type, width), then Apply — one Undo step. Cancel discards."))
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels([tr("Current"), tr("Name"), tr("Color"), tr("Visible"),
                                               tr("Lock"), tr("Line type"), tr("Width mm")])

@@ -3796,6 +3796,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Tick Current for the layer new geometry is drawn on. Edit a row (name, colour, visibility, lock, line type, width), then Apply — one Undo step. Cancel discards.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Current</source>
         <translation type="unfinished"></translation>
     </message>

@@ -1166,6 +1166,10 @@
         <translation>Менеджер слоёв</translation>
     </message>
     <message>
+        <source>Tick Current for the layer new geometry is drawn on. Edit a row (name, colour, visibility, lock, line type, width), then Apply — one Undo step. Cancel discards.</source>
+        <translation>Отметьте текущий слой для новой геометрии. Измените строку (название, цвет, видимость, блокировка, тип линии, ширина) и нажмите «Применить» — это один шаг отмены. «Отмена» отбрасывает изменения.</translation>
+    </message>
+    <message>
         <source>Current</source>
         <translation>Текущий</translation>
     </message>

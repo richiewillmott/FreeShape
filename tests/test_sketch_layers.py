@@ -418,6 +418,21 @@ def test_locked_layer_visible_and_snappable_but_not_editable():
     assert set(s.sk.entities) == {e}                                  # not trimmable
 
 
+def test_open_layer_manager_shows_once_and_raises():
+    from test_nav import _window
+    _app, w, _vp = _window()
+    w.open_layer_manager()
+    dlg = w._layer_dlg
+    assert dlg is not None and dlg.isVisible()
+    fg, scr = dlg.frameGeometry(), dlg.screen().availableGeometry()
+    assert fg.x() >= scr.x() and fg.y() >= scr.y() and fg.right() <= scr.right() and fg.bottom() <= scr.bottom()
+    w.open_layer_manager()                                   # again: the same dialog, raised — not a second one
+    assert w._layer_dlg is dlg
+    dlg.reject()
+    _app.processEvents()
+    assert getattr(w, "_layer_dlg", None) is None
+
+
 def test_sheet_sketch_has_no_layers():
     from freeshape.drawing import DrawingDoc
     _app, w, vp, sk = _sketch_on_top()
