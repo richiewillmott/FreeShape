@@ -3,6 +3,15 @@
 
 ## Unreleased
 
+- **Sketch layers and a Layer Manager**: sketches in a Part Studio now have layers (name, colour, visibility,
+  locking, line type and width in mm), managed from *View ▸ Layer Manager…* — tick *Current* for the layer new
+  geometry is drawn on, then *Apply* (one Undo step; *Cancel* discards). Layer `0` is always there and looks
+  exactly as sketches always have. In a sketch, right-click a curve and use *Layer ▸* to move it (or the whole
+  selection) to another layer. A hidden layer's curves are not drawn or picked but still take part in
+  constraints, regions and features; a locked layer's curves stay visible and snappable but can't be selected,
+  dragged, trimmed or deleted. Split, trim, extend, fillet, offset, mirror, patterns and copy/paste keep the
+  source curve's layer. Layers are saved in the file, old files open unchanged, and drawings are unaffected.
+
 - **Broken-out (local) sections in drawings**: draw a rectangular or circular contour on a view, then pick the
   depth on a linked view, where the cutting plane follows the mouse (snapping to corners, edges and centres, or
   type the distance from the front face). Inside the contour the material is removed down to that plane, the cut
