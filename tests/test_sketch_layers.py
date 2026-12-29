@@ -459,6 +459,48 @@ def _click_paper(ctl, xy):
     ctl.release(p.x(), p.y(), _Ev(), False)
 
 
+def test_closed_sheet_sketch_keeps_its_layer_style(tmp_path):
+    """After Close, a sheet sketch keeps its layer's colour/width/linetype on the sheet (and in exports) —
+    it does not fall back to the plain SKETCH style."""
+    from freeshape import drawing as DW
+    from freeshape.drawing import DrawingDoc, sketch_layer_style
+    from freeshape.ui.drawing_ui import render_sheet_image
+    QApplication.instance() or QApplication([])
+    g = DrawingDoc()
+    g.add_layer("Red", color="#ff0000", width=0.5, linetype="Dashed")
+    sk = Sketch()
+    a = sk.add_point(0, 0)
+    b = sk.add_point(50, 0)
+    c = sk.add_point(50, 30)
+    d = sk.add_point(0, 30)
+    for p, q in ((a, b), (b, c), (c, d), (d, a)):
+        sk.entities[sk.add_line(p, q)]["layer"] = "Red"
+    entry = {"id": g.new_id("sk"), "pos": [100.0, 80.0], "sketch": sk.to_dict()}
+    g.sketches.append(entry)
+    items = g.items_by_owner()[entry["id"]]
+    assert items and all(it[1] == "SK:Red" for it in items)
+    assert sketch_layer_style(g, "Red") == (0.5, (3.0, 1.5), "#ff0000")
+    img = render_sheet_image(g, 480, 300)                    # the thumbnail draws it red, not black
+    W, H = g.sheet_size()
+    k = min((480 - 20) / W, (300 - 20) / H)
+    ox, oy = (480 - W * k) / 2, (300 + H * k) / 2
+    cx, cy = int(round(ox + 125 * k)), int(round(oy - 110 * k))   # midway along the top edge
+    px = [img.pixelColor(x, y) for x in range(cx - 3, cx + 4) for y in range(cy - 3, cy + 4)]
+    assert any(p.red() > 150 and p.green() < 100 and p.blue() < 100 for p in px)
+    path = str(tmp_path / "sheet_layers.dxf")                # …and the DXF layer carries the colour
+    DW.export_dxf(g, path)
+    try:
+        import ezdxf
+        dxf = ezdxf.readfile(path)
+        assert "SK_Red" in [l.dxf.name for l in dxf.layers]
+        assert any(e.dxf.layer == "SK_Red" for e in dxf.modelspace())
+    except ImportError:
+        pass
+    g.layer("Red")["visible"] = False                        # hidden: gone from the sheet too
+    g.changed()
+    assert g.items_by_owner()[entry["id"]] == []
+
+
 def test_sheet_sketch_uses_the_drawing_layers():
     from freeshape.drawing import DrawingDoc
     _app, w, vp, sk = _sketch_on_top()

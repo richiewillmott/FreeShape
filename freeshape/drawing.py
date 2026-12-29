@@ -1602,11 +1602,16 @@ class DrawingDoc:
         for eid, e in sk.entities.items():
             if eid in skip or e.get("construction") or e["type"] in ("point", "image"):
                 continue
+            lname = self.entity_layer_name(e)
+            lay = self.layer(lname)
+            if lay is not None and not lay.get("visible", True):
+                continue                                   # a hidden layer's curves are not on the sheet either
+            layer = "SKETCH" if lname == "0" else f"SK:{lname}"   # (resolved to the layer's style when drawn/exported)
             for pts in sk.polylines(eid, 96):
                 pts = np.asarray(pts, float)
                 if len(pts) < 2:
                     continue
-                out.append(("poly", "SKETCH", own, [tuple(q) for q in pts + pos]))
+                out.append(("poly", layer, own, [tuple(q) for q in pts + pos]))
 
     def _view_key(self, v):
         cv = self.curves(v)
@@ -2346,6 +2351,39 @@ LAYER_STYLE = {
 }
 
 
+def sketch_layer_style(doc, name):
+    """(width mm, dash pattern in mm or None, hex colour) for a sheet sketch layer's items ("SK:<name>"), or
+    None if the drawing has no such layer. The style a closed sheet sketch keeps on the sheet and in exports."""
+    lay = doc.layer(name) if doc is not None and getattr(doc, "layer", None) else None
+    if lay is None:
+        return None
+    dash = {"Dashed": (3.0, 1.5), "Center": (8.0, 1.5, 1.5, 1.5)}.get(lay.get("linetype"))
+    return (float(lay.get("width") or 0.0) or LAYER_STYLE["SKETCH"][0], dash, lay.get("color") or "")
+
+
+_ACI = {1: (255, 0, 0), 2: (255, 255, 0), 3: (0, 255, 0), 4: (0, 255, 255), 5: (0, 0, 255),
+        6: (255, 0, 255), 7: (255, 255, 255), 8: (128, 128, 128), 9: (192, 192, 192)}
+
+
+def _sk_dxf_name(layer):
+    """A sheet-sketch item layer's DXF name: "SK:<name>" -> "SK_<name>" (':' is not allowed in a DXF layer name)."""
+    return "".join(c if c.isalnum() or c in "_-" else "_" for c in layer)
+
+
+def _aci_color(hex_color):
+    """Nearest AutoCAD colour index for a '#rrggbb' layer colour (7 = white/black when unset or unparsable)."""
+    s = str(hex_color or "").strip().lstrip("#")
+    try:
+        if len(s) == 3:
+            s = "".join(c * 2 for c in s)
+        rgb = tuple(int(s[i:i + 2], 16) for i in (0, 2, 4)) if len(s) == 6 else None
+    except ValueError:
+        rgb = None
+    if rgb is None:
+        return 7
+    return min(_ACI, key=lambda k: sum((a - b) ** 2 for a, b in zip(rgb, _ACI[k])))
+
+
 def export_dxf(doc: DrawingDoc, path, full_size=False):
     """Write the sheet as a DXF file for AutoCAD.
     full_size: scale everything so the views are at true size (1:1 model units) instead of paper size.
@@ -2408,6 +2446,12 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
         if name == "TRIM":
             continue
         out.layers.add(name, color=col, linetype=lt if lt in out.linetypes else "Continuous")
+    for name in {it[1] for it in doc.items() if it[1].startswith("SK:")}:   # sheet-sketch layers
+        lay = doc.layer(name[3:])
+        if lay is not None:
+            lt = str(lay.get("linetype", "Continuous")).upper()
+            out.layers.add(_sk_dxf_name(name), color=_aci_color(lay.get("color")),
+                           linetype=lt if lt in out.linetypes else "Continuous")
     msp = out.modelspace()
     dim_ids = {a["id"] for a in doc.annots if a["type"] not in ("note", "surf")}
     align = {("left", "baseline"): TextEntityAlignment.LEFT, ("left", "bottom"): TextEntityAlignment.BOTTOM_LEFT,
@@ -2423,7 +2467,7 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
         if layer == "TRIM" or owner in dim_ids:
             continue
         S, f, _vs = mapping(owner)
-        at = {"layer": layer}
+        at = {"layer": _sk_dxf_name(layer)}
         if kind == "line":
             msp.add_line(S(it[3]), S(it[4]), dxfattribs=at)
         elif kind == "circle":
@@ -2525,10 +2569,16 @@ def _export_dxf_r12(doc: DrawingDoc, path, full_size=False):
         if name == "TRIM":
             continue
         w.layer(name, col, lt)
+    for name in {it[1] for it in doc.items() if it[1].startswith("SK:")}:
+        lay = doc.layer(name[3:])
+        if lay is not None:
+            w.layer(_sk_dxf_name(name), _aci_color(lay.get("color")),
+                    str(lay.get("linetype", "Continuous")).upper())
     for it in doc.items():
         kind, layer = it[0], it[1]
         if layer == "TRIM":
             continue
+        layer = _sk_dxf_name(layer)
         S, f, _vs = mapping(it[2])
         if kind == "line":
             w.line(layer, S(it[3]), S(it[4]))

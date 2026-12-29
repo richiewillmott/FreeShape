@@ -133,17 +133,22 @@ def draw_text(p, pos, txt, h, ang, ha, va, color):
     p.restore()
 
 
-def paint_groups(p, groups, px_per_mm, colors=None, only=None, override=None, print_mode=False):
+def paint_groups(p, groups, px_per_mm, colors=None, only=None, override=None, print_mode=False, doc=None):
     """Draw cached groups with the painter already mapping paper mm (y up) to the device.
-    override: QColor to draw everything in (highlights)."""
+    override: QColor to draw everything in (highlights). `doc` resolves sheet-sketch layer styles ("SK:<name>")."""
     for owner, g in groups.items():
         if only is not None and owner not in only:
             continue
         for layer, path in g.paths.items():
             if layer == "TRIM" and print_mode:
                 continue
-            wd, dash, _c, _lt = LAYER_STYLE.get(layer, (0.25, None, 7, ""))
-            col = override or (colors or LAYER_COLOR).get(layer, QColor(0, 0, 0))
+            dyn = DW.sketch_layer_style(doc, layer[3:]) if layer.startswith("SK:") else None
+            if dyn is not None:
+                wd, dash, hexcol = dyn
+                col = override or (QColor(hexcol) if hexcol else (colors or LAYER_COLOR).get("SKETCH", QColor(0, 0, 0)))
+            else:
+                wd, dash, _c, _lt = LAYER_STYLE.get(layer, (0.25, None, 7, ""))
+                col = override or (colors or LAYER_COLOR).get(layer, QColor(0, 0, 0))
             min_w = 0.0 if print_mode else 1.0 / px_per_mm
             w = max(wd, min_w) if override is None else max(wd, min_w) + 1.6 / px_per_mm
             pen = QPen(col, w)
@@ -176,7 +181,7 @@ def render_sheet_image(doc, w=480, h=300, groups=None):
     ox, oy = (w - W * k) / 2, (h + H * k) / 2
     p.setTransform(QTransform(k, 0, 0, -k, ox, oy))
     p.fillRect(QRectF(0, 0, W, H), QColor("white"))
-    paint_groups(p, groups, k)
+    paint_groups(p, groups, k, doc=doc)
     p.end()
     return img
 
@@ -194,7 +199,7 @@ def export_pdf(doc, path, groups=None):
     p.setRenderHint(QPainter.Antialiasing, True)
     dpmm = pdf.resolution() / 25.4
     p.setTransform(QTransform(dpmm, 0, 0, -dpmm, 0, H * dpmm))
-    paint_groups(p, groups, dpmm, print_mode=True)
+    paint_groups(p, groups, dpmm, print_mode=True, doc=doc)
     p.end()
 
 
@@ -359,9 +364,9 @@ class DrawingCanvas(QWidget):
         p.fillRect(QRectF(0, 0, W, H), QColor("white"))
         groups = self.groups()
         if moving:
-            paint_groups(p, {k: g for k, g in groups.items() if k not in moving}, self.z)
+            paint_groups(p, {k: g for k, g in groups.items() if k not in moving}, self.z, doc=doc)
         else:
-            paint_groups(p, groups, self.z)
+            paint_groups(p, groups, self.z, doc=doc)
         p.end()
         self._pic = {"key": key, "pm": pm, "off": QPointF(self.off), "mx": mx, "my": my, "z": self.z}
         return self._pic
@@ -405,7 +410,7 @@ class DrawingCanvas(QWidget):
         if moving:
             p.save()
             p.translate(delta[0], delta[1])
-            paint_groups(p, {k: g for k, g in groups.items() if k in moving}, self.z)
+            paint_groups(p, {k: g for k, g in groups.items() if k in moving}, self.z, doc=doc)
             p.restore()
         # highlights: hovered / selected views and annotations
         hl = {}
@@ -418,7 +423,7 @@ class DrawingCanvas(QWidget):
             if doc.annot(oid) is not None or (getattr(doc, "sketch", None) and doc.sketch(oid) is not None):
                 p.save()
                 p.translate(*off_)
-                paint_groups(p, groups, self.z, only={oid}, override=QColor(col))
+                paint_groups(p, groups, self.z, only={oid}, override=QColor(col), doc=doc)
                 p.restore()
             v = doc.view(oid)
             if v is not None:
