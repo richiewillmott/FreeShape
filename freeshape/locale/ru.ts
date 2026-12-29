@@ -5071,6 +5071,10 @@
         <translation>Каркасы</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation>Эта кривая на заблокированном слое</translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>Конец кривой нельзя удалить отдельно — чтобы убрать ограничение, выберите его значок (наведите на точку, чтобы их увидеть); чтобы удалить кривую, выберите кривую</translation>
     </message>

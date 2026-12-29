@@ -5071,6 +5071,10 @@
         <translation>框架</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>不能单独删除曲线的端点 — 要移除约束，请选择其标记（将鼠标悬停在点上即可看到）；要删除曲线，请选择该曲线</translation>
     </message>

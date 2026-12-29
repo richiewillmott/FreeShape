@@ -5071,6 +5071,10 @@
         <translation>Ossatures</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>L&apos;extrémité d&apos;une courbe ne peut pas être supprimée seule — pour retirer une contrainte, sélectionnez son badge (survolez le point pour les voir) ; pour supprimer la courbe, sélectionnez-la</translation>
     </message>

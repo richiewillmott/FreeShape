@@ -5071,6 +5071,10 @@
         <translation>Rahmen</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>Das Ende einer Kurve lässt sich nicht allein löschen — um eine Bedingung zu entfernen, wählen Sie ihr Symbol (zeigen Sie dazu auf den Punkt); um die Kurve zu löschen, wählen Sie die Kurve</translation>
     </message>

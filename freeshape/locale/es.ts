@@ -5071,6 +5071,10 @@
         <translation>Estructuras</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>El extremo de una curva no se puede borrar solo: para quitar una restricción, seleccione su icono (pase el ratón por el punto para verlos); para borrar la curva, selecciónela</translation>
     </message>

@@ -5071,6 +5071,10 @@
         <translation>標準</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>曲線の端点だけを削除することはできません — 拘束を外すにはそのバッジを選択します（点にマウスを置くと表示されます）。曲線を削除するには曲線を選択します</translation>
     </message>

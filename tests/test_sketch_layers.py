@@ -319,6 +319,105 @@ def test_layer_manager_cancel_changes_nothing():
     assert [l["name"] for l in doc.layers] == ["0"]
 
 
+# ---------------------------------------------------------------------- visibility, locking, operations
+def _red_sketch():
+    sk = Sketch()
+    a = sk.add_point(0, 0)
+    b = sk.add_point(20, 0)
+    c = sk.add_point(20, 10)
+    l1 = sk.add_line(a, b)
+    l2 = sk.add_line(b, c)
+    for e in (l1, l2):
+        sk.entities[e]["layer"] = "Red"
+    return sk, l1, l2, b
+
+
+def test_split_fillet_offset_mirror_pattern_paste_keep_the_layer():
+    from freeshape import sketch_ops as OPS
+    # split: both halves stay on the source's layer
+    sk, l1, _l2, _b = _red_sketch()
+    halves = OPS.split(sk, l1, (10, 0))
+    assert all(sk.entities[h]["layer"] == "Red" for h in halves)
+    # fillet: the new arc takes a corner line's layer
+    sk, l1, l2, b = _red_sketch()
+    arc = OPS.fillet_corner(sk, b, 3.0)
+    assert sk.entities[arc]["layer"] == "Red"
+    # offset: the offset copy of a circle and of a line keep the layer
+    sk, l1, _l2, _b = _red_sketch()
+    cen = sk.add_point(0, 20)
+    circ = sk.add_circle(cen, 5)
+    sk.entities[circ]["layer"] = "Red"
+    assert sk.entities[OPS.offset(sk, circ, 2.0)[0]]["layer"] == "Red"
+    assert sk.entities[OPS.offset(sk, l1, 3.0)[0]]["layer"] == "Red"
+    # mirror and linear pattern go through _copy: the copies keep the layer
+    sk2, m1, _m2, _mb = _red_sketch()
+    p1 = sk2.add_point(30, -10)
+    p2 = sk2.add_point(30, 20)
+    axis = sk2.add_line(p1, p2)
+    mirrored = OPS.mirror(sk2, [m1], axis)
+    assert mirrored and all(sk2.entities[i]["layer"] == "Red" for i in mirrored)
+    sk3, p1e, _p2e, _pb = _red_sketch()
+    made = OPS.linear_pattern(sk3, [p1e], (1.0, 0.0), 3, 30.0)
+    assert made and all(sk3.entities[i].get("layer") == "Red" for i in made if i in sk3.entities)
+    # copy/paste into a fresh sketch: the pasted copy keeps the source's layer
+    src, s1, _s2, _sb = _red_sketch()
+    clip = OPS.copy_for_clipboard(src, [s1])
+    dst = Sketch()
+    pasted = OPS.paste(dst, clip, (100, 100))
+    assert pasted and all(dst.entities[i].get("layer") == "Red" for i in pasted)
+
+
+def _layered_sketcher(visible=True, locked=False):
+    s = _sketcher()
+    lays = [dict(LAYERS[0]), dict(LAYERS[1], visible=visible, locked=locked)]
+    s.layers = lambda: lays
+    return s
+
+
+def test_hidden_layer_not_drawn_or_picked_but_still_extrudes():
+    s = _layered_sketcher(visible=False)
+    e = _line(s)
+    curves, _virtual, _points = s._uv_shapes()
+    assert all(e not in str(look) for look, _polys in curves) and curves == []
+    assert s.hit(_VP(), 500, 300, kinds=("entity",)) is None          # midpoint of the hidden line
+    _uv, snap = s.snap(_VP(), 500, 300)
+    assert snap is None                                               # …and not a snap target either
+    # …but the geometry is all there for constraints, regions and features
+    assert any(c["type"] == "line" for c in s.sk.curves())
+    sk = Sketch()
+    a = sk.add_point(0, 0)
+    b = sk.add_point(20, 0)
+    c = sk.add_point(20, 10)
+    d = sk.add_point(0, 10)
+    for p, q in ((a, b), (b, c), (c, d), (d, a)):
+        sk.entities[sk.add_line(p, q)]["layer"] = "Red"               # the whole rectangle on the hidden layer
+    solid = K.extrude(K.sketch_regions(K.std_plane("Top"), sk.curves()), (0, 0, 1), 5.0)
+    assert K.volume(solid) > 0
+
+
+def test_locked_layer_visible_and_snappable_but_not_editable():
+    s = _layered_sketcher(locked=True)
+    e = _line(s)
+    curves, _v, _p = s._uv_shapes()
+    assert curves, "a locked layer is still drawn"
+    _uv, snap = s.snap(_VP(), 500, 300)                               # midpoint of the locked line
+    assert snap is not None and snap[1] == e                          # …and still snappable
+    s.set_tool("select")
+    s.mouse_press(_VP(), 500, 300, _Ev())
+    assert s.selection == []                                          # not selectable
+    assert s.hit(_VP(), 500, 300, kinds=("entity",))[1] == e          # (hit still finds it, for snapping)
+    s.selection = [e]
+    s.delete_selection()
+    assert e in s.sk.entities                                         # not deletable
+    pts_before = {k: list(v) for k, v in s.sk.points.items()}
+    s._drag = {"id": e, "kind": "entity", "start": np.array([10.0, 0.0]), "pushed": False, "toggle": False}
+    s.mouse_drag(_VP(), 560, 300, _Ev())                              # would drag it right by 6 mm
+    assert {k: list(v) for k, v in s.sk.points.items()} == pts_before
+    s.set_tool("trim")
+    s.mouse_press(_VP(), 500, 300, _Ev())
+    assert set(s.sk.entities) == {e}                                  # not trimmable
+
+
 def test_sheet_sketch_has_no_layers():
     from freeshape.drawing import DrawingDoc
     _app, w, vp, sk = _sketch_on_top()

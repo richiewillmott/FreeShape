@@ -5071,6 +5071,10 @@
         <translation>Telai</translation>
     </message>
     <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
         <translation>L&apos;estremo di una curva non si può eliminare da solo — per togliere un vincolo, seleziona il suo simbolo (passa sul punto per vederli); per eliminare la curva, selezionala</translation>
     </message>

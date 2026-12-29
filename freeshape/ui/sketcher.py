@@ -313,6 +313,47 @@ class Sketcher:
             self.sk.entities[i]["layer"] = name
         self.changed(True)
 
+    def _layer_hidden(self, eid):
+        lay = self._entity_layer_entry(eid)
+        return lay is not None and not lay.get("visible", True)
+
+    def _layer_locked(self, eid):
+        lay = self._entity_layer_entry(eid)
+        return lay is not None and bool(lay.get("locked"))
+
+    def _point_users(self, pid):
+        return [k for k, e in self.sk.entities.items() if pid in self.sk.entity_points(k)]
+
+    def _point_hidden(self, pid):
+        if pid == ORIGIN:
+            return False
+        users = self._point_users(pid)
+        return bool(users) and all(self._layer_hidden(k) for k in users)
+
+    def _point_locked(self, pid):
+        if pid == ORIGIN:
+            return False
+        users = self._point_users(pid)
+        return bool(users) and all(self._layer_locked(k) for k in users)
+
+    def _locked_id(self, i):
+        """Is this selection id (entity / point / join badge) on a locked layer?"""
+        if isinstance(i, str) and i.startswith(JOIN):
+            return self._point_locked(i[len(JOIN):])
+        if i in self.sk.entities:
+            return self._layer_locked(i)
+        if i in self.sk.points:
+            return self._point_locked(i)
+        return False
+
+    def _hidden_exclude(self):
+        """(hidden entity ids, points only they use) — not drawn, not picked, not snapped to."""
+        ents = {k for k in self.sk.entities if self._layer_hidden(k)}
+        if not ents:
+            return set(), set()
+        pts = {p for k in ents for p in self.sk.entity_points(k)}
+        return ents, {p for p in pts if self._point_hidden(p)}
+
     # ================================================================== state
     def _reset_tool_state(self):
         self.temp = []          # clicked positions / ids for the active tool
@@ -541,7 +582,7 @@ class Sketcher:
                 if r.contains(QPointF(x, y)) and cid not in exclude:
                     return ("constraint", cid)
         if "point" in kinds:
-            pids = [pid for pid in self.sk.points if pid not in exclude]
+            pids = [pid for pid in self.sk.points if pid not in exclude and not self._point_hidden(pid)]
             if pids:
                 S = self.scr_many(vp, [self.sk.points[pid] for pid in pids])
                 d = np.hypot(S[:, 0] - x, S[:, 1] - y)
@@ -552,7 +593,7 @@ class Sketcher:
             best = (7.0, None)
             near, runs, owners = [], [], []          # near: (distance, curve), or its place among the runs
             for eid, ent in self.sk.entities.items():
-                if eid in exclude:
+                if eid in exclude or self._layer_hidden(eid):
                     continue
                 if ent["type"] == "text":            # text: anywhere inside its box
                     box = self.scr_many(vp, self.sk.text_box(eid))
@@ -600,6 +641,9 @@ class Sketcher:
             return uv, None
         if uv is None:
             return None, None
+        h_ents, h_pts = self._hidden_exclude()    # a hidden layer's curves are not snap targets either
+        if h_ents:
+            exclude = tuple(exclude) + tuple(h_ents) + tuple(h_pts)
         h = self.hit(vp, x, y, kinds=("point",), exclude=exclude)
         if h:
             self._acquire_source(h[1], anchor_uv)
@@ -608,8 +652,11 @@ class Sketcher:
         xy = np.array([x, y], float)
         if self.snap_points and self._rectangle_snap_cache is None:
             self._rectangle_snap_cache = list(SS.rectangle_centres(self.sk))
+        rects = self._rectangle_snap_cache
+        if h_ents and rects:
+            rects = [r for r in rects if not (set(r[2]) & h_ents)]
         target = SS.direct_targets(self.sk, screen, xy, exclude, self.snap_radius,
-                                   self._rectangle_snap_cache,
+                                   rects,
                                    affine=not getattr(vp.cam, "perspective", False)) if self.snap_points else None
         if target and self.snap_relations and self.tool == "line" and anchor_uv is not None and target[1][0] == "quadrant":
             tangent = self._tangent_infer(vp, x, y, uv, np.asarray(anchor_uv, float), exclude)
@@ -1210,6 +1257,9 @@ class Sketcher:
                 self._drag = None
                 self.edit_pattern_count(vp, hid)
                 return True
+            if self._locked_id(hid):                  # a locked layer's curve: visible and snappable, not selectable
+                self._drag = None
+                return True
             if hid not in self.selection:
                 self.selection.append(hid)
                 self._drag = {"id": hid, "kind": h[0], "start": self.uv(vp, x, y), "pushed": False, "toggle": False}
@@ -1238,7 +1288,15 @@ class Sketcher:
         if t == "trim":
             h = self.hit(vp, x, y, kinds=("entity",))
             if h:
+                if self._layer_locked(h[1]):
+                    self._flash(vp, tr("That curve is on a locked layer"))
+                    return True
+                lay = self.sk.entities[h[1]].get("layer")
+                before = set(self.sk.entities)
                 self._trim(h[1], self.uv(vp, x, y))
+                if lay:
+                    for nid in set(self.sk.entities) - before:
+                        self.sk.entities[nid]["layer"] = lay
             return True
         if t == "use_intersect":
             pk = vp.pick(x, y, kinds={"face"})
@@ -1247,6 +1305,9 @@ class Sketcher:
             return True
         if t == "sk_extend":
             h = self.hit(vp, x, y, kinds=("entity",))
+            if h and self._layer_locked(h[1]):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             if h:
                 self.push_undo()
                 try:
@@ -1259,6 +1320,9 @@ class Sketcher:
             return True
         if t == "sk_split":
             h = self.hit(vp, x, y, kinds=("entity",))
+            if h and self._layer_locked(h[1]):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             if h:
                 self.push_undo()
                 try:
@@ -1272,6 +1336,9 @@ class Sketcher:
         if t == "sk_erase":
             h = self.hit(vp, x, y, kinds=("point", "entity"))
             if h:
+                if self._locked_id(h[1]):
+                    self._flash(vp, tr("That curve is on a locked layer"))
+                    return True
                 self.selection = [h[1]]
                 self.delete_selection()
             return True
@@ -1313,6 +1380,9 @@ class Sketcher:
             return
         d = self._drag
         if not d or self.tool != "select":
+            return
+        if d.get("kind") in ("point", "entity") and self._locked_id(d.get("id")):
+            self._drag = None          # (the layer was locked after the drag began)
             return
         uv = self.uv(vp, x, y)
         if uv is None:
@@ -1393,7 +1463,9 @@ class Sketcher:
         for eid, ent in sk.entities.items():
             if ent["type"] == "point":
                 continue
-            used.update(sk.entity_points(eid))
+            used.update(sk.entity_points(eid))          # (even unpickable ones hold their points out of the loose-points pass)
+            if self._layer_hidden(eid) or self._layer_locked(eid):
+                continue
             pts = sk.polyline(eid, 64)
             if len(pts) < 2:
                 continue
@@ -1401,7 +1473,7 @@ class Sketcher:
             if boxsel.polyline_selected(S, rect, crossing):
                 ids.append(eid)
         for pid, q in sk.points.items():
-            if pid in used:
+            if pid in used or self._point_hidden(pid) or self._point_locked(pid):
                 continue
             sx, sy = self.scr(vp, q)
             if rect[0] <= sx <= rect[2] and rect[1] <= sy <= rect[3]:
@@ -1656,6 +1728,7 @@ class Sketcher:
 
     # ================================================================== editing commands
     def delete_selection(self):
+        self.selection = [i for i in self.selection if not self._locked_id(i)]   # locked curves can't be deleted
         if not self.selection:
             return
         sk = self.sk
@@ -2755,6 +2828,9 @@ class Sketcher:
                 return True
             pid = h[1]
             lines = [k for k in OPS._users(sk, pid) if sk.entities[k]["type"] == "line"]
+            if any(self._layer_locked(k) for k in lines):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             short = min((np.linalg.norm(sk.P(sk.entities[k]["p1"]) - sk.P(sk.entities[k]["p2"])) for k in lines),
                         default=10.0)
             r0 = Sketcher.LAST_SIZES.get("sk_fillet") or min(self._nice(vp, 30), short * 0.3)
@@ -2771,6 +2847,9 @@ class Sketcher:
                 return True
             pid = h[1]
             lines = [k for k in OPS._users(sk, pid) if sk.entities[k]["type"] == "line"]
+            if any(self._layer_locked(k) for k in lines):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             short = min((np.linalg.norm(sk.P(sk.entities[k]["p1"]) - sk.P(sk.entities[k]["p2"])) for k in lines),
                         default=10.0)
             d0 = Sketcher.LAST_SIZES.get("sk_chamfer") or min(self._nice(vp, 30), short * 0.3)
@@ -2789,6 +2868,9 @@ class Sketcher:
             if not h or sk.entities[h[1]]["type"] == "point":
                 return True
             eid = h[1]
+            if self._layer_locked(eid):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             self._prompt(vp, uv, "Offset distance (negative = other side)", self._nice(vp, 30),
                          lambda d: OPS.offset(self.sk, eid, d), allow_negative=True)
             return True
@@ -2812,7 +2894,7 @@ class Sketcher:
                          expr_target=lambda: self._last_radius_constraint(), expr_scale=0.5)
             return True
         # mirror / patterns: click geometry to (de)select it, then the line / centre
-        sel = [i for i in self.selection if i in sk.entities]
+        sel = [i for i in self.selection if i in sk.entities and not self._layer_locked(i)]
         h = self.hit(vp, x, y, kinds=("point", "entity"))
         if t in PATTERN_TOOLS:
             return self._pattern_click(vp, x, y, uv, h, sel)
@@ -3829,12 +3911,14 @@ class Sketcher:
                 curves[-1][1].extend(polys)
             elif polys:
                 curves.append((look, polys))
-        for e in sk.entities.values():
+        for eid, e in sk.entities.items():
+            if self._layer_hidden(eid):
+                continue
             if e["type"] == "spline" and e.get("poles"):      # a control-point curve: show its control polygon
                 add(((2, 0x3333), 1.0, tuple(theme.SKETCH_CONSTRUCTION)),
                     [np.array([sk.P(q) for q in e["pts"]] + ([sk.P(e["pts"][0])] if e.get("closed") else []))])
         for eid, e in sk.entities.items():
-            if e["type"] == "point":
+            if e["type"] == "point" or self._layer_hidden(eid):
                 continue
             col = self._color(eid, lit, bad)
             lay = self._entity_layer_entry(eid)
@@ -3852,7 +3936,7 @@ class Sketcher:
         virtual = {e["p"] for e in sk.entities.values() if e["type"] == "point" and e.get("virtual")}
         ent_pts = {e["p"] for e in sk.entities.values() if e["type"] == "point"}
         for pid, uv in sk.points.items():
-            if pid in virtual:
+            if pid in virtual or self._point_hidden(pid):
                 continue
             look = (9 if pid == self.hover or pid in self.selection or pid in lit else (7 if pid in ent_pts else 5),
                     tuple(self._color(pid, lit, bad)))
