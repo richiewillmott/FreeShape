@@ -771,6 +771,13 @@ class MainWindow(QMainWindow):
         return toolbar_layout.customize(self)
 
     def open_layer_manager(self):
+        try:
+            self._open_layer_manager()
+        except Exception as ex:                          # (never fail silently: the click must do something visible)
+            self._layer_dlg = None
+            QMessageBox.critical(self, APP_NAME, f"{tr('Could not open the Layer Manager')}:\n{ex}")
+
+    def _open_layer_manager(self):
         """View → Layer Manager…: the document's sketch layers (Part Studio sketches only). Shown non-modal
         (and centred on this window, clamped to its screen) so it can't hide behind the window or off-screen."""
         if self.doc is None or getattr(self.doc, "kind", "") != "studio":
@@ -798,6 +805,7 @@ class MainWindow(QMainWindow):
                 dlg.move(x, y)
         except Exception:
             pass
+        dlg.setWindowState(dlg.windowState() & ~Qt.WindowMinimized)
         dlg.raise_()
         dlg.activateWindow()
 
