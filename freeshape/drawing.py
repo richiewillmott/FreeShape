@@ -180,6 +180,9 @@ class DrawingDoc:
         self.views: list[dict] = []
         self.annots: list[dict] = []
         self.sketches: list[dict] = []     # 2D sketches drawn on the sheet: {"id", "pos": [x, y] (paper mm), "sketch"}
+        from .document import Document as _Doc
+        self.layers: list[dict] = [_Doc._layer0()]   # sheet-sketch layers (the views' own print layers are LAYER_STYLE)
+        self.current_layer: str = "0"                # layer new sheet geometry goes to
         self.shape = None
         self.error = None
         self._fallback = None                # the shape saved in the file (used if the source can't be found)
@@ -215,17 +218,85 @@ class DrawingDoc:
     def sketch(self, sid):
         return next((s for s in getattr(self, "sketches", []) if s["id"] == sid), None)
 
+    # ------------------------------------------------------------------ sheet-sketch layers (same table shape as a Part Studio's)
+    def layer(self, name):
+        return next((l for l in getattr(self, "layers", []) if l["name"] == name), None)
+
+    def entity_layer_name(self, ent):
+        name = ent.get("layer") if isinstance(ent, dict) else None
+        return name if name and self.layer(name) is not None else "0"
+
+    def add_layer(self, name=None, color="", linetype="Continuous", width=0.0, visible=True, locked=False):
+        from .document import Document as _Doc
+        if linetype not in _Doc.LAYERTYPES:
+            raise ValueError(f"Unknown line type {linetype!r}")
+        if name is None:
+            n = 1
+            while self.layer(f"Layer {n}") is not None:
+                n += 1
+            name = f"Layer {n}"
+        name = str(name).strip()
+        if not name:
+            raise ValueError("A layer needs a name")
+        if self.layer(name) is not None:
+            raise ValueError(f"A layer named {name!r} already exists")
+        entry = {"name": name, "color": str(color or ""), "visible": bool(visible), "locked": bool(locked),
+                 "linetype": linetype, "width": float(width or 0.0)}
+        self.layers.append(entry)
+        return entry
+
+    def _sketch_dicts(self):
+        for s in getattr(self, "sketches", []):
+            if isinstance(s.get("sketch"), dict):
+                yield s["sketch"]
+
+    def rename_layer(self, old, new):
+        if old == "0":
+            raise ValueError("Layer 0 can't be renamed")
+        lay = self.layer(old)
+        if lay is None:
+            raise ValueError(f"There's no layer {old!r}")
+        new = str(new).strip()
+        if not new or self.layer(new) is not None:
+            raise ValueError(f"A layer named {new!r} already exists" if new else "A layer needs a name")
+        lay["name"] = new
+        if self.current_layer == old:
+            self.current_layer = new
+        for skd in self._sketch_dicts():
+            for e in skd.get("entities", {}).values():
+                if isinstance(e, dict) and e.get("layer") == old:
+                    e["layer"] = new
+
+    def delete_layer(self, name):
+        if name == "0":
+            raise ValueError("Layer 0 can't be deleted")
+        lay = self.layer(name)
+        if lay is None:
+            raise ValueError(f"There's no layer {name!r}")
+        self.layers.remove(lay)
+        if self.current_layer == name:
+            self.current_layer = "0"
+        for skd in self._sketch_dicts():
+            for e in skd.get("entities", {}).values():
+                if isinstance(e, dict) and e.get("layer") == name:
+                    e.pop("layer", None)
+
     def is_empty(self):
         return not self.views and not self.annots and not getattr(self, "sketches", [])
 
     def _snapshot(self):
         return json.dumps({"sheet": self.sheet, "title": self.title, "views": self.views, "annots": self.annots,
-                           "sketches": getattr(self, "sketches", []), "source": self.source})
+                           "sketches": getattr(self, "sketches", []), "source": self.source,
+                           "layers": getattr(self, "layers", []),
+                           "current_layer": getattr(self, "current_layer", "0")})
 
     def _restore(self, snap):
         d = json.loads(snap)
         self.sheet, self.title, self.views, self.annots = d["sheet"], d["title"], d["views"], d["annots"]
         self.sketches = d.get("sketches", [])     # (a snapshot from before sheet sketches has none)
+        from .document import Document as _Doc
+        self.layers = _Doc._normalize_layers(d.get("layers"))
+        self.current_layer = d.get("current_layer") if self.layer(d.get("current_layer")) else "0"
         if d.get("source") != self.source:
             self.source = d.get("source")
             self.refresh(notify=False)
@@ -2149,7 +2220,8 @@ class DrawingDoc:
         d = {"format": FILE_FORMAT, "version": FILE_VERSION, "name": self.name, "uid": self.uid,
              "source": copy.deepcopy(self.source), "sheet": self.sheet, "title": self.title,
              "views": self.views, "annots": self.annots, "bom": self.bom,
-             "sketches": getattr(self, "sketches", [])}
+             "sketches": getattr(self, "sketches", []),
+             "layers": getattr(self, "layers", []), "current_layer": getattr(self, "current_layer", "0")}
         if embed and self.shape is not None:
             try:
                 raw = K.shape_to_brep(self.shape)
@@ -2202,6 +2274,9 @@ class DrawingDoc:
         g.views = d.get("views", [])
         g.annots = d.get("annots", [])
         g.sketches = d.get("sketches", []) or []     # (drawings saved before sheet sketches have none)
+        from .document import Document as _Doc
+        g.layers = _Doc._normalize_layers(d.get("layers"))
+        g.current_layer = d.get("current_layer") if g.layer(d.get("current_layer")) else "0"
         g.bom = d.get("bom", [])
         g.path = path
         src = g.source or {}

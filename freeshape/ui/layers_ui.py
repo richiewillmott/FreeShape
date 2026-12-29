@@ -198,9 +198,17 @@ class LayerManagerDialog(QDialog):
             if self._current_row in self._rows else "0"
         if doc.current_layer not in names:
             doc.current_layer = "0"
-        # an open sketch: its entities follow renames/deletes, new geometry takes the new current layer
+        # an open sketch (in the Part Studio, or on the drawing sheet): its entities follow renames/deletes,
+        # and new geometry takes the new current layer
+        targets = []
         sk = getattr(self.win, "sketcher", None)
         if sk is not None:
+            targets.append(sk)
+        dwg = getattr(self.win, "dwg", None)
+        ed = getattr(dwg, "sketch_edit", None) if dwg is not None else None
+        if ed:
+            targets.append(ed["sketcher"])
+        for sk in targets:
             final = {old: new for old, new in renames}
             for ent in sk.sk.entities.values():
                 ln = ent.get("layer")

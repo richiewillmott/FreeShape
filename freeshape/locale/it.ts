@@ -842,6 +842,10 @@
         <translation>Visualizzazione delle parti: {mode}.</translation>
     </message>
     <message>
+        <source>Layers are for sketches — open a Part Studio or a Drawing tab first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>Schizzo</translation>
     </message>
@@ -1110,10 +1114,6 @@
         <translation>Copia</translation>
     </message>
     <message>
-        <source>Layers are for Part Studio sketches — open a Part Studio tab first</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Paste after this</source>
         <translation>Incolla dopo questa</translation>
     </message>
@@ -1363,6 +1363,10 @@
     </message>
     <message>
         <source>Sketch ({n} items)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back (Esc)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

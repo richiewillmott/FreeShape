@@ -3472,6 +3472,10 @@
         <translation>パーツの表示方法: {mode}。</translation>
     </message>
     <message>
+        <source>Layers are for sketches — open a Part Studio or a Drawing tab first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>スケッチ</translation>
     </message>
@@ -3740,10 +3744,6 @@
         <translation>コピー</translation>
     </message>
     <message>
-        <source>Layers are for Part Studio sketches — open a Part Studio tab first</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Paste after this</source>
         <translation>この後に貼り付け</translation>
     </message>
@@ -3993,6 +3993,10 @@
     </message>
     <message>
         <source>Sketch ({n} items)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back (Esc)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

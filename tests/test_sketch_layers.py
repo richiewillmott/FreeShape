@@ -433,8 +433,9 @@ def test_open_layer_manager_shows_once_and_raises():
     assert getattr(w, "_layer_dlg", None) is None
 
 
-def test_layer_manager_from_a_drawing_switches_to_its_studio():
+def test_layer_manager_opens_for_the_drawing_itself():
     from freeshape.drawing import DrawingDoc
+    from freeshape.ui.layers_ui import LayerManagerDialog
     from test_nav import _window
     _app, w, _vp = _window()
     studio = w.doc
@@ -442,23 +443,72 @@ def test_layer_manager_from_a_drawing_switches_to_its_studio():
     g.source = {"kind": "studio", "uid": studio.uid, "part": "*"}
     w._add_tab(g)
     assert w.doc is g
-    w.open_layer_manager()
-    assert w.doc is studio and w._layer_dlg is not None and w._layer_dlg.isVisible()
-    w._layer_dlg.reject()
-    # a blank drawing has no studio to switch to: a hint, and no dialog
-    blank = DrawingDoc()
-    w._add_tab(blank)
-    w.open_layer_manager()
-    assert getattr(w, "_layer_dlg", None) is None
-    assert "Part Studio" in w.status.currentMessage()
+    w.open_layer_manager()                                   # stays on the drawing, manages its own layers
+    assert w.doc is g and w._layer_dlg is not None and w._layer_dlg.isVisible()
+    assert isinstance(w._layer_dlg, LayerManagerDialog) and w._layer_dlg.doc is g
+    w._layer_dlg._new_row()
+    w._layer_dlg.table.item(_row_named(w._layer_dlg, "Layer 1"), 1).setText("Red")
+    w._layer_dlg._apply()
+    assert g.layer("Red") is not None and studio.layer("Red") is None
 
 
-def test_sheet_sketch_has_no_layers():
+def _click_paper(ctl, xy):
+    p = ctl.canvas.to_screen(xy)
+    ctl.hover(p.x(), p.y(), _Ev())
+    ctl.press(p.x(), p.y(), _Ev())
+    ctl.release(p.x(), p.y(), _Ev(), False)
+
+
+def test_sheet_sketch_uses_the_drawing_layers():
     from freeshape.drawing import DrawingDoc
     _app, w, vp, sk = _sketch_on_top()
     w.finish_sketch()
-    w._add_tab(DrawingDoc())                                 # now on a drawing sheet
+    g = DrawingDoc()
+    w._add_tab(g)                                            # now on a drawing sheet
+    g.add_layer("Red", color="#ff0000")
+    g.current_layer = "Red"
     w.dwg.start_sketch_on_sheet("line")
-    assert w.dwg.sketch_edit is not None
-    assert w.dwg.sketch_edit["sketcher"].layers is None
+    ctl = w.dwg
+    sctl = ctl.sketch_edit["sketcher"]
+    assert sctl.layers is not None and sctl.current_layer == "Red"
+    _click_paper(ctl, (10, 10))
+    _click_paper(ctl, (60, 10))
+    lines = [i for i, e in sctl.sk.entities.items() if e["type"] == "line" and not e.get("construction")]
+    assert len(lines) == 1 and sctl.sk.entities[lines[0]]["layer"] == "Red"     # drawn on the current layer
+    # right-click Layer ▸ in the sheet sketch (the controller's menu builder)
+    sctl.hover = lines[0]
+    m = QMenu(w)
+    sub = w._add_sketch_layer_menu(m, sctl, g.layers)
+    assert sub is not None
+    acts = {a.text(): a for a in sub.actions()}
+    assert acts["Red"].isChecked()
+    acts["0"].trigger()
+    assert sctl.sk.entities[lines[0]]["layer"] == "0"
     w.dwg.finish_sketch_edit()
+    assert g.sketches[0]["sketch"]["entities"][lines[0]]["layer"] == "0"
+
+
+def test_drawing_layers_persist_and_old_files():
+    import json as _json
+    from freeshape.drawing import DrawingDoc
+    g = DrawingDoc()
+    g.add_layer("Red", color="#ff0000", width=0.5)
+    g.current_layer = "Red"
+    sk = Sketch()
+    a = sk.add_point(0, 0)
+    b = sk.add_point(10, 0)
+    e = sk.add_line(a, b)
+    sk.entities[e]["layer"] = "Red"
+    g.sketches.append({"id": "sk1", "pos": [5, 5], "sketch": sk.to_dict()})
+    g2 = DrawingDoc.from_dict(_json.loads(g.to_json()), refresh=False)
+    assert g2.layer("Red")["width"] == 0.5 and g2.current_layer == "Red"
+    assert g2.sketches[0]["sketch"]["entities"][e]["layer"] == "Red"
+    g.checkpoint()
+    g.add_layer("Blue")
+    g.undo()
+    assert g.layer("Blue") is None                           # layer changes undo with the drawing
+    d = _json.loads(g.to_json())
+    d.pop("layers", None)
+    d.pop("current_layer", None)                             # a drawing saved before layers existed
+    g3 = DrawingDoc.from_dict(d, refresh=False)
+    assert [l["name"] for l in g3.layers] == ["0"] and g3.current_layer == "0"

@@ -10,7 +10,10 @@
   selection) to another layer. A hidden layer's curves are not drawn or picked but still take part in
   constraints, regions and features; a locked layer's curves stay visible and snappable but can't be selected,
   dragged, trimmed or deleted. Split, trim, extend, fillet, offset, mirror, patterns and copy/paste keep the
-  source curve's layer. Layers are saved in the file, old files open unchanged, and drawings are unaffected.
+  source curve's layer. Layers are saved in the file and old files open unchanged. Sketches drawn straight on a
+  drawing sheet have their own layer table in the drawing, managed by the same *Layer Manager* (opened from the
+  drawing tab itself), with layers assigned by right-click while the sheet sketch is being edited; the drawing's
+  own print layers are unchanged.
 
 - **Broken-out (local) sections in drawings**: draw a rectangular or circular contour on a view, then pick the
   depth on a linked view, where the cutting plane follows the mouse (snapping to corners, edges and centres, or

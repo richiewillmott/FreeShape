@@ -1261,6 +1261,9 @@ class DrawingController:
                             self._sketch_tool_changed)
         sketcher.variables = {}
         sketcher.variable_kinds = {}
+        sketcher.layers = lambda: doc.layers          # sheet sketches have the drawing's own layer table
+        sketcher.current_layer = doc.current_layer
+        sketcher._sync_default_layer()
         self.sketch_edit = {"id": entry["id"], "entry": entry, "sketcher": sketcher,
                             "adapter": SheetViewport(self.canvas, self), "snap": snap, "is_new": is_new,
                             "pos": pos.copy()}
@@ -1333,7 +1336,7 @@ class DrawingController:
 
         curves, virtual, points = sk._uv_shapes()
         for (stipple, width, col), polys in curves:
-            pen = QPen(qcol(col), max(width, 1.0) / z)
+            pen = QPen(qcol(col), -width if width < 0 else max(width, 1.0) / z)   # (a layer width is already mm)
             if stipple:
                 pen.setDashPattern([3.0, 2.0])
             pen.setCapStyle(Qt.RoundCap)
@@ -2080,8 +2083,14 @@ class DrawingController:
 
     def context(self, x, y, gpos):
         if self.sketch_edit:
-            self.sketch_edit["sketcher"].escape()      # right-click steps back, like Esc
-            self._after_sketch_event()
+            # right-click in a sheet sketch: Layer ▸ for the curve under the mouse, and stepping back
+            sk_ = self.sketch_edit["sketcher"]
+            m = QMenu(self.w)
+            helper = getattr(self.w, "_add_sketch_layer_menu", None)
+            if helper is not None:
+                helper(m, sk_, getattr(self.doc, "layers", None))
+            m.addAction(tr("Back (Esc)"), lambda: (sk_.escape(), self._after_sketch_event()))
+            m.exec(gpos)
             return
         if self.tool != "select":
             self.set_tool("select")

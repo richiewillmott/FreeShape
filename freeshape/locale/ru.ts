@@ -842,6 +842,10 @@
         <translation>Отображение деталей: {mode}.</translation>
     </message>
     <message>
+        <source>Layers are for sketches — open a Part Studio or a Drawing tab first</source>
+        <translation>Слои предназначены для эскизов — откройте сначала вкладку Part Studio или чертёж</translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>Эскиз</translation>
     </message>
@@ -1110,10 +1114,6 @@
         <translation>Копировать</translation>
     </message>
     <message>
-        <source>Layers are for Part Studio sketches — open a Part Studio tab first</source>
-        <translation>Слои предназначены для эскизов Part Studio — откройте сначала вкладку Part Studio</translation>
-    </message>
-    <message>
         <source>Paste after this</source>
         <translation>Вставить после этого</translation>
     </message>
@@ -1364,6 +1364,10 @@
     <message>
         <source>Sketch ({n} items)</source>
         <translation>Эскиз ({n} объектов)</translation>
+    </message>
+    <message>
+        <source>Back (Esc)</source>
+        <translation>Назад (Esc)</translation>
     </message>
     <message>
         <source>Edit broken-out section</source>

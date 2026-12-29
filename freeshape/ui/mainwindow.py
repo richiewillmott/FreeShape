@@ -781,19 +781,9 @@ class MainWindow(QMainWindow):
         """View → Layer Manager…: the document's sketch layers (Part Studio sketches only). Shown non-modal
         (and centred on this window, clamped to its screen) so it can't hide behind the window or off-screen."""
         doc = self.doc
-        if doc is None or getattr(doc, "kind", "") != "studio":
-            # from a drawing of a Part Studio: switch to that studio's tab and manage its layers there
-            src = getattr(doc, "source", None) or {}
-            target = None
-            if getattr(doc, "kind", "") == "drawing" and src.get("kind") == "studio" and src.get("uid"):
-                target = next((d for d in self.docs.values()
-                               if getattr(d, "kind", "") == "studio" and getattr(d, "uid", None) == src["uid"]), None)
-            if target is None:
-                self.status.showMessage(tr("Layers are for Part Studio sketches — open a Part Studio tab first"),
-                                        6000)
-                return
-            self.tabs.setCurrentIndex(self._tab_index(target))
-            doc = target
+        if doc is None or getattr(doc, "kind", "") not in ("studio", "drawing"):
+            self.status.showMessage(tr("Layers are for sketches — open a Part Studio or a Drawing tab first"), 6000)
+            return
         dlg = getattr(self, "_layer_dlg", None)
         if dlg is not None and dlg.isVisible():
             dlg.raise_()
@@ -4166,7 +4156,7 @@ class MainWindow(QMainWindow):
         elif pk.kind == "plane" and pk.key[0] == "plane":
             self.edit_feature(pk.key[1])
 
-    def _add_sketch_layer_menu(self, m, sk_):
+    def _add_sketch_layer_menu(self, m, sk_, layers=None):
         """Layer ▸ submenu for the curve under the mouse in a sketch: every layer, the curve's own checked.
         Whole selection when the curve is in it, just the curve otherwise. None (no submenu) for dimensions,
         points, empty space — the caller checks what is hovered."""
@@ -4177,7 +4167,7 @@ class MainWindow(QMainWindow):
             return None
         if sk_.sk.entities[hov].get("type") not in ("line", "circle", "arc", "spline", "ellipse", "ellipse_arc"):
             return None
-        layers = getattr(self.doc, "layers", None)
+        layers = getattr(self.doc, "layers", None) if layers is None else layers
         if not layers:
             return None
         sub = m.addMenu(tr("Layer"))
