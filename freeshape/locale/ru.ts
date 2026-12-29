@@ -842,6 +842,10 @@
         <translation>Отображение деталей: {mode}.</translation>
     </message>
     <message>
+        <source>Layers are for Part Studio sketches</source>
+        <translation>Слои доступны только эскизам в Part Studio</translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>Эскиз</translation>
     </message>
@@ -1158,8 +1162,72 @@
         <translation>Убрать из папки</translation>
     </message>
     <message>
+        <source>Layer Manager</source>
+        <translation>Менеджер слоёв</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation>Текущий</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>Цвет</translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation>Видимость</translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation>Блокировка</translation>
+    </message>
+    <message>
+        <source>Line type</source>
+        <translation>Тип линии</translation>
+    </message>
+    <message>
+        <source>Width mm</source>
+        <translation>Ширина, мм</translation>
+    </message>
+    <message>
+        <source>New layer</source>
+        <translation>Новый слой</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Применить</translation>
+    </message>
+    <message>
+        <source>Layer colour</source>
+        <translation>Цвет слоя</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Layer 0 can&apos;t be deleted.</source>
+        <translation>Слой 0 нельзя удалить.</translation>
+    </message>
+    <message>
+        <source>Every layer needs a name.</source>
+        <translation>У каждого слоя должно быть название.</translation>
+    </message>
+    <message>
+        <source>Layer names have to be unique.</source>
+        <translation>Названия слоёв должны быть уникальными.</translation>
+    </message>
+    <message>
+        <source>Layer 0 is always there.</source>
+        <translation>Слой 0 всегда есть.</translation>
     </message>
     <message>
         <source>Isolate {n} parts</source>
@@ -1252,6 +1320,10 @@
     <message>
         <source>Select all</source>
         <translation>Выбрать все</translation>
+    </message>
+    <message>
+        <source>Layer</source>
+        <translation>Слой</translation>
     </message>
     <message>
         <source>Make driving</source>
@@ -1829,6 +1901,10 @@
     <message>
         <source>Language</source>
         <translation>Язык (Language)</translation>
+    </message>
+    <message>
+        <source>Layer Manager…</source>
+        <translation>Менеджер слоёв…</translation>
     </message>
     <message>
         <source>Customize the S menu…</source>

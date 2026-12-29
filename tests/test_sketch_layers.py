@@ -248,6 +248,77 @@ def test_layer_submenu_moves_curve_and_selection():
     assert w._add_sketch_layer_menu(QMenu(w), sk) is None     # …nor for empty space
 
 
+# ---------------------------------------------------------------------- the Layer Manager
+def _row_named(dlg, name):
+    for r in range(dlg.table.rowCount()):
+        if dlg.table.item(r, 1).text() == name:
+            return r
+    return None
+
+
+def test_layer_manager_new_current_rename_delete_undo():
+    from freeshape.ui.layers_ui import LayerManagerDialog
+    from test_nav import _window
+    _app, w, _vp = _window()
+    doc = w.doc
+    f = doc.make_feature("sketch")
+    sk = Sketch()
+    a = sk.add_point(0, 0)
+    b = sk.add_point(10, 0)
+    e = sk.add_line(a, b)
+    f["params"]["sketch"] = sk.to_dict()
+    doc.features.append(f)
+
+    dlg = LayerManagerDialog(w, doc)
+    assert dlg.table.rowCount() == 1 and dlg.table.item(0, 1).text() == "0"
+    dlg._new_row()
+    r = _row_named(dlg, "Layer 1")
+    assert r is not None
+    dlg.table.item(r, 1).setText("Red")
+    dlg._rows[r]["color"].setProperty("color", "#ff0000")
+    dlg._rows[r]["spin"].setValue(0.5)
+    dlg._rows[r]["radio"].setChecked(True)
+    dlg._apply()
+    assert doc.layer("Red")["color"] == "#ff0000" and doc.layer("Red")["width"] == 0.5
+    assert doc.current_layer == "Red"
+    doc.undo()
+    assert doc.layer("Red") is None and doc.current_layer == "0"
+
+    # rename Red -> Crimson (the entity on it follows), then delete it (the entity falls back to 0)
+    doc.add_layer("Red")
+    doc.features[[x["id"] for x in doc.features].index(f["id"])]["params"]["sketch"]["entities"][e]["layer"] = "Red"
+    doc.current_layer = "Red"
+    dlg2 = LayerManagerDialog(w, doc)
+    dlg2.table.item(_row_named(dlg2, "Red"), 1).setText("Crimson")
+    dlg2._apply()
+    f2 = next(x for x in doc.features if x["id"] == f["id"])
+    assert f2["params"]["sketch"]["entities"][e]["layer"] == "Crimson"
+    assert doc.current_layer == "Crimson"
+    dlg3 = LayerManagerDialog(w, doc)
+    dlg3.table.setCurrentCell(_row_named(dlg3, "Crimson"), 1)
+    dlg3._delete_row()
+    assert _row_named(dlg3, "Crimson") is None
+    dlg3._apply()
+    f3 = next(x for x in doc.features if x["id"] == f["id"])
+    assert doc.layer("Crimson") is None and "layer" not in f3["params"]["sketch"]["entities"][e]
+    assert doc.current_layer == "0"
+    doc.undo()                                             # the delete was one undo step
+    assert doc.layer("Crimson") is not None
+
+
+def test_layer_manager_cancel_changes_nothing():
+    from freeshape.ui.layers_ui import LayerManagerDialog
+    from test_nav import _window
+    _app, w, _vp = _window()
+    doc = w.doc
+    dlg = LayerManagerDialog(w, doc)
+    dlg._new_row()
+    dlg.table.item(_row_named(dlg, "Layer 1"), 1).setText("Never")
+    dlg.reject()
+    assert doc.layer("Never") is None
+    assert [l["name"] for l in doc.layers] == ["0"]
+
+
 def test_sheet_sketch_has_no_layers():
     from freeshape.drawing import DrawingDoc
     _app, w, vp, sk = _sketch_on_top()

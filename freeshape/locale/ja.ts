@@ -112,6 +112,10 @@
         <translation>言語 (Language)</translation>
     </message>
     <message>
+        <source>Layer Manager…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Customize the S menu…</source>
         <translation>S メニューのカスタマイズ…</translation>
     </message>
@@ -3468,6 +3472,10 @@
         <translation>パーツの表示方法: {mode}。</translation>
     </message>
     <message>
+        <source>Layers are for Part Studio sketches</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>スケッチ</translation>
     </message>
@@ -3784,8 +3792,72 @@
         <translation>フォルダーから外す</translation>
     </message>
     <message>
+        <source>Layer Manager</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Width mm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>削除</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer 0 can&apos;t be deleted.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every layer needs a name.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer names have to be unique.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer 0 is always there.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Isolate {n} parts</source>
@@ -3878,6 +3950,10 @@
     <message>
         <source>Select all</source>
         <translation>すべて選択</translation>
+    </message>
+    <message>
+        <source>Layer</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Make driving</source>

@@ -529,6 +529,7 @@ class MainWindow(QMainWindow):
             self.language_actions[code] = a
         vm.addSeparator()
         self._add_action(vm, "Customize toolbar…", self.customize_toolbar)
+        self._add_action(vm, "Layer Manager…", self.open_layer_manager)
         self._add_action(vm, "Customize the S menu…", self.customize_s_menu)
         im = submenu(vm, "Icons")
         im.addAction(tr("Open my icons folder…"), self.open_icons_folder)
@@ -768,6 +769,14 @@ class MainWindow(QMainWindow):
         """View → Customize toolbar… (or right-click a toolbar): the toolbar shown, in your order (#45)."""
         from . import toolbar_layout
         return toolbar_layout.customize(self)
+
+    def open_layer_manager(self):
+        """View → Layer Manager…: the document's sketch layers (Part Studio sketches only)."""
+        if self.doc is None or getattr(self.doc, "kind", "") != "studio":
+            self.status.showMessage(tr("Layers are for Part Studio sketches"), 4000)
+            return
+        from .layers_ui import LayerManagerDialog
+        LayerManagerDialog(self, self.doc).exec()
 
     def customize_s_menu(self):
         from .shortcut_menu import CustomizeDialog, current_context
