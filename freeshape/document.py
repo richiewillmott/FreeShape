@@ -69,6 +69,10 @@ class Document:
         # configuration table: {"rows": [{"name", "vars": {name: expr}, "suppress": [fid]}], "active": index}
         self.configs: dict = {"rows": [], "active": 0}
         self.named_views: dict = {}               # name -> {"target", "R", "scale", "perspective"} (View ▸ Named views)
+        # sketch layers: [{"name", "color" (#hex or "" = as usual), "visible", "locked", "linetype", "width" (mm, 0 = as usual)}];
+        # layer "0" always exists and looks exactly as sketches always have. Entities may carry "layer" (absent/unknown = "0").
+        self.layers: list[dict] = [self._layer0()]
+        self.current_layer: str = "0"             # newly drawn sketch geometry goes here
         # the Simulation panel's setup: {"material", "mesh", "fixed": [face refs], "force": {"faces", "value",
         # "direction"}, "pressure": {"faces", "value"}} — face refs as features keep them, found again after edits
         self.simulation: dict = {}
@@ -112,6 +116,111 @@ class Document:
         return {"id": self.new_id(), "type": ftype, "name": self.next_name(ftype),
                 "suppressed": False, "params": default_params(ftype, state or self.state)}
 
+    # ------------------------------------------------------------------ sketch layers
+    LAYERTYPES = ("Continuous", "Dashed", "Center")
+
+    @staticmethod
+    def _layer0():
+        return {"name": "0", "color": "", "visible": True, "locked": False,
+                "linetype": "Continuous", "width": 0.0}
+
+    @staticmethod
+    def _normalize_layers(raw):
+        """Layer entries from a file/snapshot: well-formed, unique, with layer "0" first (added if missing)."""
+        out, seen = [], set()
+        for e in raw or []:
+            if not isinstance(e, dict):
+                continue
+            name = str(e.get("name", "")).strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            try:
+                width = float(e.get("width") or 0.0)
+            except (TypeError, ValueError):
+                width = 0.0
+            out.append({"name": name, "color": str(e.get("color", "") or ""),
+                        "visible": bool(e.get("visible", True)), "locked": bool(e.get("locked", False)),
+                        "linetype": e.get("linetype") if e.get("linetype") in Document.LAYERTYPES else "Continuous",
+                        "width": width})
+        zero = next((l for l in out if l["name"] == "0"), None)
+        if zero is None:
+            out.insert(0, Document._layer0())
+        else:
+            out.remove(zero)
+            out.insert(0, zero)
+        return out
+
+    def layer(self, name):
+        return next((l for l in getattr(self, "layers", []) if l["name"] == name), None)
+
+    def entity_layer_name(self, ent):
+        """The layer an entity is on: its "layer", or "0" when it has none or names a layer that isn't there."""
+        name = ent.get("layer") if isinstance(ent, dict) else None
+        return name if name and self.layer(name) is not None else "0"
+
+    def add_layer(self, name=None, color="", linetype="Continuous", width=0.0, visible=True, locked=False):
+        if linetype not in self.LAYERTYPES:
+            raise ValueError(f"Unknown line type {linetype!r}")
+        if name is None:
+            n = 1
+            while self.layer(f"Layer {n}") is not None:
+                n += 1
+            name = f"Layer {n}"
+        name = str(name).strip()
+        if not name:
+            raise ValueError("A layer needs a name")
+        if self.layer(name) is not None:
+            raise ValueError(f"A layer named {name!r} already exists")
+        entry = {"name": name, "color": str(color or ""), "visible": bool(visible), "locked": bool(locked),
+                 "linetype": linetype, "width": float(width or 0.0)}
+        self.layers.append(entry)
+        return entry
+
+    def _sketch_dicts(self):
+        """Every stored sketch dict (features, and the features inside saved versions)."""
+        for f in self.features:
+            sk = (f.get("params") or {}).get("sketch")
+            if isinstance(sk, dict):
+                yield sk
+        for v in self.versions:
+            for f in (v.get("snapshot") or {}).get("features", []):
+                sk = (f.get("params") or {}).get("sketch")
+                if isinstance(sk, dict):
+                    yield sk
+
+    def rename_layer(self, old, new):
+        if old == "0":
+            raise ValueError("Layer 0 can't be renamed")
+        lay = self.layer(old)
+        if lay is None:
+            raise ValueError(f"There's no layer {old!r}")
+        new = str(new).strip()
+        if not new or self.layer(new) is not None:
+            raise ValueError(f"A layer named {new!r} already exists" if new else "A layer needs a name")
+        lay["name"] = new
+        if self.current_layer == old:
+            self.current_layer = new
+        for skd in self._sketch_dicts():
+            for e in skd.get("entities", {}).values():
+                if isinstance(e, dict) and e.get("layer") == old:
+                    e["layer"] = new
+
+    def delete_layer(self, name):
+        """Remove a layer; its entities go back to layer "0" (no "layer" key)."""
+        if name == "0":
+            raise ValueError("Layer 0 can't be deleted")
+        lay = self.layer(name)
+        if lay is None:
+            raise ValueError(f"There's no layer {name!r}")
+        self.layers.remove(lay)
+        if self.current_layer == name:
+            self.current_layer = "0"
+        for skd in self._sketch_dicts():
+            for e in skd.get("entities", {}).values():
+                if isinstance(e, dict) and e.get("layer") == name:
+                    e.pop("layer", None)
+
     # ------------------------------------------------------------------ undo / redo
     _BLOB_TAG = "\u0000blob:"
 
@@ -136,7 +245,8 @@ class Document:
                            "overrides": self.part_overrides, "hidden": sorted(self.hidden_parts),
                            "hidden_features": sorted(self.hidden_features), "folders": self.folders,
                            "configs": self.configs, "plane_sizes": self.plane_sizes,
-                           "simulation": self.simulation})
+                           "simulation": self.simulation, "layers": getattr(self, "layers", [self._layer0()]),
+                           "current_layer": getattr(self, "current_layer", "0")})
 
     def _restore(self, snap: str):
         d = json.loads(snap)
@@ -156,6 +266,8 @@ class Document:
         self.configs = d.get("configs", {"rows": [], "active": 0})
         self.plane_sizes = dict(d.get("plane_sizes", {}))
         self.simulation = d.get("simulation", {})
+        self.layers = self._normalize_layers(d.get("layers"))
+        self.current_layer = d.get("current_layer") if self.layer(d.get("current_layer")) else "0"
 
     def checkpoint(self):
         """Call before any user-visible change."""
@@ -718,7 +830,9 @@ class Document:
                            "configs": self.configs, "versions": self.versions, "plane_sizes": self.plane_sizes,
                            "named_views": self.named_views, "units": self.units,
                            "version_blobs": self.version_blobs, "part_aliases": self.part_aliases,
-                           "simulation": self.simulation}, indent=1)
+                           "simulation": self.simulation,
+                           "layers": getattr(self, "layers", [self._layer0()]),
+                           "current_layer": getattr(self, "current_layer", "0")}, indent=1)
 
     def save(self, path=None, version=True):
         """Write the file. Unless version=False (autosave), a save also records an automatic version when the
@@ -817,6 +931,8 @@ class Document:
         doc.version_blobs = d.get("version_blobs", {})
         doc.part_aliases = dict(d.get("part_aliases", {}))
         doc.simulation = d.get("simulation", {}) if isinstance(d.get("simulation"), dict) else {}
+        doc.layers = Document._normalize_layers(d.get("layers"))
+        doc.current_layer = d.get("current_layer") if doc.layer(d.get("current_layer")) else "0"
         doc.path = path
         nums = [int("".join(c for c in f["id"] if c.isdigit()) or 0) for f in doc.features]
         doc._counter = max(nums + [0])

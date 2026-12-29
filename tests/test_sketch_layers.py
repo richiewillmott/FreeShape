@@ -1,0 +1,259 @@
+"""Sketch layers: the document's layer table, entities' "layer", display colour and the Layer ▸ menu.
+(Drawings and sheet sketches have no layers — see test_drawing_sketch.py for those.)"""
+import json
+import os
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QMenu  # noqa: E402
+
+from freeshape import kernel as K  # noqa: E402
+from freeshape.document import Document  # noqa: E402
+from freeshape.sketch import Sketch  # noqa: E402
+from freeshape.ui import theme  # noqa: E402
+from freeshape.ui.sketcher import Sketcher  # noqa: E402
+
+
+# ---------------------------------------------------------------------- the document table
+def _doc_with_sketch():
+    doc = Document()
+    f = doc.make_feature("sketch")
+    sk = Sketch()
+    a = sk.add_point(0, 0)
+    b = sk.add_point(10, 0)
+    e = sk.add_line(a, b)
+    sk.entities[e]["layer"] = "Red"
+    f["params"]["sketch"] = sk.to_dict()
+    doc.features.append(f)
+    return doc, f, e
+
+
+def test_default_layer_and_table_api():
+    doc = Document()
+    assert [l["name"] for l in doc.layers] == ["0"] and doc.current_layer == "0"
+    assert doc.layer("0")["linetype"] == "Continuous"
+    red = doc.add_layer("Red", color="#ff0000", linetype="Dashed", width=0.5)
+    assert doc.layer("Red") is red
+    with pytest.raises(ValueError):
+        doc.add_layer("Red")
+    with pytest.raises(ValueError):
+        doc.add_layer("0")
+    auto = doc.add_layer()
+    assert auto["name"] == "Layer 1"
+    doc.rename_layer("Red", "Crimson")
+    assert doc.layer("Red") is None and doc.layer("Crimson") is red
+    with pytest.raises(ValueError):
+        doc.rename_layer("0", "Zero")
+    doc.current_layer = "Crimson"
+    doc.delete_layer("Crimson")
+    assert doc.current_layer == "0"
+    with pytest.raises(ValueError):
+        doc.delete_layer("0")
+
+
+def test_rename_and_delete_update_entities():
+    doc, f, e = _doc_with_sketch()
+    doc.add_layer("Red")
+    doc.rename_layer("Red", "Crimson")
+    assert f["params"]["sketch"]["entities"][e]["layer"] == "Crimson"
+    doc.delete_layer("Crimson")
+    assert "layer" not in f["params"]["sketch"]["entities"][e]      # back to layer 0 (no key)
+
+
+def test_layers_survive_save_load_and_undo(tmp_path):
+    doc, f, e = _doc_with_sketch()
+    doc.add_layer("Red", color="#ff0000", width=0.5)
+    doc.current_layer = "Red"
+    path = str(tmp_path / "layers.fshape")
+    doc.save(path, version=False)
+    doc2 = Document.load(path)
+    assert [l["name"] for l in doc2.layers] == ["0", "Red"]
+    assert doc2.layer("Red")["color"] == "#ff0000" and doc2.layer("Red")["width"] == 0.5
+    assert doc2.current_layer == "Red"
+    assert doc2.features[0]["params"]["sketch"]["entities"][e]["layer"] == "Red"
+    # undo: a checkpointed change to the table itself rolls back too
+    doc2.checkpoint()
+    doc2.add_layer("Blue")
+    doc2.undo()
+    assert doc2.layer("Blue") is None
+
+
+def test_old_file_without_layers_opens_with_layer_zero():
+    doc, f, e = _doc_with_sketch()
+    d = json.loads(doc.to_json())
+    d.pop("layers", None)
+    d.pop("current_layer", None)
+    doc2 = Document.from_dict(d)
+    assert [l["name"] for l in doc2.layers] == ["0"] and doc2.current_layer == "0"
+    # an entity naming a missing layer reads as layer 0
+    assert doc2.entity_layer_name({"layer": "Red"}) == "0"
+    assert doc2.entity_layer_name({}) == "0"
+
+
+# ---------------------------------------------------------------------- in the sketcher
+class _Cam:
+    scale = 0.1
+    perspective = False
+
+    def to_screen(self, w):                      # 10 px per mm, origin at (400, 300), y up
+        w = np.asarray(w, float)
+        return np.stack([w[..., 0] * 10 + 400, 300 - w[..., 1] * 10, np.zeros(w.shape[:-1])], axis=-1)
+
+
+class _VP:
+    cam = _Cam()
+
+    def ray_plane(self, x, y, plane):
+        return ((x - 400) / 10, (300 - y) / 10, 0)
+
+    def update(self):
+        pass
+
+    def setFocus(self):
+        pass
+
+
+class _Ev:
+    def modifiers(self):
+        return Qt.NoModifier
+
+
+LAYERS = [{"name": "0", "color": "", "visible": True, "locked": False, "linetype": "Continuous", "width": 0.0},
+          {"name": "Red", "color": "#ff0000", "visible": True, "locked": False, "linetype": "Continuous",
+           "width": 0.0}]
+
+
+def _sketcher():
+    QApplication.instance() or QApplication([])
+    s = Sketcher(K.std_plane("Top"), Sketch(), "f1", lambda *a: None)
+    s._make_editor = lambda _vp, x, y, text: QLineEdit(text)
+    s._offer_dims = lambda *a, **k: None
+    s.layers = lambda: LAYERS
+    s.current_layer = "Red"
+    s._sync_default_layer()
+    return s
+
+
+def _line(s):
+    s.set_tool("line")
+    for x, y in ((400, 300), (600, 300)):
+        s.mouse_move(_VP(), x, y, _Ev())
+        s.mouse_press(_VP(), x, y, _Ev())
+    s.escape()
+    return next(i for i, e in s.sk.entities.items() if e["type"] == "line")
+
+
+def test_new_geometry_takes_the_current_layer():
+    s = _sketcher()
+    e = _line(s)
+    assert s.sk.entities[e]["layer"] == "Red"
+    s2 = Sketcher(K.std_plane("Top"), Sketch(), "f1", lambda *a: None)      # no layer table: nothing written
+    assert "layer" not in s2.sk.add_line(s2.sk.add_point(0, 0), s2.sk.add_point(1, 0)) \
+        or s2.sk.entities[next(iter(s2.sk.entities))].get("layer") is None
+
+
+def test_layer_colour_and_priority():
+    s = _sketcher()
+    e = _line(s)
+    s.selection, s.hover = [], None
+    assert s._color(e) == (1.0, 0.0, 0.0)                   # the layer's red
+    s.selection = [e]
+    assert s._color(e) == theme.SELECT                      # selection wins over the layer
+    s.selection = []
+    s.hover = e
+    assert s._color(e) == theme.HOVER                       # hover wins too
+
+
+def test_set_entity_layers_and_undo():
+    s = _sketcher()
+    e = _line(s)
+    s.set_entity_layers([e], "0")
+    assert s.sk.entities[e]["layer"] == "0"
+    s.undo()
+    assert s.sk.entities[e]["layer"] == "Red"
+
+
+# ---------------------------------------------------------------------- the Layer ▸ submenu (real window)
+def _sketch_on_top():
+    from freeshape.ui.viewport import Pick
+    from test_nav import _window
+    app, w, vp = _window()
+    pid = next(iter(w.doc.state.parts))
+    shape = w.doc.state.parts[pid].shape
+    fi = max((i for i, f in enumerate(K.faces(shape)) if K.planar_face_plane(f) is not None),
+             key=lambda i: K.face_info(K.faces(shape)[i])["c"][2])
+    vp.set_selection([Pick("face", (pid, fi))])
+    w.start_sketch()
+    vp.set_standard_view("Top", animate=False)
+    vp.fit(animate=False)
+    app.processEvents()
+    return app, w, vp, w.sketcher
+
+
+def _scr(vp, sk, u, v):
+    s = vp.cam.to_screen(sk.plane.to_world(u, v))
+    return float(s[0]), float(s[1])
+
+
+def _draw_line(vp, sk, p, q):
+    sk.set_tool("line")
+    for uv in (p, q):
+        x, y = _scr(vp, sk, *uv)
+        sk.mouse_move(vp, x, y, _Ev())
+        sk.mouse_press(vp, x, y, _Ev())
+    sk.escape()
+
+
+def test_layer_submenu_moves_curve_and_selection():
+    _app, w, vp, sk = _sketch_on_top()
+    assert sk.layers is not None and sk.current_layer == "0"
+    w.doc.add_layer("Red", color="#ff0000")
+    w.doc.add_layer("Blue", color="#0000ff")
+    _draw_line(vp, sk, (0, 0), (20, 0))
+    _draw_line(vp, sk, (0, 10), (20, 10))
+    lines = [i for i, e in sk.sk.entities.items() if e["type"] == "line" and not e.get("construction")]
+    assert len(lines) == 2
+    # right-click the first line (not selected): the submenu changes only it, checking its current layer
+    sk.selection, sk.hover = [], lines[0]
+    m = QMenu(w)
+    sub = w._add_sketch_layer_menu(m, sk)
+    assert sub is not None
+    acts = {a.text(): a for a in sub.actions()}
+    assert acts["0"].isChecked() and not acts["Red"].isChecked()
+    acts["Red"].trigger()
+    assert sk.sk.entities[lines[0]]["layer"] == "Red"
+    assert sk.sk.entities[lines[1]].get("layer", "0") == "0"
+    # with the curve in the selection, the whole selection moves
+    sk.selection = list(lines)
+    sk.hover = lines[1]
+    m2 = QMenu(w)
+    sub2 = w._add_sketch_layer_menu(m2, sk)
+    acts2 = {a.text(): a for a in sub2.actions()}
+    assert acts2["0"].isChecked()
+    acts2["Blue"].trigger()
+    assert all(sk.sk.entities[i]["layer"] == "Blue" for i in lines)
+    sk.undo()
+    assert sk.sk.entities[lines[0]]["layer"] == "Red"
+    # no submenu for a dimension hover
+    c = sk.sk.add_constraint("distance", lines[0], value=20.0)
+    sk.hover = c["id"]
+    assert w._add_sketch_layer_menu(QMenu(w), sk) is None
+    sk.hover = None
+    assert w._add_sketch_layer_menu(QMenu(w), sk) is None     # …nor for empty space
+
+
+def test_sheet_sketch_has_no_layers():
+    from freeshape.drawing import DrawingDoc
+    _app, w, vp, sk = _sketch_on_top()
+    w.finish_sketch()
+    w._add_tab(DrawingDoc())                                 # now on a drawing sheet
+    w.dwg.start_sketch_on_sheet("line")
+    assert w.dwg.sketch_edit is not None
+    assert w.dwg.sketch_edit["sketcher"].layers is None
+    w.dwg.finish_sketch_edit()

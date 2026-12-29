@@ -112,6 +112,22 @@ PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "
 BOX_TOOLS = {"select"} | PICK_FIRST_TOOLS         # dragging a box on empty space selects
 
 
+LAYER_STIPPLE = {"Dashed": (2, 0x3333), "Center": (3, 0xFF24)}   # GL stipple per layer linetype (Continuous: none)
+
+
+def _rgb01(hex_color):
+    """'#rrggbb' (or '#rgb') -> (r, g, b) floats 0..1, or None for anything else."""
+    s = str(hex_color or "").strip().lstrip("#")
+    try:
+        if len(s) == 3:
+            s = "".join(c * 2 for c in s)
+        if len(s) != 6:
+            return None
+        return tuple(int(s[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except ValueError:
+        return None
+
+
 def _hexagon_angle(d, snap_deg=4.0):
     """Angle of a hexagon's first corner from the centre-to-mouse vector d, and whether it snapped level:
     'flat_top' (a corner at 0°, so top and bottom sides are level), 'point_top' (a corner at 90°), or None."""
@@ -232,6 +248,8 @@ class Sketcher:
         self.hover = None
         self.show_regions = True
         self.show_constraints = True
+        self.layers = None         # callable -> the document's layer table (None on a drawing sheet: no layers there)
+        self.current_layer = "0"   # the layer new geometry is created on (synced into the sketch as its default)
         self.variables = {}          # #name -> value, from the features before this sketch
         self.variable_kinds = {}     # #name -> length / angle / number …
         # callable(name, kind, value) -> the variables after making #name before this sketch (or None): typing an
@@ -258,6 +276,42 @@ class Sketcher:
         self.infer = None
         self.infer_tan = None
         self.sk.solve()
+        self._sync_default_layer()
+
+    # ------------------------------------------------------------------ layers (Part Studio sketches only)
+    def _sync_default_layer(self):
+        """New entities take the current layer: keep the sketch's creation default in step (it is lost whenever
+        the sketch object is replaced by a copy, e.g. on undo or while a value box previews)."""
+        if getattr(self, "current_layer", None):
+            self.sk.default_layer = self.current_layer
+
+    def _layers_now(self):
+        lays = self.layers() if callable(getattr(self, "layers", None)) else getattr(self, "layers", None)
+        return list(lays) if lays else []
+
+    def _layer_entry(self, name):
+        if not name:
+            return None
+        return next((l for l in self._layers_now() if l.get("name") == name), None)
+
+    def entity_layer_name(self, eid):
+        """The validated layer name of an entity ("0" when it has none or names a missing layer)."""
+        e = self.sk.entities.get(eid) if isinstance(eid, str) else eid
+        name = e.get("layer") if isinstance(e, dict) else None
+        return name if name and self._layer_entry(name) is not None else "0"
+
+    def _entity_layer_entry(self, eid):
+        return self._layer_entry(self.entity_layer_name(eid))
+
+    def set_entity_layers(self, ids, name):
+        """Put entities on a layer (one undo step)."""
+        targets = [i for i in ids if i in self.sk.entities]
+        if not targets:
+            return
+        self.push_undo()
+        for i in targets:
+            self.sk.entities[i]["layer"] = name
+        self.changed(True)
 
     # ================================================================== state
     def _reset_tool_state(self):
@@ -292,6 +346,7 @@ class Sketcher:
             if not made:
                 return                          # (it began on a point that was there: the click changed nothing)
             self.sk = Sketch.from_dict(step)
+            self._sync_default_layer()
         elif made and pid in self.sk.points and not any(pid in self.sk.entity_points(e) for e in self.sk.entities):
             self.sk.delete([pid])               # (something else has changed since: just the point and what's on it)
         else:
@@ -431,6 +486,7 @@ class Sketcher:
     def _replace(self, sk):
         self._paste = None
         self.sk = sk
+        self._sync_default_layer()
         self.selection = []
         self._reset_tool_state()
         self.sk.solve()
@@ -1120,6 +1176,7 @@ class Sketcher:
 
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
+        self._sync_default_layer()
         self._end_editor()
         if self._paste is not None:                # the pasted copy goes down here
             self._move_paste(self.uv(vp, x, y))
@@ -3018,12 +3075,14 @@ class Sketcher:
 
         def run(v):
             self.sk = Sketch.from_dict(base)
+            self._sync_default_layer()
             try:
                 apply(v)
                 state["ok"] = True
                 self._prompt_label = label + " — type a value and press Enter"
             except ValueError as err:
                 self.sk = Sketch.from_dict(base)
+                self._sync_default_layer()
                 self.sk.solve()
                 state["ok"] = False
                 self._prompt_label = f"⚠ {err}"
@@ -3064,6 +3123,7 @@ class Sketcher:
             self._close_editor()
             if not state["ok"]:
                 self.sk = Sketch.from_dict(base)
+                self._sync_default_layer()
                 if push and self.undo_stack:
                     self.undo_stack.pop()
             elif has_vars(txt) and expr_target:
@@ -3684,6 +3744,11 @@ class Sketcher:
             e = self.sk.entities[i]
             if e.get("construction") and e["type"] != "point":
                 return theme.SKETCH_CONSTRUCTION
+            lay = self._entity_layer_entry(i)          # layer colour (selection/hover/error above already won)
+            if lay is not None and lay["name"] != "0":
+                rgb = _rgb01(lay.get("color"))
+                if rgb is not None:
+                    return rgb
             return theme.SKETCH_FREE if self.sk.is_entity_free(i) else theme.SKETCH_DEFINED
         if i in self.sk.points:
             return theme.SKETCH_FREE if i in st.get("free", set()) else theme.SKETCH_DEFINED
@@ -3737,8 +3802,11 @@ class Sketcher:
     # the view only place it anew. The key is everything it's worked out from, so nothing has to say it changed.
     def _state(self):
         sk = self.sk
+        lays = self._layers_now()
+        lays_key = tuple((l.get("name"), l.get("color"), l.get("linetype"), l.get("width"),
+                          l.get("visible"), l.get("locked")) for l in lays) if lays else None
         return repr((sk.points, sk.entities, sk.constraints, sk.status, self.selection, self.hover, U.CURRENT,
-                     theme.ERROR))
+                     theme.ERROR, lays_key))
 
     def _kept(self, name, state, make, *extra):
         key = (state, extra)
@@ -3769,8 +3837,14 @@ class Sketcher:
             if e["type"] == "point":
                 continue
             col = self._color(eid, lit, bad)
-            add(((3, 0x0F0F) if e.get("construction") else None,
-                 3.0 if col in (theme.SELECT, theme.HOVER) else 2.0, tuple(col)), sk.polylines(eid, 96))
+            lay = self._entity_layer_entry(eid)
+            stipple = (3, 0x0F0F) if e.get("construction") else (LAYER_STIPPLE.get(lay["linetype"]) if lay else None)
+            width = 3.0 if col in (theme.SELECT, theme.HOVER) else 2.0
+            if lay is not None and col not in (theme.SELECT, theme.HOVER) and float(lay.get("width") or 0) > 0:
+                width = -float(lay["width"])           # (mm, resolved to px in draw_gl; construction keeps its dash)
+                if e.get("construction"):
+                    stipple = (3, 0x0F0F)
+            add((stipple, width, tuple(col)), sk.polylines(eid, 96))
             if e["type"] == "text" and (eid == self.hover or eid in self.selection):
                 # the text's box, while hovered or selected
                 add(((3, 0x0F0F) if e.get("construction") else None, 1.0, tuple(col)), [np.array(sk.text_box(eid))])
@@ -3813,7 +3887,7 @@ class Sketcher:
             if stipple:
                 GL.glEnable(GL.GL_LINE_STIPPLE)
                 GL.glLineStipple(*stipple)
-            GL.glLineWidth(width)
+            GL.glLineWidth(width if width >= 0 else max(1.0, -width / max(vp.cam.scale, 1e-12)))   # (a layer's width, mm)
             GL.glColor3f(*colour)
             _gl_draw_strips(pts, counts)
             GL.glDisable(GL.GL_LINE_STIPPLE)

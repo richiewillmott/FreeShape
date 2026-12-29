@@ -2174,6 +2174,9 @@ class MainWindow(QMainWindow):
         self.sketcher.variables = dict(ctx["base"].vars)
         self.sketcher.variable_kinds = dict(getattr(ctx["base"], "var_kinds", {}))
         self.sketcher.on_new_variable = self._sketch_new_variable
+        self.sketcher.layers = lambda: self.doc.layers       # sketch layers (Part Studio sketches only)
+        self.sketcher.current_layer = self.doc.current_layer
+        self.sketcher._sync_default_layer()
         base = ctx["base"]
 
         def source_name(pid, base=base):
@@ -4112,6 +4115,30 @@ class MainWindow(QMainWindow):
         elif pk.kind == "plane" and pk.key[0] == "plane":
             self.edit_feature(pk.key[1])
 
+    def _add_sketch_layer_menu(self, m, sk_):
+        """Layer ▸ submenu for the curve under the mouse in a sketch: every layer, the curve's own checked.
+        Whole selection when the curve is in it, just the curve otherwise. None (no submenu) for dimensions,
+        points, empty space — the caller checks what is hovered."""
+        if sk_ is None:
+            return None
+        hov = getattr(sk_, "hover", None)
+        if not isinstance(hov, str) or hov not in sk_.sk.entities:
+            return None
+        if sk_.sk.entities[hov].get("type") not in ("line", "circle", "arc", "spline", "ellipse", "ellipse_arc"):
+            return None
+        layers = getattr(self.doc, "layers", None)
+        if not layers:
+            return None
+        sub = m.addMenu(tr("Layer"))
+        cur = sk_.entity_layer_name(hov)
+        targets = [i for i in sk_.selection if i in sk_.sk.entities] if hov in sk_.selection else [hov]
+        for lay in layers:
+            act = sub.addAction(lay["name"])
+            act.setCheckable(True)
+            act.setChecked(lay["name"] == cur)
+            act.triggered.connect(lambda _=False, n=lay["name"], t=list(targets): sk_.set_entity_layers(t, n))
+        return sub
+
     def _viewport_context(self, pk, gpos):
         if self.is_asm:
             if self.mode == "idle":
@@ -4123,6 +4150,7 @@ class MainWindow(QMainWindow):
             hov = getattr(sk_, "hover", None) if sk_ is not None else None
             dim = next((c for c in sk_.sk.constraints if c.get("id") == hov and c.get("type") in DIMENSIONS), None) \
                 if sk_ is not None and isinstance(hov, str) else None
+            self._add_sketch_layer_menu(m, sk_)
             if dim is not None:                          # #131: switch a dimension between driving and driven
                 if dim.get("driven"):
                     m.addAction(tr("Make driving"), lambda: (sk_.set_driven(dim["id"], False, self.viewport),
