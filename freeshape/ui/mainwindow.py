@@ -780,16 +780,27 @@ class MainWindow(QMainWindow):
     def _open_layer_manager(self):
         """View → Layer Manager…: the document's sketch layers (Part Studio sketches only). Shown non-modal
         (and centred on this window, clamped to its screen) so it can't hide behind the window or off-screen."""
-        if self.doc is None or getattr(self.doc, "kind", "") != "studio":
-            self.status.showMessage(tr("Layers are for Part Studio sketches"), 6000)
-            return
+        doc = self.doc
+        if doc is None or getattr(doc, "kind", "") != "studio":
+            # from a drawing of a Part Studio: switch to that studio's tab and manage its layers there
+            src = getattr(doc, "source", None) or {}
+            target = None
+            if getattr(doc, "kind", "") == "drawing" and src.get("kind") == "studio" and src.get("uid"):
+                target = next((d for d in self.docs.values()
+                               if getattr(d, "kind", "") == "studio" and getattr(d, "uid", None) == src["uid"]), None)
+            if target is None:
+                self.status.showMessage(tr("Layers are for Part Studio sketches — open a Part Studio tab first"),
+                                        6000)
+                return
+            self.tabs.setCurrentIndex(self._tab_index(target))
+            doc = target
         dlg = getattr(self, "_layer_dlg", None)
         if dlg is not None and dlg.isVisible():
             dlg.raise_()
             dlg.activateWindow()
             return
         from .layers_ui import LayerManagerDialog
-        dlg = LayerManagerDialog(self, self.doc)
+        dlg = LayerManagerDialog(self, doc)
         self._layer_dlg = dlg
         dlg.finished.connect(lambda *_: setattr(self, "_layer_dlg", None))
         dlg.finished.connect(lambda *_: dlg.deleteLater())

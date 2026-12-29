@@ -842,10 +842,6 @@
         <translation>Teiledarstellung: {mode}.</translation>
     </message>
     <message>
-        <source>Layers are for Part Studio sketches</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Sketch</source>
         <translation>Skizze</translation>
     </message>
@@ -1112,6 +1108,10 @@
     <message>
         <source>Copy</source>
         <translation>Kopieren</translation>
+    </message>
+    <message>
+        <source>Layers are for Part Studio sketches — open a Part Studio tab first</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Paste after this</source>

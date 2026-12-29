@@ -842,10 +842,6 @@
         <translation>Отображение деталей: {mode}.</translation>
     </message>
     <message>
-        <source>Layers are for Part Studio sketches</source>
-        <translation>Слои доступны только эскизам в Part Studio</translation>
-    </message>
-    <message>
         <source>Sketch</source>
         <translation>Эскиз</translation>
     </message>
@@ -1112,6 +1108,10 @@
     <message>
         <source>Copy</source>
         <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Layers are for Part Studio sketches — open a Part Studio tab first</source>
+        <translation>Слои предназначены для эскизов Part Studio — откройте сначала вкладку Part Studio</translation>
     </message>
     <message>
         <source>Paste after this</source>

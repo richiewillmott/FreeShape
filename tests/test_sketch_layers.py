@@ -433,6 +433,26 @@ def test_open_layer_manager_shows_once_and_raises():
     assert getattr(w, "_layer_dlg", None) is None
 
 
+def test_layer_manager_from_a_drawing_switches_to_its_studio():
+    from freeshape.drawing import DrawingDoc
+    from test_nav import _window
+    _app, w, _vp = _window()
+    studio = w.doc
+    g = DrawingDoc()
+    g.source = {"kind": "studio", "uid": studio.uid, "part": "*"}
+    w._add_tab(g)
+    assert w.doc is g
+    w.open_layer_manager()
+    assert w.doc is studio and w._layer_dlg is not None and w._layer_dlg.isVisible()
+    w._layer_dlg.reject()
+    # a blank drawing has no studio to switch to: a hint, and no dialog
+    blank = DrawingDoc()
+    w._add_tab(blank)
+    w.open_layer_manager()
+    assert getattr(w, "_layer_dlg", None) is None
+    assert "Part Studio" in w.status.currentMessage()
+
+
 def test_sheet_sketch_has_no_layers():
     from freeshape.drawing import DrawingDoc
     _app, w, vp, sk = _sketch_on_top()
