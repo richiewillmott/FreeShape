@@ -1374,6 +1374,58 @@
         <translation>Эскиз ({n} объектов)</translation>
     </message>
     <message>
+        <source>Symmetric (±)</source>
+        <translation>Симметричный (±)</translation>
+    </message>
+    <message>
+        <source>Deviations</source>
+        <translation>Отклонения</translation>
+    </message>
+    <message>
+        <source>ISO fit</source>
+        <translation>Посадка ISO</translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation>Допуск</translation>
+    </message>
+    <message>
+        <source>Symmetric ±</source>
+        <translation>Симметричный ±</translation>
+    </message>
+    <message>
+        <source>Upper deviation</source>
+        <translation>Верхнее отклонение</translation>
+    </message>
+    <message>
+        <source>Lower deviation</source>
+        <translation>Нижнее отклонение</translation>
+    </message>
+    <message>
+        <source>ISO class</source>
+        <translation>Класс ISO</translation>
+    </message>
+    <message>
+        <source>Class only</source>
+        <translation>Только класс</translation>
+    </message>
+    <message>
+        <source>Deviations only</source>
+        <translation>Только отклонения</translation>
+    </message>
+    <message>
+        <source>Class and deviations</source>
+        <translation>Класс и отклонения</translation>
+    </message>
+    <message>
+        <source>ISO shows</source>
+        <translation>Показывать</translation>
+    </message>
+    <message>
+        <source>Preview: {text}</source>
+        <translation>Предпросмотр: {text}</translation>
+    </message>
+    <message>
         <source>Back (Esc)</source>
         <translation>Назад (Esc)</translation>
     </message>

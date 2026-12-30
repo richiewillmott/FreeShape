@@ -4036,6 +4036,58 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Symmetric (±)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deviations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ISO fit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Symmetric ±</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Upper deviation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lower deviation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ISO class</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Class only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deviations only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Class and deviations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ISO shows</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preview: {text}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Back (Esc)</source>
         <translation type="unfinished"></translation>
     </message>

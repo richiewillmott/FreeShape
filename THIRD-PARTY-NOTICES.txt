@@ -36,6 +36,10 @@ ezdxf — DXF export
   Licence: MIT
   https://github.com/mozman/ezdxf
 
+ISO 286 tolerance tables (freeshape/iso286.py, ported from Axion's web/src/iso286.js; the tables themselves
+come from https://github.com/weiniuyun/fit-calculator, the ISO 286 fit calculator)
+  Licence: MIT
+
 Gmsh — the mesher for simulation
   Licence: GNU General Public License v2 or later (compatible with FreeShape's GPL v3)
   https://gmsh.info  ·  https://gitlab.onelab.info/gmsh/gmsh

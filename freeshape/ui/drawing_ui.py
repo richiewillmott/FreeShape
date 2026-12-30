@@ -908,6 +908,7 @@ class ViewDialog(QDialog):
 class DimDialog(QDialog):
     def __init__(self, parent, doc, a):
         super().__init__(parent)
+        self._doc = doc
         self.setWindowTitle("Dimension")
         g = doc.dim_geometry(a)
         lay = QVBoxLayout(self)
@@ -941,6 +942,47 @@ class DimDialog(QDialog):
         sh.addStretch(1)
         f.addRow("", sym_row)
         f.addRow("Replace the text", self.text)
+        # tolerances: symmetric ±, upper/lower deviations, or an ISO fit class on the measured size
+        self._a, self._measured = a, (g[2] if g else None)
+        tol_items = [(tr("None"), "none"), (tr("Symmetric (±)"), "sym"), (tr("Deviations"), "dev")]
+        if a["type"] not in ("rad", "ang"):            # ISO fits are for linear/diameter sizes only
+            tol_items.append((tr("ISO fit"), "iso"))
+        self.tol_mode = _combo(tol_items, a.get("tol_mode"))
+        f.addRow(tr("Tolerance"), self.tol_mode)
+
+        def _spin(v, signed=False):
+            sb = QDoubleSpinBox()
+            sb.setDecimals(4)
+            sb.setRange(-10000.0 if signed else 0.0, 10000.0)
+            sb.setSingleStep(0.1 if a["type"] == "ang" else 0.001)
+            sb.setValue(float(v or 0.0))
+            sb.setMinimumWidth(110)
+            return sb
+
+        self.tol_sym = _spin(a.get("tol_sym"))
+        f.addRow(tr("Symmetric ±"), self.tol_sym)
+        self.tol_up = _spin(a.get("tol_up"), signed=True)
+        f.addRow(tr("Upper deviation"), self.tol_up)
+        self.tol_lo = _spin(a.get("tol_lo"), signed=True)
+        f.addRow(tr("Lower deviation"), self.tol_lo)
+        self.tol_class = QComboBox()
+        self.tol_class.setEditable(True)
+        for cls in ("H7", "g6", "k6", "p6", "JS7", "f7", "h7", "H8", "g7", "k7", "m6", "n6", "r6", "s6",
+                    "Js7", "h6", "f6", "e8", "d9", "c11"):
+            self.tol_class.addItem(cls)
+        self.tol_class.setCurrentText(a.get("tol_class") or "H7")
+        f.addRow(tr("ISO class"), self.tol_class)
+        self.tol_show = _combo([(tr("Class only"), "class"), (tr("Deviations only"), "dev"),
+                                (tr("Class and deviations"), "both")], a.get("tol_show", "both"))
+        f.addRow(tr("ISO shows"), self.tol_show)
+        self.tol_preview = QLabel("")
+        f.addRow("", self.tol_preview)
+        self.tol_mode.currentIndexChanged.connect(lambda *_: self._tol_sync())
+        for sb in (self.tol_sym, self.tol_up, self.tol_lo):
+            sb.valueChanged.connect(lambda *_: self._tol_preview())
+        self.tol_class.currentTextChanged.connect(lambda *_: self._tol_preview())
+        self.tol_show.currentIndexChanged.connect(lambda *_: self._tol_preview())
+        self._tol_sync()
         if a["type"] == "lin":
             self.orient = _combo([("Aligned with the points", "a"), ("Horizontal", "h"), ("Vertical", "v")],
                                  a.get("orient", "a"))
@@ -966,6 +1008,40 @@ class DimDialog(QDialog):
         field.setText(field.text()[:pos] + sym + field.text()[pos:])
         field.setCursorPosition(pos + len(sym))
         field.setFocus()
+
+    def _tol_sync(self):
+        mode = self.tol_mode.currentData()
+        self.tol_sym.setEnabled(mode == "sym")
+        self.tol_up.setEnabled(mode == "dev")
+        self.tol_lo.setEnabled(mode == "dev")
+        self.tol_class.setEnabled(mode == "iso")
+        self.tol_show.setEnabled(mode == "iso")
+        self._tol_preview()
+
+    def apply_to(self, a):
+        """Write the dialog's tolerance fields onto annot `a` (clearing any it had)."""
+        for k in ("tol_mode", "tol_sym", "tol_up", "tol_lo", "tol_class", "tol_show"):
+            a.pop(k, None)
+        mode = self.tol_mode.currentData()
+        if not mode or mode == "none":
+            return
+        a["tol_mode"] = mode
+        if mode == "sym":
+            a["tol_sym"] = float(self.tol_sym.value())
+        elif mode == "dev":
+            a["tol_up"], a["tol_lo"] = float(self.tol_up.value()), float(self.tol_lo.value())
+        elif mode == "iso":
+            a["tol_class"] = self.tol_class.currentText().strip()
+            a["tol_show"] = self.tol_show.currentData()
+
+    def _tol_preview(self):
+        if self._measured is None:
+            self.tol_preview.setText("")
+            return
+        fake = dict(self._a)
+        self.apply_to(fake)
+        txt = self._doc.dim_text(fake, self._measured)
+        self.tol_preview.setText(tr("Preview: {text}").format(text=txt) if txt else "")
 
 
 SURF_VALUES = ["Ra 0.1", "Ra 0.2", "Ra 0.4", "Ra 0.8", "Ra 1.6", "Ra 3.2", "Ra 6.3", "Ra 12.5",
@@ -2324,6 +2400,7 @@ class DrawingController:
                 a.pop(k, None)
         if a["type"] in ("lin", "clin"):
             a["orient"] = dlg.orient.currentData()
+        dlg.apply_to(a)
         doc.changed()
 
     def _panel_clicked(self, oid):

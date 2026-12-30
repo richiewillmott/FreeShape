@@ -1472,12 +1472,91 @@ class DrawingDoc:
             return ("ang", (X, R, lo_r, hi_r), math.degrees(hi_r - lo_r))
         return None
 
-    def dim_text(self, a, value):
+    def _tol_pieces(self, a, value):
+        """Tolerance display pieces for a dimension: [(text, "upper" | "lower" | "side")] — deviations stacked
+        (upper above lower), a symmetric ± or an ISO class beside the value. Empty for no tolerance (or an ISO
+        class the tables don't cover at this size)."""
+        mode = a.get("tol_mode")
+        if not mode or mode == "none":
+            return []
+        dp = a.get("dp")
+
+        def fv(v):                                     # (deviations are small: up to 4 places, zeros trimmed)
+            if dp is not None:
+                return fmt_value(v, dp)
+            return f"{abs(v):.4f}".rstrip("0").rstrip(".") or "0"
+
+        def dev(v):
+            return "0" if abs(v) < 1e-12 else ("+" if v > 0 else "-") + fv(abs(v))
+
+        if mode == "sym":
+            v = a.get("tol_sym")
+            return [(f"±{fv(abs(v))}", "side")] if v is not None else []
+        if mode == "dev":
+            if "tol_up" not in a or "tol_lo" not in a:
+                return []
+            return [(dev(a["tol_up"]), "upper"), (dev(a["tol_lo"]), "lower")]
+        if mode == "iso":
+            cls = str(a.get("tol_class") or "").strip()
+            if not cls:
+                return []
+            from . import iso286
+            lim = iso286.limits(value, cls)          # nominal = the measured value, recalculated live
+            if lim is None:
+                return []
+            show = a.get("tol_show", "both")
+            out = []
+            if show in ("class", "both"):
+                out.append((cls, "side"))
+            if show in ("dev", "both"):
+                out += [(dev(lim[0]), "upper"), (dev(lim[1]), "lower")]
+            return out
+        return []
+
+    def _tol_suffix(self, a, value):
+        """The tolerance as one-line text after the value (panel labels, DXF dimension text)."""
+        pieces = self._tol_pieces(a, value)
+        if not pieces:
+            return ""
+        s = ""
+        side = [t for t, k in pieces if k == "side"]
+        if side:
+            s += " " + side[0]
+        up = next((t for t, k in pieces if k == "upper"), None)
+        if up is not None:
+            lo = next(t for t, k in pieces if k == "lower")
+            s += f" {up} / {lo}"
+        return s
+
+    def _tol_items(self, out, layer, own, at, ang, main_text, pieces):
+        """Stacked tolerance texts next to a dimension's value on the sheet: upper above lower (smaller),
+        a class or ± beside the value. `at`/`ang` are the main text's anchor and reading angle."""
+        if not pieces:
+            return
+        at = np.asarray(at, float)
+        rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+        up = np.array([-rd[1], rd[0]])
+        h = TEXT_H * 0.72
+        cur = at + rd * (len(main_text) * TEXT_H * 0.62 / 2 + 1.2)
+        for t, k in pieces:
+            if k != "side":
+                continue
+            out.append(("text", layer, own, tuple(cur), t, h, ang, "left", "bottom"))
+            cur = cur + rd * (len(t) * h * 0.62 + 1.2)
+        up_t = next((t for t, k in pieces if k == "upper"), None)
+        if up_t is not None:
+            lo_t = next(t for t, k in pieces if k == "lower")
+            out.append(("text", layer, own, tuple(cur + up * (TEXT_H * 0.55)), up_t, h, ang, "left", "bottom"))
+            out.append(("text", layer, own, tuple(cur - up * (TEXT_H * 0.15)), lo_t, h, ang, "left", "top"))
+
+    def dim_text(self, a, value, tol=True):
         if a.get("text"):
-            return a["text"]
-        pre = {"dia": "Ø", "rad": "R"}.get(a.get("kind") if a["type"] == "skdim" else a["type"], "")
-        suf = "°" if a["type"] == "ang" else ""
-        return f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{suf}{a.get('suffix', '')}"
+            base = a["text"]                       # (a tolerance still goes after an overriding text)
+        else:
+            pre = {"dia": "Ø", "rad": "R"}.get(a.get("kind") if a["type"] == "skdim" else a["type"], "")
+            suf = "°" if a["type"] == "ang" else ""
+            base = f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{suf}{a.get('suffix', '')}"
+        return base + self._tol_suffix(a, value) if tol else base
 
     def dim_text_anchor(self, a):
         """Paper position, angle and text of a dimension's text label (as drawn)."""
@@ -2119,7 +2198,8 @@ class DrawingDoc:
         lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "a2", "b", "b2"))
         layer = "DIM_LOST" if lost else "DIM"
         own = a["id"]
-        text = self.dim_text(a, value)
+        text = self.dim_text(a, value, tol=False)
+        tol_pieces = self._tol_pieces(a, value)
         pos = np.asarray(a.get("pos", [0, 0]), float)
         off = np.asarray(a.get("text_off", [0.0, 0.0]), float)
         if kind == "lin":
@@ -2165,6 +2245,7 @@ class DrawingDoc:
                 at = A2 + sd * t
             at = at + up * 0.8 + off
             out.append(("text", layer, own, tuple(at), text, TEXT_H, ang, "center", "bottom"))
+            self._tol_items(out, layer, own, at, ang, text, tol_pieces)
             return
         if kind == "ang":
             X, R, lo_r, hi_r = data
@@ -2182,7 +2263,9 @@ class DrawingDoc:
             tang = np.array([-math.sin(mid), math.cos(mid)])
             at = X + R * np.array([math.cos(mid), math.sin(mid)]) \
                 + np.array([math.cos(mid), math.sin(mid)]) * 0.8 + off
-            out.append(("text", layer, own, tuple(at), text, TEXT_H, self._reading_angle(tang), "center", "bottom"))
+            ang = self._reading_angle(tang)
+            out.append(("text", layer, own, tuple(at), text, TEXT_H, ang, "center", "bottom"))
+            self._tol_items(out, layer, own, at, ang, text, tol_pieces)
             return
         C, R = data
         C = np.asarray(C, float)
@@ -2204,8 +2287,9 @@ class DrawingDoc:
             right = 1.0 if u[0] >= 0 else -1.0
             sh_end = pos + np.array([right * (tw + 2), 0.0])
             out.append(("line", layer, own, tuple(pos), tuple(sh_end)))
-            out.append(("text", layer, own, tuple(np.array([pos[0] + right * (tw / 2 + 1), pos[1] + 0.8]) + off),
-                        text, TEXT_H, 0.0, "center", "bottom"))
+            at_d = np.array([pos[0] + right * (tw / 2 + 1), pos[1] + 0.8]) + off
+            out.append(("text", layer, own, tuple(at_d), text, TEXT_H, 0.0, "center", "bottom"))
+            self._tol_items(out, layer, own, at_d, 0.0, text, tol_pieces)
         else:
             if kind == "dia":
                 E2 = C - u * R
@@ -2218,7 +2302,9 @@ class DrawingDoc:
             ang = self._reading_angle(u)
             rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
             up = np.array([-rd[1], rd[0]])
-            out.append(("text", layer, own, tuple(pos + up * 0.8 + off), text, TEXT_H, ang, "center", "bottom"))
+            at_d = pos + up * 0.8 + off
+            out.append(("text", layer, own, tuple(at_d), text, TEXT_H, ang, "center", "bottom"))
+            self._tol_items(out, layer, own, at_d, ang, text, tol_pieces)
 
     # ------------------------------------------------------------------ files
     def to_json(self, embed=True):
@@ -2525,10 +2611,11 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
         ov.update(dimdec=3, dimzin=8)            # up to 3 places, no trailing zeros (like on screen)
     else:
         ov.update(dimdec=int(a["dp"]), dimzin=0)
+    tol_suf = doc._tol_suffix(a, value)            # (a real DXF dimension shows it inline, after the value)
     if a.get("text"):
-        text = a["text"]
+        text = a["text"] + tol_suf
     else:
-        text = f"{a.get('prefix', '')}<>{a.get('suffix', '')}"
+        text = f"{a.get('prefix', '')}<>{a.get('suffix', '')}{tol_suf}"
     at = {"layer": "DIM_LOST" if lost else "DIM"}
     pos = np.asarray(a.get("pos", [0, 0]), float)
     if kind == "lin":
@@ -2554,7 +2641,7 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
                                      dimstyle="Standard", override=ov, dxfattribs=at)
         else:
             if not a.get("text"):
-                text = f"{a.get('prefix', '')}R<>{a.get('suffix', '')}"
+                text = f"{a.get('prefix', '')}R<>{a.get('suffix', '')}{tol_suf}"
             d = msp.add_radius_dim(center=S(C), radius=R * f, angle=ang, location=S(pos), text=text,
                                    dimstyle="Standard", override=ov, dxfattribs=at)
     d.render()
