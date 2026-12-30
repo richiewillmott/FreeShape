@@ -208,6 +208,10 @@
         <translation>Typ: {name}</translation>
     </message>
     <message>
+        <source>That selection doesn&apos;t fit an axis — pick two parallel faces or planes, two round faces or circular edges, or one round face or circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Each hole is the size of the circle you drew</source>
         <translation>Jede Bohrung hat die Größe des gezeichneten Kreises</translation>
     </message>
@@ -800,6 +804,10 @@
     <message>
         <source>Planes</source>
         <translation>Ebenen</translation>
+    </message>
+    <message>
+        <source>Axes</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Reset to default</source>
@@ -2779,6 +2787,22 @@
         <translation>Eine Bezugsebene erzeugen: Offset, durch einen Punkt, Linie und Winkel, drei Punkte, Mittelebene, senkrecht zu einer Kurve oder tangential zu einer Fläche.</translation>
     </message>
     <message>
+        <source>Middle axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a datum axis halfway between two parallel faces, planes, holes or circular edges.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a datum axis through the centre of a round face or circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Copy parts across a plane.</source>
         <translation>Teile an einer Ebene spiegeln.</translation>
     </message>
@@ -2945,6 +2969,14 @@
     <message>
         <source>Translucency, mesh quality and other display settings.</source>
         <translation>Transparenz, Netzqualität und weitere Anzeigeeinstellungen.</translation>
+    </message>
+    <message>
+        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…)</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Click one of the corner boxes, then the corner points on the path.</source>
@@ -3857,6 +3889,18 @@
     <message>
         <source>Offset distance</source>
         <translation>Offsetabstand</translation>
+    </message>
+    <message>
+        <source>Axis type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces, planes and circular edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turn 90°</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>What to mirror</source>

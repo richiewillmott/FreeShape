@@ -208,6 +208,10 @@
         <translation>Тип: {name}</translation>
     </message>
     <message>
+        <source>That selection doesn&apos;t fit an axis — pick two parallel faces or planes, two round faces or circular edges, or one round face or circular edge.</source>
+        <translation>Такой выбор не подходит для оси — выберите две параллельные грани или плоскости, две круглые грани или круглых ребра либо одну круглую грань или круглое ребро.</translation>
+    </message>
+    <message>
         <source>Each hole is the size of the circle you drew</source>
         <translation>Размер каждого отверстия равен нарисованной окружности</translation>
     </message>
@@ -800,6 +804,10 @@
     <message>
         <source>Planes</source>
         <translation>Плоскости</translation>
+    </message>
+    <message>
+        <source>Axes</source>
+        <translation>Оси</translation>
     </message>
     <message>
         <source>Reset to default</source>
@@ -2779,6 +2787,22 @@
         <translation>Создать базовую плоскость: смещение, через точку, линия и угол, три точки, средняя плоскость, по нормали к кривой или по касательной к поверхности.</translation>
     </message>
     <message>
+        <source>Middle axis</source>
+        <translation>Средняя ось</translation>
+    </message>
+    <message>
+        <source>Make a datum axis halfway between two parallel faces, planes, holes or circular edges.</source>
+        <translation>Создать базисную ось посередине между двумя параллельными гранями, плоскостями, отверстиями или круглыми рёбрами.</translation>
+    </message>
+    <message>
+        <source>Circle axis</source>
+        <translation>Ось круга</translation>
+    </message>
+    <message>
+        <source>Make a datum axis through the centre of a round face or circular edge.</source>
+        <translation>Создать базисную ось через центр круглой грани или круглого ребра.</translation>
+    </message>
+    <message>
         <source>Copy parts across a plane.</source>
         <translation>Скопировать детали относительно плоскости.</translation>
     </message>
@@ -2945,6 +2969,14 @@
     <message>
         <source>Translucency, mesh quality and other display settings.</source>
         <translation>Прозрачность, качество сетки и другие настройки отображения.</translation>
+    </message>
+    <message>
+        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges</source>
+        <translation>Средняя ось — посередине между двумя параллельными гранями, плоскостями, отверстиями или круглыми рёбрами</translation>
+    </message>
+    <message>
+        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…)</source>
+        <translation>Ось круга — ось круглой грани или круглого ребра (цилиндр, отверстие…)</translation>
     </message>
     <message>
         <source>Click one of the corner boxes, then the corner points on the path.</source>
@@ -3857,6 +3889,18 @@
     <message>
         <source>Offset distance</source>
         <translation>Расстояние смещения</translation>
+    </message>
+    <message>
+        <source>Axis type</source>
+        <translation>Тип оси</translation>
+    </message>
+    <message>
+        <source>Faces, planes and circular edges</source>
+        <translation>Грани, плоскости и круглые рёбра</translation>
+    </message>
+    <message>
+        <source>Turn 90°</source>
+        <translation>Повернуть на 90°</translation>
     </message>
     <message>
         <source>What to mirror</source>

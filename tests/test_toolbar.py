@@ -26,7 +26,9 @@ def test_sketch_comes_first_with_its_name_and_tools_are_grouped():
     assert groups["thicken"] == ["thicken", "enclose"] and "sm_flange" in groups["sm_base"]
     assert groups["offset_surface"] == ["offset_surface", "fill", "constrained_surface"]    # as Onshape groups them
     assert "offset_surface" not in groups["delete_face"]
-    assert "plane" not in groups and names[names.index("plane") + 1] == "helix"             # a curve: its own button
+    assert "plane" not in groups and names[names.index("plane") + 1] == "axis_mid" \
+        and names[names.index("axis_mid") + 1] == "axis_circle" \
+        and names[names.index("axis_circle") + 1] == "helix"             # plane, its axes, then a curve: own buttons
     assert "circular_pattern" not in names and "enclose" not in names       # only in the ▾ menus
     acts = {a.property("icon_name"): a for b in _buttons(w, 0) if b.menu() for a in b.menu().actions()}
     started = []

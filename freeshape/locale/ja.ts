@@ -980,6 +980,22 @@
         <translation>基準平面を作ります: オフセット、点を通る、線と角度、3 点、中間平面、曲線に垂直、曲面に正接。</translation>
     </message>
     <message>
+        <source>Middle axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a datum axis halfway between two parallel faces, planes, holes or circular edges.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a datum axis through the centre of a round face or circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Copy parts across a plane.</source>
         <translation>平面を挟んでパーツをコピーします。</translation>
     </message>
@@ -1146,6 +1162,14 @@
     <message>
         <source>Translucency, mesh quality and other display settings.</source>
         <translation>半透明、メッシュ品質などの表示設定。</translation>
+    </message>
+    <message>
+        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…)</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Click one of the corner boxes, then the corner points on the path.</source>
@@ -2058,6 +2082,18 @@
     <message>
         <source>Offset distance</source>
         <translation>オフセット距離</translation>
+    </message>
+    <message>
+        <source>Axis type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces, planes and circular edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turn 90°</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>What to mirror</source>
@@ -3432,6 +3468,10 @@
         <translation>平面</translation>
     </message>
     <message>
+        <source>Axes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Reset to default</source>
         <translation>既定に戻す</translation>
     </message>
@@ -4262,6 +4302,10 @@
     <message>
         <source>Type: {name}</source>
         <translation>タイプ: {name}</translation>
+    </message>
+    <message>
+        <source>That selection doesn&apos;t fit an axis — pick two parallel faces or planes, two round faces or circular edges, or one round face or circular edge.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Each hole is the size of the circle you drew</source>

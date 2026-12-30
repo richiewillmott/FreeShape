@@ -25,7 +25,7 @@ DEFAULT_COLOR = (0.60, 0.74, 0.85)      # Onshape-style steel blue
 
 FEATURE_LABELS = {
     "sketch": "Sketch", "extrude": "Extrude", "revolve": "Revolve", "fillet": "Fillet",
-    "chamfer": "Chamfer", "shell": "Shell", "plane": "Plane", "mirror": "Mirror",
+    "chamfer": "Chamfer", "shell": "Shell", "plane": "Plane", "axis": "Axis", "mirror": "Mirror",
     "linear_pattern": "Linear pattern", "circular_pattern": "Circular pattern",
     "curve_pattern": "Curve pattern", "point_pattern": "Point pattern", "mate_connector": "Mate connector",
     "boolean": "Boolean", "import": "Import", "hole": "Hole", "variable": "Variable", "measure_value": "Variable", "derived": "Derived",
@@ -195,6 +195,7 @@ class ModelState:
     parts: dict = field(default_factory=dict)        # id -> Part (ordered)
     sketches: dict = field(default_factory=dict)     # feature id -> SketchResult
     planes: dict = field(default_factory=dict)       # feature id -> Plane
+    axes: dict = field(default_factory=dict)         # axis feature id -> (point, direction)
     part_counter: int = 0
     vars: dict = field(default_factory=dict)        # variable name -> value (mm / degrees / plain)
     sheet: dict = field(default_factory=dict)       # part id -> sheetmetal.SheetModel (sheet metal parts)
@@ -231,7 +232,8 @@ class ModelState:
     cut_lists: dict = field(default_factory=dict)
 
     def copy(self):
-        return ModelState(dict(self.parts), dict(self.sketches), dict(self.planes), self.part_counter,
+        return ModelState(dict(self.parts), dict(self.sketches), dict(self.planes), dict(getattr(self, "axes", {})),
+                          self.part_counter,
                           dict(self.vars), dict(self.sheet), dict(self.history), dict(self.measured),
                           dict(self.var_kinds), dict(self.connectors), dict(self.part_seq), self.legacy_map,
                           dict(self.blends), dict(self.names), frames=dict(self.frames),
@@ -612,6 +614,45 @@ def plane_type(p):
     return t
 
 
+AXIS_TYPES = [("auto", "Automatic"), ("middle", "Middle axis"), ("circle", "Circle axis")]
+AXIS_TYPE_NAMES = {"middle": "Middle axis", "circle": "Circle axis"}
+
+
+def axis_role(kind, ref):
+    """What a pick is for an axis feature: "plane" (flat face/datum), "round" (round face or circular edge),
+    "line" (anything else usable as an edge but fitting neither), or "?"."""
+    if kind == "plane":
+        return "plane"
+    if kind == "face":
+        return "plane" if ref.get("type") == int(K.GeomAbs_Plane) else "round"
+    if kind == "edge":
+        return "round" if ref.get("type") == int(K.GeomAbs_Circle) else "line"
+    if kind == "sketch_edge":
+        return "line" if ref.get("type") == int(K.GeomAbs_Line) else "round"
+    return "?"
+
+
+def detect_axis_type(roles):
+    """The axis type that fits a selection (roles from axis_role), or None."""
+    n = {r: roles.count(r) for r in ("plane", "round", "line", "?")}
+    total = len(roles)
+    if n["?"] or n["line"]:
+        return None
+    if total == 1 and n["round"] == 1:
+        return "circle"
+    if total == 2 and (n["plane"] == 2 or n["round"] == 2):
+        return "middle"
+    return None
+
+
+def axis_type(p):
+    """The effective type of an axis feature's params (resolves 'auto'); None when the selection fits nothing."""
+    t = p.get("type") or "auto"
+    if t == "auto":
+        return detect_axis_type([axis_role(k, r) for k, r in plane_items(p)])
+    return t
+
+
 def _frame(origin, normal, xhint=None):
     n = np.asarray(normal, float)
     n = n / np.linalg.norm(n)
@@ -712,6 +753,98 @@ def build_plane(state, p):
         on, n = K.surface_point_normal(face, pt)
         return done(_frame(on, n))
     raise K.KernelError("Unknown plane type")
+
+
+def _unit(v):
+    v = np.asarray(v, float)
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-300 else v
+
+
+def _axis_classify(state, k, ref):
+    """One pick for an axis feature, as ("plane", Plane, centre, face-or-None), ("round", (point, dir), None, None)
+    or None when it fits neither."""
+    try:
+        if k == "plane":
+            pl = resolve_plane(state, ref)
+            return ("plane", pl, np.asarray(pl.origin, float), None)
+        if k == "face":
+            _, f = resolve(state, ref, "face")
+            ax = K.face_axis(f)
+            if ax is not None:
+                return ("round", (np.asarray(ax[0], float), _unit(np.asarray(ax[1], float))), None, f)
+            pl = K.planar_face_plane(f, ref_outward(ref))
+            if pl is None:
+                return None
+            return ("plane", pl, np.asarray(K.face_info(f)["c"], float), f)
+        if k == "edge":
+            _, e = resolve(state, ref, "edge")
+            info = K.edge_info(e)
+            if "axis" in info and "center" in info:
+                return ("round", (np.asarray(info["center"], float), _unit(np.asarray(info["axis"], float))), None, e)
+    except Exception:
+        return None
+    return None
+
+
+def build_axis(state, p):
+    """The datum axis a axis feature describes: (point, direction). Types: "middle" (halfway between two
+    parallel faces/planes, or between two parallel round axes; `turn90` picks the other in-plane direction for
+    faces), "circle" (the axis of one round face or circular edge), "auto" picks from the selection."""
+    typ = p.get("type") or "auto"
+    items = plane_items(p)
+    got = [_axis_classify(state, k, r) for k, r in items]
+    got = [g for g in got if g is not None]
+
+    if typ == "auto":
+        if len(got) == 1 and got[0][0] == "round":
+            typ = "circle"
+        elif len(got) == 2 and got[0][0] == got[1][0] and got[0][0] in ("plane", "round"):
+            typ = "middle"
+        else:
+            raise K.KernelError("Select two parallel faces or planes, two round faces or circular edges, "
+                                "or one round face or circular edge")
+    if typ == "circle":
+        if len(got) != 1 or got[0][0] != "round":
+            raise K.KernelError("Circle axis needs one round face or a circular edge")
+        return got[0][1]
+    if typ != "middle":
+        raise K.KernelError("Unknown axis type")
+    if len(got) != 2 or got[0][0] != got[1][0]:
+        raise K.KernelError("Middle axis needs two parallel faces or planes, or two round faces or circular "
+                            "edges with parallel axes")
+    if got[0][0] == "round":
+        (p1, d1), (p2, d2) = got[0][1], got[1][1]
+        if float(d1 @ d2) < 0:
+            d2 = -d2
+        if abs(float(d1 @ d2)) < 1 - 1e-6:
+            raise K.KernelError("Those axes aren't parallel — the middle axis needs parallel axes")
+        return (p1 + p2) / 2, _unit(d1)
+    # two parallel planes/faces: the axis lies in the mid plane, through the middle of the two faces,
+    # along their longer side (or the other way with turn90)
+    _t1, pa, ca, fa = got[0]
+    _t2, pb, cb, _fb = got[1]
+    if abs(float(pa.normal @ pb.normal)) < 1 - 1e-6:
+        raise K.KernelError("Those planes aren't parallel — the middle axis needs parallel faces or planes")
+    n = _unit(np.asarray(pa.normal, float))
+    n = n if float(n @ np.asarray(ca, float)) >= float(n @ np.asarray(cb, float)) else -n
+    mid = (np.asarray(ca, float) + np.asarray(cb, float)) / 2
+    xdir = _unit(np.asarray(pa.xdir, float) - n * float(np.asarray(pa.xdir, float) @ n))
+    ydir = _unit(np.cross(n, xdir))
+    direction = xdir
+    if fa is not None:
+        try:
+            verts = np.asarray(K.tessellate(fa).verts, float)
+            if len(verts):
+                eu = float(np.ptp(verts @ xdir))
+                ev = float(np.ptp(verts @ ydir))
+                if ev > eu:
+                    direction = ydir
+        except Exception:
+            pass
+    if p.get("turn90"):
+        direction = ydir if direction is xdir else xdir
+    return mid, _unit(direction)
 
 
 def region_signature(face, outer=None):
@@ -958,6 +1091,11 @@ def resolve_axis(state: ModelState, ref):
     if kind == "plane_normal":                 # a plane, as a direction (#91): its normal
         pl = resolve_plane(state, ref.get("plane") or {})
         return np.asarray(pl.origin, float), np.asarray(pl.normal, float)
+    if kind == "axis":                         # a datum axis feature
+        ax = getattr(state, "axes", {}).get(ref.get("fid")) if ref else None
+        if ax is None:
+            raise K.KernelError("Missing axis")
+        return np.asarray(ax[0], float), np.asarray(ax[1], float)
     if kind == "mate_connector":               # its Z axis
         if "inline" in ref:                    # one made in the feature's own dialog (#67)
             fr = inline_connector(state, ref["inline"])
@@ -1773,6 +1911,10 @@ def run_offset_surface(state, f):
 
 def run_plane(state, f):
     state.planes[f["id"]] = build_plane(state, f["params"])
+
+
+def run_axis(state, f):
+    state.axes[f["id"]] = build_axis(state, f["params"])
 
 
 def _selected_parts(state, p):
@@ -3298,7 +3440,7 @@ def _separately(run):
 
 RUNNERS = {
     "sketch": run_sketch, "extrude": run_extrude, "revolve": run_revolve, "fillet": run_fillet,
-    "chamfer": run_chamfer, "shell": run_shell, "plane": run_plane, "mirror": run_mirror,
+    "chamfer": run_chamfer, "shell": run_shell, "plane": run_plane, "axis": run_axis, "mirror": run_mirror,
     "linear_pattern": run_linear_pattern, "circular_pattern": run_circular_pattern,
     "curve_pattern": run_curve_pattern, "point_pattern": run_point_pattern,
     "mate_connector": run_mate_connector,
@@ -3369,6 +3511,7 @@ def default_params(ftype: str, state: ModelState | None = None) -> dict:
         "offset_surface": {"faces": [], "distance": 2.0, "flip": False},
         **{k: dict(v, **({"op": op} if k == "thicken" else {})) for k, v in _MF_DEFAULTS().items()},
         "plane": {"type": "auto", "refs": [], "offset": 20.0, "angle": 45.0, "flip": False},
+        "axis": {"type": "auto", "refs": [], "turn90": False},
         "mirror": {"parts": [], "plane": {"kind": "std", "name": "Right"}, "op": "add"},
         "linear_pattern": {"parts": [], "direction": {"kind": "std", "name": "X"}, "count": 3,
                            "spacing": 30.0, "flip": False, "second": False,

@@ -43,7 +43,7 @@ class Pick:
 
     def label(self):
         names = {"face": "Face", "edge": "Edge", "vertex": "Vertex", "region": "Sketch region", "plane": "Plane",
-                 "sketch_line": "Sketch line", "part": "Part", "sketch_point": "Sketch point"}
+                 "axis": "Axis", "sketch_line": "Sketch line", "part": "Part", "sketch_point": "Sketch point"}
         return names.get(self.kind, self.kind)
 
 
@@ -178,6 +178,7 @@ class Viewport(QOpenGLWidget):
         self.parts = []          # list of (pid, mesh, color)
         self.part_shapes = {}    # pid -> shape
         self.planes = []         # list of (key_tuple, Plane, label, half size or (u0, u1, v0, v1))
+        self.axes = []           # list of (key_tuple, point_a, point_b, label): datum axis segments
         # resizing a selected plane by its corner handles, like Onshape: on_plane_resized(key, rect) is called
         # when a corner is let go; can_resize_planes() says whether that's allowed now
         self.on_plane_resized = None
@@ -350,12 +351,12 @@ class Viewport(QOpenGLWidget):
         self._placed_cache[key] = (m, out)
         return out
 
-    def set_scene(self, parts, planes, sketches):
+    def set_scene(self, parts, planes, sketches, axes=None):
         """parts: [(pid, shape, color, face_colors, transform, local_shape)] (the last three optional);
-        planes: [(key, Plane, label)]; sketches: [(fid, SketchResult)]."""
+        planes: [(key, Plane, label)]; sketches: [(fid, SketchResult)]; axes: [(key, point_a, point_b, label)]."""
         parts = [tuple(x) + (None,) * (6 - len(x)) for x in parts]
         self._parts_full = parts
-        self._scene_args = (planes, sketches)
+        self._scene_args = (planes, sketches, axes or [])
         cb = self.progress_cb if len(parts) > 15 else None
         built = []
         for i, (pid, shape, color, _fc, M, local) in enumerate(parts):
@@ -371,6 +372,7 @@ class Viewport(QOpenGLWidget):
         self._part_segs = {}
         self._section_cache_key = None
         self.planes = planes
+        self.axes = axes or []
         self.sketches = [(fid, sr, [self.region_mesh(f) for f in sr.regions]) for fid, sr in sketches]
         self._segs = None
         self._spts = None
@@ -406,6 +408,8 @@ class Viewport(QOpenGLWidget):
             return any(fid == p.key[0] and p.key[1] in sr.sketch.points for fid, sr, _ in self.sketches)
         if p.kind == "plane":
             return any(k == p.key for k, *_ in self.planes)
+        if p.kind == "axis":
+            return any(k == p.key for k, *_ in getattr(self, "axes", []))
         return True
 
     def model_bounds(self):
@@ -909,8 +913,8 @@ class Viewport(QOpenGLWidget):
             self._mesh_cache.clear()
             self._placed_cache.clear()
             if self._parts_full:
-                planes, sketches = getattr(self, "_scene_args", (self.planes, []))
-                self.set_scene(self._parts_full, planes, sketches)
+                planes, sketches, *rest = getattr(self, "_scene_args", (self.planes, [], self.axes))
+                self.set_scene(self._parts_full, planes, sketches, rest[0] if rest else [])
         elif self._parts_full:
             self._build_batch(self._parts_full)
         self.update()
@@ -1797,6 +1801,18 @@ class Viewport(QOpenGLWidget):
                 GL.glColor4f(*(col or (0.35, 0.55, 0.85)), 0.9)
                 GL.glLineWidth(2.5 if col else 1.0)
                 self._draw_polyline(corners, closed=True)
+            for key, A, B, _label in getattr(self, "axes", []):       # datum axes: centre lines
+                pk = Pick("axis", key)
+                col = self._sel_color(pk)
+                GL.glEnable(GL.GL_LINE_STIPPLE)
+                GL.glLineStipple(3, 0x1C47)                            # dash-dot
+                GL.glLineWidth(2.2 if col else 1.4)
+                GL.glColor4f(*(col or theme.PLANE), 0.95)
+                GL.glBegin(GL.GL_LINES)
+                GL.glVertex3f(*A)
+                GL.glVertex3f(*B)
+                GL.glEnd()
+                GL.glDisable(GL.GL_LINE_STIPPLE)
         GL.glDepthMask(GL.GL_TRUE)
 
         # ---- measured distance
@@ -2098,7 +2114,7 @@ class Viewport(QOpenGLWidget):
         p.drawText(QPointF(x0 + px + 8, y0 + 4), label)
 
     # ================================================================== picking
-    DEFAULT_KINDS = ("vertex", "sketch_point", "face", "edge", "region", "plane", "sketch_line")
+    DEFAULT_KINDS = ("vertex", "sketch_point", "face", "edge", "region", "plane", "axis", "sketch_line")
 
     def _allowed(self, kind):
         if self.select_filter is not None:          # a feature dialog asked for specific kinds
@@ -2405,7 +2421,34 @@ class Viewport(QOpenGLWidget):
         # when a plane runs through (or in front of) it — so a part on the origin doesn't give you Front or Right
         if best_face[1] is not None and (allowed("face") or part_ok):
             return best_face[1]
-        return plane_hit[1]
+        axis_hit = self._axis_hit(x, y, o, d) if allowed("axis") and self.show_planes and self.sketcher is None \
+            else (np.inf, None)
+        if plane_hit[1] is not None and plane_hit[0] <= axis_hit[0]:
+            return plane_hit[1]
+        return axis_hit[1]
+
+    def _axis_hit(self, x, y, o, d):
+        """(ray distance, Pick) of the datum axis segment nearest the mouse (within a few px on screen), or
+        (inf, None)."""
+        best = (np.inf, None)
+        for key, A, B, _label in getattr(self, "axes", []):
+            A, B = np.asarray(A, float), np.asarray(B, float)
+            sa = np.asarray(self.cam.to_screen(A), float)[:2]
+            sb = np.asarray(self.cam.to_screen(B), float)[:2]
+            ab = sb - sa
+            L2 = float(ab @ ab)
+            tseg = 0.0 if L2 < 1e-12 else float(np.clip(((np.array([x, y]) - sa) @ ab) / L2, 0, 1))
+            if float(np.linalg.norm(sa + ab * tseg - np.array([x, y]))) > 6.0:
+                continue
+            w0 = o - A
+            e = B - A
+            a_, b_, c_ = float(d @ d), float(d @ e), float(e @ e)
+            dd, ee = float(d @ w0), float(e @ w0)
+            den = a_ * c_ - b_ * b_
+            tt = max(0.0, -dd / a_) if den < 1e-12 else (b_ * ee - c_ * dd) / den
+            if tt > 0 and tt < best[0]:
+                best = (float(tt), Pick("axis", key))
+        return best
 
     def pick_all(self, x, y, kinds=None) -> list:
         """Everything selectable under the mouse, for Select other… and Tab: what a click would pick first, then
@@ -2486,6 +2529,16 @@ class Viewport(QOpenGLWidget):
                 if u0 <= u <= u1 and v0 <= v <= v1:
                     ph.append((float(tt), Pick("plane", key)))
             for _t, pk in sorted(ph, key=lambda q: q[0]):
+                add(pk)
+        if allowed("axis") and self.show_planes and self.sketcher is None:
+            ah = []
+            for key, A, B, _label in getattr(self, "axes", []):
+                _t, pk = (np.inf, None)
+                # reuse the screen-distance test from _axis_hit, keeping its ray distance for ordering
+                t, pk = self._axis_hit(x, y, o, d) if pk is None else (t, pk)
+                if pk is not None and pk.key == key:
+                    ah.append((float(t), pk))
+            for _t, pk in sorted(ah, key=lambda q: q[0]):
                 add(pk)
         return out
 

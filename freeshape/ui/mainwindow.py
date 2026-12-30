@@ -548,7 +548,8 @@ class MainWindow(QMainWindow):
         for key, label, kinds, on in (
                 ("vertex", N_("Vertices"), ("vertex", "sketch_point"), True), ("edge", N_("Edges"), ("edge",), True),
                 ("face", N_("Faces"), ("face",), True), ("part", N_("Solids (whole parts)"), ("part",), False),
-                ("sketch", N_("Sketches"), ("sketch_line", "region"), True), ("plane", N_("Planes"), ("plane",), True)):
+                ("sketch", N_("Sketches"), ("sketch_line", "region"), True), ("plane", N_("Planes"), ("plane",), True),
+                ("axis", N_("Axes"), ("axis",), True)):
             a = QAction(tr(label), self)
             a.setCheckable(True)
             a.setChecked(on)
@@ -683,6 +684,10 @@ class MainWindow(QMainWindow):
               "sheet metal plate import"),
             C("plane", "Plane", "Make a datum plane: offset, through a point, line and angle, three points, mid "
               "plane, normal to a curve or tangent to a surface.", lambda: F_("plane"), "datum"),
+            C("axis_mid", "Middle axis", "Make a datum axis halfway between two parallel faces, planes, holes "
+              "or circular edges.", lambda: self.start_feature("axis", settings={"type": "middle"}), "datum axis"),
+            C("axis_circle", "Circle axis", "Make a datum axis through the centre of a round face or circular "
+              "edge.", lambda: self.start_feature("axis", settings={"type": "circle"}), "datum axis"),
             C("mirror", "Mirror", "Copy parts across a plane.", lambda: F_("mirror"), "symmetry"),
             C("linear_pattern", "Linear pattern", "Repeat parts along a direction.", lambda: F_("linear_pattern"),
               "array copies"),
@@ -814,7 +819,8 @@ class MainWindow(QMainWindow):
         from .shortcut_menu import CustomizeDialog, current_context
         CustomizeDialog(self, current_context(self)).exec()
 
-    SELECT_DEFAULTS = {"vertex": True, "edge": True, "face": True, "part": False, "sketch": True, "plane": True}
+    SELECT_DEFAULTS = {"vertex": True, "edge": True, "face": True, "part": False, "sketch": True, "plane": True,
+                       "axis": True}
 
     def _selection_filter_changed(self, _checked=None):
         kinds = set()
@@ -965,9 +971,17 @@ class MainWindow(QMainWindow):
                            ("constrained_surface", "Constrained surface — a surface fitted through points",
                             F_("constrained_surface"))])
         h.addWidget(_sep())
-        # construction
-        self._tb(h, "plane", "Plane", F_("plane"))
-        self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))
+        # construction (slightly smaller icons here, so the whole strip still fits a 1920 screen with the axes in)
+        construction = [self._tb(h, "plane", "Plane", F_("plane")),
+                        self._tb(h, "axis_mid", "Middle axis — halfway between two parallel faces, planes, holes "
+                                                "or circular edges",
+                                 lambda: self.start_feature("axis", settings={"type": "middle"})),
+                        self._tb(h, "axis_circle", "Circle axis — the axis of a round face or a circular edge "
+                                                   "(a cylinder, a hole…)",
+                                 lambda: self.start_feature("axis", settings={"type": "circle"})),
+                        self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))]
+        for b in construction:
+            b.setIconSize(QSize(18, 18))
         h.addWidget(_sep())
         # frames (structural members), as Onshape groups them: Frame on the button, the rest under its ▾ (they
         # share the sheet metal tools' section: a divider of their own would renumber the ones after it, which
@@ -1553,7 +1567,7 @@ class MainWindow(QMainWindow):
         if ids:
             self._isolate(ids)
 
-    def _construction_ids(self, kinds=("sketch", "plane")):
+    def _construction_ids(self, kinds=("sketch", "plane", "axis")):
         if self.is_dwg or self.is_asm or self.doc is None:
             return []
         return [f["id"] for f in self.doc.features if f.get("type") in kinds]
@@ -1808,6 +1822,43 @@ class MainWindow(QMainWindow):
                                self.doc.plane_rect(("plane", fid), half * 0.6)))
         return planes
 
+    def _axes_for(self, state):
+        """Datum axis segments for the view: each axis drawn a dash-dot line slightly longer than what it
+        references (its referents' extent along the axis, plus a margin)."""
+        out = []
+        for fid, (pt, dr) in getattr(state, "axes", {}).items():
+            if fid in self.doc.hidden_features:
+                continue
+            f = self.doc.feature(fid)
+            pt, dr = np.asarray(pt, float), np.asarray(dr, float)
+            pts = []
+            for k, ref in F.plane_items(f["params"] if f else {}):
+                try:
+                    if k == "face":
+                        pts += [np.asarray(q, float) for q in K.tessellate(F.resolve(state, ref, "face")[1]).verts]
+                    elif k == "edge":
+                        pts += [np.asarray(q, float) for q in K.discretize_edge(F.resolve(state, ref, "edge")[1])]
+                    elif k == "plane":
+                        pl = F.resolve_plane(state, ref)
+                        half = self.viewport.plane_half()
+                        key = ("std", ref["name"]) if ref.get("kind") == "std" else ("plane", ref.get("fid"))
+                        u0, u1, v0, v1 = self.doc.plane_rect(key, half * 0.6)
+                        pts += [np.asarray(pl.to_world(u, v), float) for u, v in
+                                ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+                except Exception:
+                    continue
+            if pts:
+                ss = [float(np.asarray(q, float) @ dr) for q in pts]
+                lo, hi = min(ss), max(ss)
+                span = hi - lo
+            else:
+                lo = hi = float(pt @ dr)
+                span = 50.0
+            m = 0.15 * span + 2.0
+            s0 = float(pt @ dr)
+            out.append((("axis", fid), pt + dr * (lo - s0 - m), pt + dr * (hi - s0 + m), f["name"] if f else ""))
+        return out
+
     def _plane_resized(self, key, rect):
         """A plane's corner handle was dragged: keep its new size in the document (undoable, saved)."""
         if self.doc is not None and hasattr(self.doc, "set_plane_rect"):
@@ -1834,7 +1885,7 @@ class MainWindow(QMainWindow):
             if fid in self.doc.hidden_features and fid != active_sketch and fid not in also_show:
                 continue
             sketches.append((fid, sr))
-        self.viewport.set_scene(parts, self._planes_for(state), sketches)
+        self.viewport.set_scene(parts, self._planes_for(state), sketches, self._axes_for(state))
         made = self.viewport.see_through if before is not None else ()
         self.viewport.set_preview([(p.id, self._flat_or_folded(state, p), p.color)
                                    for p in state.parts.values() if p.id in made and p.id not in hidden])

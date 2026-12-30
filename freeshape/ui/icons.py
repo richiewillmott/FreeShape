@@ -979,6 +979,24 @@ def draw(name: str, p: QPainter):
         p.drawEllipse(QPointF(16, 16), 10, 10)
         for x0, y0 in ((10, 20), (14, 22), (18, 20)):
             p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 + 3))
+    elif name == "axis":
+        p.setPen(_pen(INK, 1.8))
+        for a, b in ((7, 25), (12, 20), (17, 15), (22, 10)):      # dash-dot diagonal
+            p.drawLine(QPointF(a, b), QPointF(a + 2.5, b - 2.5))
+        _dot(p, 16, 16, BLUE, 2.2)
+    elif name == "axis_mid":
+        p.setPen(_pen(INK, 2.0))
+        p.drawLine(QPointF(9, 6), QPointF(9, 26))
+        p.drawLine(QPointF(23, 6), QPointF(23, 26))
+        p.setPen(_pen(BLUE, 1.8, Qt.DashLine))
+        p.drawLine(QPointF(16, 4), QPointF(16, 28))
+    elif name == "axis_circle":
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(16, 16), 10, 10)
+        p.setPen(_pen(BLUE, 1.8, Qt.DashLine))
+        p.drawLine(QPointF(16, 3), QPointF(16, 29))
+        p.drawLine(QPointF(3, 16), QPointF(29, 16))
     elif name == "finish_sketch":
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#1e8e3e"))
@@ -1604,7 +1622,8 @@ BADGE_ICONS = {"projected": "use", "intersected": "use_intersect"}
 # constraint glyphs
 BUILTIN_NAMES = (
     "arc3", "arc_center", "arc_tan", "assembly", "auto_balloon", "balloon", "base_view", "bom", "boolean",
-    "bounding_box", "breakout", "breakout_circle", "breakout_rect", "center_rect", "chamfer", "circle",
+    "axis", "axis_circle", "axis_mid", "bounding_box", "breakout", "breakout_circle", "breakout_rect",
+    "center_rect", "chamfer", "circle",
     "circular_pattern", "compound", "configs", "conic",
     "constrained_surface", "construction", "curve_pattern", "delete", "delete_face", "delete_part", "derived",
     "detail_view", "dim", "dim_ang", "dim_h", "dim_v", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
