@@ -1169,6 +1169,7 @@ class DrawingController:
         self._sk_picks = []        # …the same, for a dimension on a closed sheet sketch
         self._ax_picks = []        # centre-line picks for the axis tool (on views or a closed sheet sketch)
         self._ax_mode = "circle"
+        self._ax_drag = None       # dragging a centre line's end to adjust its length: {"id", "start", "u", ...}
         self._bo = None            # broken-out section being drawn/edited: {"phase", "view", "kind", "pts", ...}
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
         self._dim_mode_orient = None   # "h"/"v" picked from the Dimension button's menu: stays for this tool visit
@@ -1986,6 +1987,8 @@ class DrawingController:
         if self.tool == "axis":
             self._axis_click(x, y, P)
             return
+        if self.tool == "select" and self._axis_drag_begin(x, y, P):
+            return
         if self.tool in ("section", "detail"):
             self._cut_tool_click(P)
             return
@@ -2051,7 +2054,67 @@ class DrawingController:
             self._drag = None
         self.on_changed()
 
+    def _axis_drag_begin(self, x, y, P):
+        """Press on a centre line: grab it to adjust its length by dragging along it. (annot, segment) nearest
+        the press, or False. The grabbed half's outward direction drives the extension from then on."""
+        doc = self.doc
+        tol = 6.0 / self.canvas.z
+        P = np.asarray(P, float)
+        best = None
+        for a in doc.annots:
+            if a.get("type") != "axis":
+                continue
+            items = []
+            try:
+                doc._axis_items(items, a)
+            except Exception:
+                continue
+            for it in items:
+                if it[0] != "line":
+                    continue
+                A, B = np.asarray(it[3], float), np.asarray(it[4], float)
+                AB = B - A
+                L2 = float(AB @ AB)
+                t = 0.0 if L2 < 1e-18 else float(np.clip(((P - A) @ AB) / L2, 0, 1))
+                d = float(np.linalg.norm(A + AB * t - P))
+                if d <= tol and (best is None or d < best[0]):
+                    best = (d, a, A, B)
+        if best is None:
+            return False
+        _d, a, A, B = best
+        u = DW._unit(B - A)
+        if float((P - (A + B) / 2) @ u) < 0:
+            u = -u
+        v = doc.view(a.get("view")) if a.get("view") else None
+        self._ax_drag = {"id": a["id"], "start": P.copy(), "u": u,
+                         "ext0": float(a["ext"]) if a.get("ext") is not None else 3.0,
+                         "scale": doc.view_scale(v) if v is not None else 1.0,
+                         "snap": doc._snapshot(), "moved": False}
+        self.selection = [a["id"]]
+        self.canvas.setCursor(Qt.SizeAllCursor)
+        return True
+
+    def _axis_drag_move(self, x, y, moved=True):
+        if not moved:
+            return
+        d = self._ax_drag
+        a = self.doc.annot(d["id"]) if self.doc else None
+        if a is None:
+            self._ax_drag = None
+            return
+        P = self.canvas.to_paper(x, y)
+        new_ext = min(500.0, max(0.0, d["ext0"] + float((np.asarray(P, float) - d["start"]) @ d["u"]) / d["scale"]))
+        if new_ext != a.get("ext"):
+            a["ext"] = new_ext
+            d["moved"] = True
+            self.doc.dirty = True
+            self.doc.changed(notify=False)
+            self.canvas.update()
+
     def drag(self, x, y, e, moved):
+        if self._ax_drag:
+            self._axis_drag_move(x, y, moved)
+            return
         if self.sketch_edit:
             ed = self.sketch_edit
             ed["sketcher"].mouse_drag(ed["adapter"], x, y, e)
@@ -2125,6 +2188,16 @@ class DrawingController:
         return ids, (float(d["delta"][0]), float(d["delta"][1]))
 
     def release(self, x, y, e, moved):
+        if self._ax_drag:
+            d, self._ax_drag = self._ax_drag, None
+            self.canvas.setCursor(Qt.ArrowCursor)
+            if d["moved"] and self.doc is not None:
+                self.doc._undo.append(d["snap"])
+                self.doc._redo.clear()
+                self.doc.dirty = True
+                self.doc.notify()
+            self.canvas.update()
+            return
         if self.sketch_edit:
             ed = self.sketch_edit
             ed["sketcher"].mouse_release(ed["adapter"], x, y, e, moved)

@@ -130,6 +130,29 @@ def test_axis_length_is_adjustable():
     assert "ext" not in clone                              # back to auto
 
 
+def test_axis_length_dragged_on_the_sheet():
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_axis_tool("circle")
+    _click(ctl, g, top, (30, 20))
+    a = g.annots[0]
+    segs = _segments(g, a["id"])
+    horiz = max(segs, key=lambda s: abs(s[1][0] - s[0][0]))
+    end = np.asarray(max(horiz, key=lambda p: p[0]), float)          # the crosshair's right arm end
+    p = ctl.canvas.to_screen((float(end[0]), float(end[1])))
+    ctl.set_tool("select")
+    ctl.press(p.x(), p.y(), _Ev())                                   # grab the axis at its end…
+    assert ctl.selection == [a["id"]] and ctl._ax_drag is not None
+    q = ctl.canvas.to_screen((float(end[0] + 12), float(end[1])))   # …and pull it 12 mm further out
+    ctl.drag(q.x(), q.y(), _Ev(), True)
+    assert a.get("ext") is not None and abs(a["ext"] - 15.0) < 1e-6   # 3 (auto) + 12, at sheet scale 1
+    ctl.release(q.x(), q.y(), _Ev(), True)
+    segs2 = _segments(g, a["id"])
+    assert max(abs(s[1][0] - s[0][0]) for s in segs2) > max(abs(s[1][0] - s[0][0]) for s in segs)
+    g.undo()                                                         # the whole drag is one undo step
+    assert g.annots[0].get("ext") is None
+
+
 def test_sheet_sketch_circle_axis_follows_the_sketch():
     w, g, front, top = _setup()
     sk = Sketch()
