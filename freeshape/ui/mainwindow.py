@@ -971,17 +971,9 @@ class MainWindow(QMainWindow):
                            ("constrained_surface", "Constrained surface — a surface fitted through points",
                             F_("constrained_surface"))])
         h.addWidget(_sep())
-        # construction (slightly smaller icons here, so the whole strip still fits a 1920 screen with the axes in)
-        construction = [self._tb(h, "plane", "Plane", F_("plane")),
-                        self._tb(h, "axis_mid", "Middle axis — halfway between two parallel faces, planes, holes "
-                                                "or circular edges",
-                                 lambda: self.start_datum_axis("middle")),
-                        self._tb(h, "axis_circle", "Circle axis — the axis of a round face or a circular edge "
-                                                   "(a cylinder, a hole…)",
-                                 lambda: self.start_datum_axis("circle")),
-                        self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))]
-        for b in construction:
-            b.setIconSize(QSize(18, 18))
+        # construction
+        self._tb(h, "plane", "Plane", F_("plane"))
+        self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))
         h.addWidget(_sep())
         # frames (structural members), as Onshape groups them: Frame on the button, the rest under its ▾ (they
         # share the sheet metal tools' section: a divider of their own would renumber the ones after it, which

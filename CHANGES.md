@@ -3,15 +3,15 @@
 
 ## Unreleased
 
-- **Datum axes**: two new buttons next to *Plane* — *Middle axis* (halfway between two parallel faces, planes,
-  holes or circular edges; runs along their longer side, *Turn 90°* swaps it) and *Circle axis* (through the
-  centre of a round face or circular edge). An axis is a feature like a datum plane (editable, hideable, saved,
-  rebuilt with the model), drawn as a dash-dot centre line, and accepted everywhere an axis is picked — revolve,
-  circular pattern and the rest. The same buttons are on the drawing toolbar, where they place centre lines
-  directly on the drawing: click a round edge or hole centre on a view (or on a sketch drawn on the sheet) for
-  its axis line, or two elements for the line between them — no need to leave the drawing. These print and
-  export on the CENTER layer, follow their view or sketch when it moves, and delete with it. Double-click a
-  centre line to set how far it extends past its element (or back to auto).
+- **Datum axes**: *Middle axis* (halfway between two parallel faces, planes, holes or circular edges; runs along
+  their longer side, *Turn 90°* swaps it) and *Circle axis* (through the centre of a round face or circular
+  edge), from the command palette or a model already using one. An axis is a feature like a datum plane
+  (editable, hideable, saved, rebuilt with the model), drawn as a dash-dot centre line, and accepted everywhere
+  an axis is picked — revolve, circular pattern and the rest. On the drawing toolbar the same buttons place
+  centre lines directly on the drawing: click a round edge or hole centre on a view (or on a sketch drawn on
+  the sheet) for its axis line, or two elements for the line between them — no need to leave the drawing, and
+  press-and-drag a line (or double-click it) to adjust how far it extends past its element (or back to auto).
+  These print and export on the CENTER layer, follow their view or sketch when it moves, and delete with it.
 
 - **Tolerances on drawing dimensions**: the dimension dialog gained a *Tolerance* field — symmetric ±,
   upper/lower deviations, or an ISO fit class (the full ISO 286 range, e.g. `Ø25 H7`) with a choice of showing

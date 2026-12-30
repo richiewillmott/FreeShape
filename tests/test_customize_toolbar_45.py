@@ -212,7 +212,7 @@ def test_tools_added_in_a_later_version_go_into_their_dropdown_or_next_to_the_on
     saved.append("gone_divider")
     got = tl.complete(saved)
     assert sorted(map(str, got)) == sorted(map(str, tl.default))
-    assert got[0] == ["plane"] and got[got.index(["axis_circle"]) + 1] == ["helix"]   # helix after the one before it
+    assert got[:2] == [["plane"], ["helix"]]                # after the one before it on the default toolbar
     assert ["thicken", "enclose"] in got                     # back in its own ▾
     assert got[got.index("divider9") + 1] == ["variable", "variables_table"]
 
