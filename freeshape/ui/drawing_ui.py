@@ -1051,6 +1051,39 @@ class DimDialog(QDialog):
         self.tol_preview.setText(tr("Preview: {text}").format(text=txt) if txt else "")
 
 
+class AxisDialog(QDialog):
+    """How far a centre line runs past what it belongs to (its extension in mm; Auto = 3 mm past it)."""
+
+    def __init__(self, parent, a):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Axis"))
+        lay = QVBoxLayout(self)
+        f = QFormLayout()
+        self.auto = QCheckBox(tr("Auto (fit the part)"))
+        self.auto.setChecked(a.get("ext") is None)
+        f.addRow("", self.auto)
+        self.ext = QDoubleSpinBox()
+        self.ext.setDecimals(1)
+        self.ext.setRange(0.0, 500.0)
+        self.ext.setSingleStep(0.5)
+        self.ext.setValue(float(a.get("ext") if a.get("ext") is not None else 3.0))
+        self.ext.setMinimumWidth(110)
+        f.addRow(tr("Extension beyond the element (mm)"), self.ext)
+        self.auto.toggled.connect(lambda on: self.ext.setEnabled(not on))
+        self.ext.setEnabled(not self.auto.isChecked())
+        lay.addLayout(f)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def apply_to(self, a):
+        if self.auto.isChecked():
+            a.pop("ext", None)
+        else:
+            a["ext"] = float(self.ext.value())
+
+
 SURF_VALUES = ["Ra 0.1", "Ra 0.2", "Ra 0.4", "Ra 0.8", "Ra 1.6", "Ra 3.2", "Ra 6.3", "Ra 12.5",
                "Rz 6.3", "Rz 12.5", "Rz 25", "Rz 50"]
 SURF_SYMBOLS = [("No treatment specified", "basic"), ("Material removal required", "remove"),
@@ -2386,7 +2419,15 @@ class DrawingController:
             return
         if a is None:
             return
-        if a["type"] in ("bom", "balloon", "skdim", "axis"):
+        if a["type"] == "axis":
+            dlg = AxisDialog(self.w, a)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            doc.checkpoint()
+            dlg.apply_to(a)
+            doc.changed()
+            return
+        if a["type"] in ("bom", "balloon", "skdim"):
             return                       # (a sheet sketch's dimension has no dialog: drag its text, or delete it)
         if a["type"] == "note":
             txt, ok = QInputDialog.getMultiLineText(self.w, "Note", "Text:", a.get("text", ""))

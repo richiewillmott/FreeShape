@@ -4100,6 +4100,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Auto (fit the part)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extension beyond the element (mm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Back (Esc)</source>
         <translation type="unfinished"></translation>
     </message>

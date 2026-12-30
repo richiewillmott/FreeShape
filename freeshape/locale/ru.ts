@@ -1438,6 +1438,14 @@
         <translation>Предпросмотр: {text}</translation>
     </message>
     <message>
+        <source>Auto (fit the part)</source>
+        <translation>Авто (по детали)</translation>
+    </message>
+    <message>
+        <source>Extension beyond the element (mm)</source>
+        <translation>Выступ за элемент (мм)</translation>
+    </message>
+    <message>
         <source>Back (Esc)</source>
         <translation>Назад (Esc)</translation>
     </message>

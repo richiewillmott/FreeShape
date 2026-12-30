@@ -10,7 +10,8 @@
   circular pattern and the rest. The same buttons are on the drawing toolbar, where they place centre lines
   directly on the drawing: click a round edge or hole centre on a view (or on a sketch drawn on the sheet) for
   its axis line, or two elements for the line between them — no need to leave the drawing. These print and
-  export on the CENTER layer, follow their view or sketch when it moves, and delete with it.
+  export on the CENTER layer, follow their view or sketch when it moves, and delete with it. Double-click a
+  centre line to set how far it extends past its element (or back to auto).
 
 - **Tolerances on drawing dimensions**: the dimension dialog gained a *Tolerance* field — symmetric ±,
   upper/lower deviations, or an ISO fit class (the full ISO 286 range, e.g. `Ø25 H7`) with a choice of showing

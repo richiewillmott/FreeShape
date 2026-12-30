@@ -91,6 +91,45 @@ def test_middle_axis_between_two_holes_on_a_view():
     assert min(up[0], uq[0]) < 15 and max(up[0], uq[0]) > 45             # …extended past them
 
 
+def test_middle_axis_between_two_parallel_lines_runs_parallel_between_them():
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_axis_tool("middle")
+    _click(ctl, g, front, (10, 10))                        # the plate's top front edge (clear of the hole)
+    _click(ctl, g, front, (10, 0))                         # its bottom front edge
+    assert len(g.annots) == 1 and g.annots[0]["kind"] == "middle_lines"
+    segs = _segments(g, g.annots[0]["id"])
+    assert segs
+    p, q = segs[0]
+    up, uq = g.from_paper(front, p), g.from_paper(front, q)
+    assert abs(up[1] - 5) < 1e-6 and abs(uq[1] - 5) < 1e-6        # midway, running along the lines…
+    assert min(up[0], uq[0]) < 0 and max(up[0], uq[0]) > 60          # …past both ends, not across them
+
+
+def test_axis_length_is_adjustable():
+    from freeshape.ui.drawing_ui import AxisDialog
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_axis_tool("circle")
+    _click(ctl, g, top, (30, 20))
+    a = g.annots[0]
+    dlg = AxisDialog(None, a)
+    assert dlg.auto.isChecked()                            # a fresh axis: auto length
+    dlg.auto.setChecked(False)
+    dlg.ext.setValue(10.0)
+    clone = dict(a)
+    dlg.apply_to(clone)
+    assert clone["ext"] == 10.0
+    a["ext"] = 10.0
+    segs = _segments(g, a["id"])                           # crosshair arms now reach r5 + 10 mm past the hole
+    cen = g.to_paper(top, (30, 20))
+    s = g.view_scale(top)
+    assert any(abs(abs(p[0] - cen[0]) - 15 * s) < 1e-6 for p, q in segs)
+    dlg.auto.setChecked(True)
+    dlg.apply_to(clone)
+    assert "ext" not in clone                              # back to auto
+
+
 def test_sheet_sketch_circle_axis_follows_the_sketch():
     w, g, front, top = _setup()
     sk = Sketch()
