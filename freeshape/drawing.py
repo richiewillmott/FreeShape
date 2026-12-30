@@ -1654,6 +1654,8 @@ class DrawingDoc:
                         self._bom_items(lst, a)
                 elif a["type"] == "balloon":
                     self._balloon_items(lst, a)
+                elif a["type"] == "axis":
+                    self._axis_items(lst, a)
                 else:
                     self._dim_items(lst, a)
             except Exception:
@@ -2190,6 +2192,101 @@ class DrawingDoc:
             ang += 180
         return ang
 
+    def _axis_items(self, out, a):
+        """Centre lines of an "axis" annotation: a line through a round element's centre along its axis (a
+        crosshair where the axis points at the viewer), or the line joining/midway between two elements.
+        Layer CENTER, so they print and export like other centre lines. Endpoints follow the view/sketch."""
+        own = a["id"]
+        kind = a.get("kind")
+
+        def line(p, q):
+            if np.linalg.norm(np.asarray(p, float) - np.asarray(q, float)) > 1e-9:
+                out.append(("line", "CENTER", own, tuple(p), tuple(q)))
+
+        def seg_through(c1, c2, ext1, ext2):
+            c1, c2 = np.asarray(c1, float), np.asarray(c2, float)
+            u = _unit(c2 - c1)
+            if np.linalg.norm(u) < 1e-9:
+                return
+            line(c1 - u * ext1, c2 + u * ext2)
+
+        if kind in ("circle", "middle", "middle_lines"):
+            v = self.view(a.get("view"))
+            if v is None or self.shape is None:
+                return
+            s = self.view_scale(v)
+            if kind == "circle":
+                end = a["a"]
+                uv = self.end_uv(v, end)
+                C = self.to_paper(v, uv)
+                C3 = np.asarray(end.get("p") or (0, 0, 0), float)
+                d3 = np.asarray(a.get("dir") or (0, 0, 1), float)
+                u2 = self.project(v, C3 + d3) - self.project(v, C3)
+                Rp = float(end.get("r") or 0) * s
+                if np.linalg.norm(u2) < 0.05:              # axis at the viewer: a centre cross
+                    L = Rp + 3.0
+                    line((C[0] - L, C[1]), (C[0] + L, C[1]))
+                    line((C[0], C[1] - L), (C[0], C[1] + L))
+                else:
+                    lo, hi = self._bbox()
+                    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                                        for z in (lo[2], hi[2])])
+                    ss = corners @ _unit(d3)
+                    sc = float(C3 @ _unit(d3))
+                    P1 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.min()) - 3.0 - sc)))
+                    P2 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.max()) + 3.0 - sc)))
+                    line(P1, P2)
+                return
+            if kind == "middle":
+                C1 = self.to_paper(v, self.end_uv(v, a["a"]))
+                C2 = self.to_paper(v, self.end_uv(v, a["b"]))
+                seg_through(C1, C2, float(a["a"].get("r") or 0) * s + 3.0, float(a["b"].get("r") or 0) * s + 3.0)
+                return
+            A1 = self.to_paper(v, self.end_uv(v, a["a"]))
+            B1 = self.to_paper(v, self.end_uv(v, a["b"]))
+            A2 = self.to_paper(v, self.end_uv(v, a["c"]))
+            B2 = self.to_paper(v, self.end_uv(v, a["d"]))
+            seg_through((A1 + B1) / 2, (A2 + B2) / 2, 3.0, 3.0)
+            return
+        # sheet-sketch axes: elements of a sketch drawn on the sheet, in paper mm
+        entry = self.sketch(a.get("sketch"))
+        if entry is None:
+            return
+        from .sketch import Sketch
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+
+        def pt(ref):
+            if not isinstance(ref, dict):
+                return None
+            q = sk.points.get(ref.get("pid")) if ref.get("pid") else None
+            if q is None:
+                q = ref.get("snap")
+            return None if q is None else np.asarray(q, float) + off
+
+        def radius(ref, eid, stored):
+            e = sk.entities.get(eid) if eid else None
+            return float(e["r"]) if e is not None and "r" in e else float(stored or 0.0)
+
+        if kind == "sk_circle":
+            C = pt(a.get("a"))
+            if C is None:
+                return
+            L = radius(a.get("a"), a.get("eid"), a.get("r")) + 3.0
+            line((C[0] - L, C[1]), (C[0] + L, C[1]))
+            line((C[0], C[1] - L), (C[0], C[1] + L))
+        elif kind == "sk_middle":
+            C1, C2 = pt(a.get("a")), pt(a.get("b"))
+            if C1 is None or C2 is None:
+                return
+            seg_through(C1, C2, radius(a.get("a"), a.get("eid1"), a.get("r1")) + 3.0,
+                        radius(a.get("b"), a.get("eid2"), a.get("r2")) + 3.0)
+        elif kind == "sk_middle_lines":
+            A1, B1, A2, B2 = pt(a.get("a")), pt(a.get("b")), pt(a.get("c")), pt(a.get("d"))
+            if None in (A1, B1, A2, B2):
+                return
+            seg_through((A1 + B1) / 2, (A2 + B2) / 2, 3.0, 3.0)
+
     def _dim_items(self, out, a):
         g = self.dim_geometry(a)
         if g is None:
@@ -2539,7 +2636,7 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
             out.layers.add(_sk_dxf_name(name), color=_aci_color(lay.get("color")),
                            linetype=lt if lt in out.linetypes else "Continuous")
     msp = out.modelspace()
-    dim_ids = {a["id"] for a in doc.annots if a["type"] not in ("note", "surf")}
+    dim_ids = {a["id"] for a in doc.annots if a["type"] not in ("note", "surf", "axis")}
     align = {("left", "baseline"): TextEntityAlignment.LEFT, ("left", "bottom"): TextEntityAlignment.BOTTOM_LEFT,
              ("left", "middle"): TextEntityAlignment.MIDDLE_LEFT, ("left", "top"): TextEntityAlignment.TOP_LEFT,
              ("center", "baseline"): TextEntityAlignment.CENTER,

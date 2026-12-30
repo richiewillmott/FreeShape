@@ -1124,12 +1124,12 @@ class MainWindow(QMainWindow):
              lambda: d.start_breakout("circle")),
         ])
         self._dwg_buttons["breakout"].setCheckable(True)
-        self._tb(h, "axis_mid", "Middle axis — halfway between two parallel faces, planes, holes or circular "
-                                "edges (made in the Part Studio the drawing shows)",
-                 lambda: self.start_datum_axis("middle"))
-        self._tb(h, "axis_circle", "Circle axis — the axis of a round face or a circular edge (a cylinder, a "
-                                   "hole…; made in the Part Studio the drawing shows)",
-                 lambda: self.start_datum_axis("circle"))
+        self._tb(h, "axis_mid", "Middle axis — a centre line between two round elements or parallel lines on "
+                                "this drawing",
+                 lambda: d.start_axis_tool("middle"))
+        self._tb(h, "axis_circle", "Circle axis — a centre line through a round edge or hole centre on this "
+                                   "drawing",
+                 lambda: d.start_axis_tool("circle"))
         h.addWidget(_sep())
         self._dwg_buttons["dim"] = self._tb_group(h, [
             ("dim", "Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, "

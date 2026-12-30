@@ -1458,6 +1458,42 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Axis: click a round edge or a hole centre on a view, or on a closed sheet sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis: click two round elements, or two parallel lines, on a view or a closed sheet sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a round edge, a hole centre or a line on a view — or on a closed sheet sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis: click a round edge or its centre.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Both picks have to be on the same view or sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis: pick two round elements, or two parallel lines.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Those lines aren&apos;t parallel.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Now click the second element.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis added. Click the next element — Esc to stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2319,14 +2355,6 @@
         <translation>Vista de detalle — rodee una zona para mostrarla ampliada</translation>
     </message>
     <message>
-        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges (made in the Part Studio the drawing shows)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…; made in the Part Studio the drawing shows)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Note (N)</source>
         <translation>Nota (N)</translation>
     </message>
@@ -2492,6 +2520,14 @@
     </message>
     <message>
         <source>Broken-out section — a circular contour: centre, then the radius, then the depth on a linked view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis — a centre line through a round edge or hole centre on this drawing</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

@@ -629,6 +629,8 @@ class DrawingPanel(QWidget):
                 label = "Surface finish" if a.get("symbol") == "nop" else \
                     f"Surface finish {a.get('value', '')}".rstrip()
                 ic = "surf_finish"
+            elif a["type"] == "axis":
+                label, ic = tr("Axis"), "axis"
             else:
                 g = doc.dim_geometry(a)
                 label = doc.dim_text(a, g[2]) if g else "?"
@@ -1132,6 +1134,8 @@ class DrawingController:
         self._snap = None          # current snap target under the mouse (dimension tool)
         self._picks = []           # dimension picks so far
         self._sk_picks = []        # …the same, for a dimension on a closed sheet sketch
+        self._ax_picks = []        # centre-line picks for the axis tool (on views or a closed sheet sketch)
+        self._ax_mode = "circle"
         self._bo = None            # broken-out section being drawn/edited: {"phase", "view", "kind", "pts", ...}
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
         self._dim_mode_orient = None   # "h"/"v" picked from the Dimension button's menu: stays for this tool visit
@@ -1480,6 +1484,9 @@ class DrawingController:
         self.tool = tool
         self._picks = []
         self._sk_picks = []
+        self._ax_picks = []
+        if tool == "axis":
+            self._ax_mode = kw.get("mode", "circle")
         self._dim_orient = None
         self._dim_mode_orient = kw.get("orient") if tool == "dim" else None
         self._dim_mode = kw.get("mode") if tool == "dim" else None
@@ -1500,6 +1507,7 @@ class DrawingController:
             "detail": "Detail view: click the middle of the area to enlarge, click again for the circle's size, "
                       "then click where the enlarged view goes.",
             "balloon": "Balloon: click a part in a view, then click where its numbered balloon goes.",
+            "axis": "Axis: click a round edge or a hole centre on a view (or on a closed sheet sketch).",
         }.get(tool, "")
         if tool == "dim" and self._dim_mode == "ang":
             self.hint = "Angular dimension: click two edges that aren't parallel, then click where the arc " \
@@ -1838,7 +1846,7 @@ class DrawingController:
         it is drawn on top of the views."""
         doc = self.doc
         P = self.canvas.to_paper(x, y)
-        if self.tool == "dim":
+        if self.tool in ("dim", "axis"):
             ss = self._sketch_snap(P)
             if ss is not None:
                 return ss
@@ -1941,6 +1949,9 @@ class DrawingController:
         P = self.canvas.to_paper(x, y)
         if self._bo:
             self._bo_click(P, x, y)
+            return
+        if self.tool == "axis":
+            self._axis_click(x, y, P)
             return
         if self.tool in ("section", "detail"):
             self._cut_tool_click(P)
@@ -2136,7 +2147,7 @@ class DrawingController:
                 self.canvas.update()
             self.canvas.setCursor(ed["sketcher"].cursor())
             return
-        if self.tool in ("dim", "surf"):
+        if self.tool in ("dim", "surf", "axis"):
             self._snap = self._find_snap(x, y)
             self.canvas.update()
             return
@@ -2306,7 +2317,7 @@ class DrawingController:
             m.addAction(icon("dim", 16), tr("Dimension"), lambda: self.set_tool("dim"))
             m.addAction(tr("Delete sketch"), lambda: doc.delete([oid]))
         elif a is not None:
-            if a["type"] == "skdim":
+            if a["type"] in ("skdim", "axis"):
                 m.addAction("Delete", lambda: doc.delete([oid]))
             else:
                 label = "Surface finish settings…" if a["type"] == "surf" else "Edit…"
@@ -2375,7 +2386,7 @@ class DrawingController:
             return
         if a is None:
             return
-        if a["type"] in ("bom", "balloon", "skdim"):
+        if a["type"] in ("bom", "balloon", "skdim", "axis"):
             return                       # (a sheet sketch's dimension has no dialog: drag its text, or delete it)
         if a["type"] == "note":
             txt, ok = QInputDialog.getMultiLineText(self.w, "Note", "Text:", a.get("text", ""))
@@ -2560,6 +2571,147 @@ class DrawingController:
                     return
                 picks.append({**s, "ready": True})
                 self.hint = place
+        self.canvas.update()
+
+    # ----- centre lines ("axis" annotations) on views and closed sheet sketches
+    def start_axis_tool(self, mode="circle"):
+        self.set_tool("axis", mode=mode)
+        self._ax_mode = mode
+        self._ax_picks = []
+        self.hint = tr("Axis: click a round edge or a hole centre on a view, or on a closed sheet sketch.") \
+            if mode == "circle" else \
+            tr("Middle axis: click two round elements, or two parallel lines, on a view or a closed sheet sketch.")
+        self.canvas.update()
+
+    def _axis_snap_dir(self, snap):
+        ci = snap.get("i") if isinstance(snap, dict) else None
+        if ci is None:
+            return None
+        try:
+            axv = self.doc._snapdata()[1][ci][1]
+            return [float(x) for x in axv]
+        except Exception:
+            return None
+
+    def _axis_element(self, s):
+        """Normalize a snap (view or sheet sketch) to an axis element {cat: circle|line, src: view|sketch, …}."""
+        doc = self.doc
+        if s is None:
+            return None
+        if s.get("sketch"):
+            sid = s["sketch"]
+            entry = doc.sketch(sid)
+            if entry is None:
+                return None
+            sk = Sketch.from_dict(entry.get("sketch") or {})
+            pos = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+
+            def ref(pid):
+                return {"pid": pid, "snap": [float(x) for x in sk.points[pid]]} if pid in sk.points else {"pid": pid, "snap": [0.0, 0.0]}
+
+            if s["type"] == "circle":
+                return {"cat": "circle", "src": "sketch", "key": ("eid", s["eid"]), "sketch": sid,
+                        "a": ref(s["cid"]), "eid": s["eid"], "r": float(s["R"]), "snap": s}
+            if s["type"] == "point":
+                for eid, e in sk.entities.items():
+                    if e["type"] in ("circle", "arc") and e.get("c") == s["pid"]:
+                        R = float(e["r"]) if e["type"] == "circle" else float(sk.radius(eid))
+                        return {"cat": "circle", "src": "sketch", "key": ("eid", eid), "sketch": sid,
+                                "a": ref(s["pid"]), "eid": eid, "r": R, "snap": s}
+                return None
+            if s["type"] == "line":
+                return {"cat": "line", "src": "sketch", "key": ("eid", s["eid"]), "sketch": sid,
+                        "a": ref(s["p1"]), "b": ref(s["p2"]), "pa": np.asarray(s["a"], float),
+                        "pb": np.asarray(s["b"], float), "snap": s}
+            return None
+        if s["type"] == "circle":
+            centre = {"kind": "centre", "p": [float(x) for x in np.asarray(s["c"], float)],
+                      "r": float(s["r"]), "i": s.get("i"), "n": s.get("n")}
+            return {"cat": "circle", "src": "view", "view": s["view"], "centre": centre,
+                    "dir": self._axis_snap_dir(s), "snap": s,
+                    "key": ("cen", s.get("i"), centre["p"][0], centre["p"][1], centre["p"][2])}
+        if s["type"] == "point" and s.get("kind") == "centre":
+            centre = {"kind": "centre", "p": [float(x) for x in np.asarray(s["p"], float)],
+                      "r": float(s.get("r") or 0), "i": s.get("i"), "n": s.get("n")}
+            return {"cat": "circle", "src": "view", "view": s["view"], "centre": centre,
+                    "dir": self._axis_snap_dir(s), "snap": s,
+                    "key": ("cen", s.get("i"), centre["p"][0], centre["p"][1], centre["p"][2])}
+        if s["type"] == "line":
+            return {"cat": "line", "src": "view", "view": s["view"], "ends": [dict(s["p3"][0]), dict(s["p3"][1])],
+                    "pa": np.asarray(s["a"], float), "pb": np.asarray(s["b"], float), "snap": s,
+                    "key": ("line", s["view"], tuple(np.round(np.asarray(s["a"], float), 3)),
+                            tuple(np.round(np.asarray(s["b"], float), 3)))}
+        return None
+
+    def _axis_click(self, x, y, P):
+        s = self._find_snap(x, y)
+        el = self._axis_element(s) if s is not None else None
+        if el is None:
+            self.flash(tr("Click a round edge, a hole centre or a line on a view — or on a closed sheet sketch."))
+            return
+        if self._ax_mode == "circle":
+            if el["cat"] != "circle":
+                self.flash(tr("Circle axis: click a round edge or its centre."))
+                return
+            self._ax_create([el])
+            return
+        picks = self._ax_picks
+        if picks:
+            f = picks[0]
+            same_src = el["src"] == f["src"] and (el.get("view") == f.get("view") if el["src"] == "view"
+                                                  else el.get("sketch") == f.get("sketch"))
+            if not same_src:
+                self.flash(tr("Both picks have to be on the same view or sketch."))
+                return
+            if el["cat"] != f["cat"]:
+                self.flash(tr("Middle axis: pick two round elements, or two parallel lines."))
+                return
+            if el["key"] == f["key"]:
+                picks.pop(0)
+                self.hint = tr("Middle axis: click two round elements, or two parallel lines, on a view or a "
+                               "closed sheet sketch.")
+                self.canvas.update()
+                return
+            if el["cat"] == "line":
+                d1 = DW._unit(f["pb"] - f["pa"])
+                d2 = DW._unit(el["pb"] - el["pa"])
+                if abs(float(d1[0] * d2[1] - d1[1] * d2[0])) > 0.01:
+                    self.flash(tr("Those lines aren't parallel."))
+                    return
+        picks.append(el)
+        if len(picks) == 2:
+            els, self._ax_picks = list(picks), []
+            self._ax_create(els)
+            return
+        self.hint = tr("Now click the second element.")
+        self.canvas.update()
+
+    def _ax_create(self, els):
+        doc = self.doc
+        if self._ax_mode == "circle":
+            el = els[0]
+            if el["src"] == "view":
+                a = {"type": "axis", "kind": "circle", "view": el["view"], "a": el["centre"],
+                     "dir": el["dir"] or [0, 0, 1]}
+            else:
+                a = {"type": "axis", "kind": "sk_circle", "sketch": el["sketch"], "a": el["a"],
+                     "eid": el["eid"], "r": el["r"]}
+        else:
+            e1, e2 = els
+            if e1["cat"] == "circle":
+                if e1["src"] == "view":
+                    a = {"type": "axis", "kind": "middle", "view": e1["view"], "a": e1["centre"], "b": e2["centre"]}
+                else:
+                    a = {"type": "axis", "kind": "sk_middle", "sketch": e1["sketch"], "a": e1["a"], "b": e2["a"],
+                         "eid1": e1["eid"], "eid2": e2["eid"], "r1": e1["r"], "r2": e2["r"]}
+            elif e1["src"] == "view":
+                a = {"type": "axis", "kind": "middle_lines", "view": e1["view"],
+                     "a": e1["ends"][0], "b": e1["ends"][1], "c": e2["ends"][0], "d": e2["ends"][1]}
+            else:
+                a = {"type": "axis", "kind": "sk_middle_lines", "sketch": e1["sketch"],
+                     "a": e1["a"], "b": e1["b"], "c": e2["a"], "d": e2["b"]}
+        doc.add_annot(a)
+        self.hint = tr("Axis added. Click the next element — Esc to stop.")
         self.canvas.update()
 
     # ----- dimensions on a closed sheet sketch (written as ordinary sheet dimensions, type "skdim")
@@ -3230,6 +3382,12 @@ class DrawingController:
             p.drawEllipse(QPointF(*P), 4.5, 4.5)
         if self.tool == "surf":
             if self._snap is not None and self._snap["type"] == "line":
+                self._draw_pick(p, self._snap, z, HOVER)
+        if self.tool == "axis":
+            for pk in self._ax_picks:
+                if pk.get("snap") is not None:
+                    self._draw_pick(p, pk["snap"], z, ACCENT)
+            if self._snap is not None:
                 self._draw_pick(p, self._snap, z, HOVER)
         if self.tool == "dim":
             for pk in self._picks:
