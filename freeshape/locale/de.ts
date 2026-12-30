@@ -212,6 +212,14 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Select another face — the middle axis needs two parallel ones.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a round face or a circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Each hole is the size of the circle you drew</source>
         <translation>Jede Bohrung hat die Größe des gezeichneten Kreises</translation>
     </message>
@@ -974,10 +982,6 @@
         <translation>Features ({n})</translation>
     </message>
     <message>
-        <source>Datum axes are made in the Part Studio model — open its tab first</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Graphics preferences…</source>
         <translation>Grafikeinstellungen…</translation>
     </message>
@@ -1124,6 +1128,10 @@
     <message>
         <source>Copy</source>
         <translation>Kopieren</translation>
+    </message>
+    <message>
+        <source>Datum axes are made in the Part Studio model. Open the Part Studio this drawing shows, then click the axis button again.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Paste after this</source>

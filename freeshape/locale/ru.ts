@@ -212,6 +212,14 @@
         <translation>Такой выбор не подходит для оси — выберите две параллельные грани или плоскости, две круглые грани или круглых ребра либо одну круглую грань или круглое ребро.</translation>
     </message>
     <message>
+        <source>Select another face — the middle axis needs two parallel ones.</source>
+        <translation>Выберите ещё одну грань — средней оси нужны две параллельные.</translation>
+    </message>
+    <message>
+        <source>Select a round face or a circular edge.</source>
+        <translation>Выберите круглую грань или круглое ребро.</translation>
+    </message>
+    <message>
         <source>Each hole is the size of the circle you drew</source>
         <translation>Размер каждого отверстия равен нарисованной окружности</translation>
     </message>
@@ -974,10 +982,6 @@
         <translation>Элементы ({n})</translation>
     </message>
     <message>
-        <source>Datum axes are made in the Part Studio model — open its tab first</source>
-        <translation>Базисные оси создаются в модели Part Studio — откройте сначала её вкладку</translation>
-    </message>
-    <message>
         <source>Graphics preferences…</source>
         <translation>Настройки графики…</translation>
     </message>
@@ -1124,6 +1128,10 @@
     <message>
         <source>Copy</source>
         <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Datum axes are made in the Part Studio model. Open the Part Studio this drawing shows, then click the axis button again.</source>
+        <translation>Базисные оси создаются в модели Part Studio. Откройте Part Studio, который показывает этот чертёж, и нажмите кнопку оси ещё раз.</translation>
     </message>
     <message>
         <source>Paste after this</source>

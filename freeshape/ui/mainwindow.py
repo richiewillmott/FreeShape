@@ -1920,11 +1920,21 @@ class MainWindow(QMainWindow):
             if src.get("kind") == "studio" and src.get("uid"):
                 target = next((d for d in self.docs.values()
                                if getattr(d, "kind", "") == "studio" and getattr(d, "uid", None) == src["uid"]), None)
+            if target is None and src.get("path") and os.path.exists(src["path"]):
+                try:
+                    opened = self.open_file(src["path"], quiet=True)   # (opens in a tab and switches to it)
+                except Exception:
+                    opened = None
+                if opened is not None and getattr(opened, "kind", "") == "studio":
+                    target = opened
             if target is None:
-                self.status.showMessage(
-                    tr("Datum axes are made in the Part Studio model — open its tab first"), 6000)
+                QMessageBox.information(
+                    self, APP_NAME,
+                    tr("Datum axes are made in the Part Studio model. Open the Part Studio this drawing "
+                       "shows, then click the axis button again."))
                 return
-            self.tabs.setCurrentIndex(self._tab_index(target))
+            if self.doc is not target:
+                self.tabs.setCurrentIndex(self._tab_index(target))
         self.start_feature("axis", settings={"type": typ})
 
     def start_feature(self, ftype, edit_fid=None, settings=None):

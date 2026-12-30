@@ -867,9 +867,14 @@ def _isnum(v):
 def _axis_info(p):
     """What the axis dialog says about the current selection."""
     typ = F.axis_type(p)
+    items = F.plane_items(p)
     if typ is None:
         return "⚠ " + tr("That selection doesn't fit an axis — pick two parallel faces or planes, two round "
                          "faces or circular edges, or one round face or circular edge.")
+    if typ == "middle" and len(items) < 2:
+        return tr("Select another face — the middle axis needs two parallel ones.")
+    if typ == "circle" and not items:
+        return tr("Select a round face or a circular edge.")
     if (p.get("type") or "auto") == "auto":
         return tr("Type: {name}").format(name=tr(F.AXIS_TYPE_NAMES.get(typ, typ)))
     return ""

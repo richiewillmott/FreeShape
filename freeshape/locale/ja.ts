@@ -3644,10 +3644,6 @@
         <translation>フィーチャー ({n})</translation>
     </message>
     <message>
-        <source>Datum axes are made in the Part Studio model — open its tab first</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Graphics preferences…</source>
         <translation>グラフィックス設定…</translation>
     </message>
@@ -3794,6 +3790,10 @@
     <message>
         <source>Copy</source>
         <translation>コピー</translation>
+    </message>
+    <message>
+        <source>Datum axes are made in the Part Studio model. Open the Part Studio this drawing shows, then click the axis button again.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Paste after this</source>
@@ -4369,6 +4369,14 @@
     </message>
     <message>
         <source>That selection doesn&apos;t fit an axis — pick two parallel faces or planes, two round faces or circular edges, or one round face or circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select another face — the middle axis needs two parallel ones.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a round face or a circular edge.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
