@@ -136,6 +136,26 @@ def test_axis_persists_and_a_lost_reference_is_an_error_not_a_crash(tmp_path):
     assert err
 
 
+def test_axis_buttons_on_the_drawing_switch_to_the_studio():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from freeshape.drawing import DrawingDoc
+    from test_nav import _window
+    _app, w, _vp = _window()
+    studio = w.doc
+    g = DrawingDoc()
+    g.source = {"kind": "studio", "uid": studio.uid, "part": "*"}
+    w._add_tab(g)
+    assert w.is_dwg
+    w.start_datum_axis("circle")                           # from the drawing: switch, then start the feature
+    assert w.doc is studio and w.dialog is not None and w.dialog.ftype == "axis"
+    assert w.dialog.feature["params"]["type"] == "circle"
+    w.cancel_dialog()
+    blank = DrawingDoc()                                   # a blank drawing: nowhere to make an axis
+    w._add_tab(blank)
+    w.start_datum_axis("middle")
+    assert w.dialog is None and "Part Studio" in w.status.currentMessage()
+
+
 def test_axis_pick_converts_to_a_datum_axis_ref():
     from freeshape.ui.dialogs import pick_to_item
     from freeshape.ui.viewport import Pick

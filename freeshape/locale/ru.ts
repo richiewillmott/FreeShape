@@ -974,6 +974,10 @@
         <translation>Элементы ({n})</translation>
     </message>
     <message>
+        <source>Datum axes are made in the Part Studio model — open its tab first</source>
+        <translation>Базисные оси создаются в модели Part Studio — откройте сначала её вкладку</translation>
+    </message>
+    <message>
         <source>Graphics preferences…</source>
         <translation>Настройки графики…</translation>
     </message>
@@ -2305,6 +2309,14 @@
     <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
+    </message>
+    <message>
+        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges (made in the Part Studio the drawing shows)</source>
+        <translation>Средняя ось — посередине между двумя параллельными гранями, плоскостями, отверстиями или круглыми рёбрами (создаётся в Part Studio, который показывает чертёж)</translation>
+    </message>
+    <message>
+        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…; made in the Part Studio the drawing shows)</source>
+        <translation>Ось круга — ось круглой грани или круглого ребра (цилиндр, отверстие…; создаётся в Part Studio, который показывает чертёж)</translation>
     </message>
     <message>
         <source>Note (N)</source>

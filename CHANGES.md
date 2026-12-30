@@ -3,6 +3,18 @@
 
 ## Unreleased
 
+- **Datum axes**: two new buttons next to *Plane* — *Middle axis* (halfway between two parallel faces, planes,
+  holes or circular edges; runs along their longer side, *Turn 90°* swaps it) and *Circle axis* (through the
+  centre of a round face or circular edge). An axis is a feature like a datum plane (editable, hideable, saved,
+  rebuilt with the model), drawn as a dash-dot centre line, and accepted everywhere an axis is picked — revolve,
+  circular pattern and the rest. The same buttons are on the drawing toolbar: from a drawing they switch to the
+  Part Studio it shows and start there.
+
+- **Tolerances on drawing dimensions**: the dimension dialog gained a *Tolerance* field — symmetric ±,
+  upper/lower deviations, or an ISO fit class (the full ISO 286 range, e.g. `Ø25 H7`) with a choice of showing
+  the class, the deviations stacked beside the value, or both. ISO deviations follow the measured size when the
+  model changes; screen, PDF and DXF agree. Radius and angle dimensions take symmetric/deviation tolerances.
+
 - **Sketch layers and a Layer Manager**: sketches in a Part Studio now have layers (name, colour, visibility,
   locking, line type and width in mm), managed from *View ▸ Layer Manager…* — tick *Current* for the layer new
   geometry is drawn on, then *Apply* (one Undo step; *Cancel* discards). Layer `0` is always there and looks

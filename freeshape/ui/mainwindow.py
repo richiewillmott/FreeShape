@@ -685,9 +685,9 @@ class MainWindow(QMainWindow):
             C("plane", "Plane", "Make a datum plane: offset, through a point, line and angle, three points, mid "
               "plane, normal to a curve or tangent to a surface.", lambda: F_("plane"), "datum"),
             C("axis_mid", "Middle axis", "Make a datum axis halfway between two parallel faces, planes, holes "
-              "or circular edges.", lambda: self.start_feature("axis", settings={"type": "middle"}), "datum axis"),
+              "or circular edges.", lambda: self.start_datum_axis("middle"), "datum axis"),
             C("axis_circle", "Circle axis", "Make a datum axis through the centre of a round face or circular "
-              "edge.", lambda: self.start_feature("axis", settings={"type": "circle"}), "datum axis"),
+              "edge.", lambda: self.start_datum_axis("circle"), "datum axis"),
             C("mirror", "Mirror", "Copy parts across a plane.", lambda: F_("mirror"), "symmetry"),
             C("linear_pattern", "Linear pattern", "Repeat parts along a direction.", lambda: F_("linear_pattern"),
               "array copies"),
@@ -975,10 +975,10 @@ class MainWindow(QMainWindow):
         construction = [self._tb(h, "plane", "Plane", F_("plane")),
                         self._tb(h, "axis_mid", "Middle axis — halfway between two parallel faces, planes, holes "
                                                 "or circular edges",
-                                 lambda: self.start_feature("axis", settings={"type": "middle"})),
+                                 lambda: self.start_datum_axis("middle")),
                         self._tb(h, "axis_circle", "Circle axis — the axis of a round face or a circular edge "
                                                    "(a cylinder, a hole…)",
-                                 lambda: self.start_feature("axis", settings={"type": "circle"})),
+                                 lambda: self.start_datum_axis("circle")),
                         self._tb(h, "helix", "Helix — a helix curve (a path for springs and threads)", F_("helix"))]
         for b in construction:
             b.setIconSize(QSize(18, 18))
@@ -1124,6 +1124,12 @@ class MainWindow(QMainWindow):
              lambda: d.start_breakout("circle")),
         ])
         self._dwg_buttons["breakout"].setCheckable(True)
+        self._tb(h, "axis_mid", "Middle axis — halfway between two parallel faces, planes, holes or circular "
+                                "edges (made in the Part Studio the drawing shows)",
+                 lambda: self.start_datum_axis("middle"))
+        self._tb(h, "axis_circle", "Circle axis — the axis of a round face or a circular edge (a cylinder, a "
+                                   "hole…; made in the Part Studio the drawing shows)",
+                 lambda: self.start_datum_axis("circle"))
         h.addWidget(_sep())
         self._dwg_buttons["dim"] = self._tb_group(h, [
             ("dim", "Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, "
@@ -1904,6 +1910,22 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             return {}
         return got if isinstance(got, dict) else {}
+
+    def start_datum_axis(self, typ):
+        """Start a datum axis (middle/circle) — from the Drawing toolbar too: a drawing's axes are made in the
+        Part Studio it shows, so switch to that tab first (a blank drawing has nowhere to make one)."""
+        if self.is_dwg:
+            src = getattr(self.doc, "source", None) or {}
+            target = None
+            if src.get("kind") == "studio" and src.get("uid"):
+                target = next((d for d in self.docs.values()
+                               if getattr(d, "kind", "") == "studio" and getattr(d, "uid", None) == src["uid"]), None)
+            if target is None:
+                self.status.showMessage(
+                    tr("Datum axes are made in the Part Studio model — open its tab first"), 6000)
+                return
+            self.tabs.setCurrentIndex(self._tab_index(target))
+        self.start_feature("axis", settings={"type": typ})
 
     def start_feature(self, ftype, edit_fid=None, settings=None):
         if self.is_asm or self.is_dwg:

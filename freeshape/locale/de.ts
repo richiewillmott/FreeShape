@@ -974,6 +974,10 @@
         <translation>Features ({n})</translation>
     </message>
     <message>
+        <source>Datum axes are made in the Part Studio model — open its tab first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Graphics preferences…</source>
         <translation>Grafikeinstellungen…</translation>
     </message>
@@ -2305,6 +2309,14 @@
     <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Detailansicht — einen Bereich einkreisen und größer zeigen</translation>
+    </message>
+    <message>
+        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges (made in the Part Studio the drawing shows)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…; made in the Part Studio the drawing shows)</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Note (N)</source>
