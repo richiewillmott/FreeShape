@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import drawing as DW
+from .. import iso286
 from .. import kernel as K
 from ..sketch import Sketch, ORIGIN
 from ..i18n import tr
@@ -967,9 +968,13 @@ class DimDialog(QDialog):
         f.addRow(tr("Lower deviation"), self.tol_lo)
         self.tol_class = QComboBox()
         self.tol_class.setEditable(True)
-        for cls in ("H7", "g6", "k6", "p6", "JS7", "f7", "h7", "H8", "g7", "k7", "m6", "n6", "r6", "s6",
-                    "Js7", "h6", "f6", "e8", "d9", "c11"):
-            self.tol_class.addItem(cls)
+        # every ISO fit class the tables support (all hole/shaft codes × IT1-IT18 that resolve at 25 mm;
+        # typing any other class still works — the preview just stays empty if the tables don't cover it)
+        _codes = list(dict.fromkeys(iso286.HOLE_CODES + iso286.HOLE_CODES_PZC + iso286.HOLE_CODES_KMN
+                                    + ["J", "Js", "JS"] + iso286.SHAFT_CODES + ["j", "js", "k"]))
+        for cls in (f"{c}{g}" for c in _codes for g in range(1, 19)):
+            if iso286.limits(25, cls) is not None:
+                self.tol_class.addItem(cls)
         self.tol_class.setCurrentText(a.get("tol_class") or "H7")
         f.addRow(tr("ISO class"), self.tol_class)
         self.tol_show = _combo([(tr("Class only"), "class"), (tr("Deviations only"), "dev"),

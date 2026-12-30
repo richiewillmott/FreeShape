@@ -108,6 +108,8 @@ def test_dim_dialog_tolerance_fields():
     a["tol_class"] = "H7"
     dlg = DimDialog(None, g, a)
     assert dlg.tol_mode.currentData() == "iso" and dlg.tol_class.currentText() == "H7"
+    classes = [dlg.tol_class.itemText(i) for i in range(dlg.tol_class.count())]
+    assert len(classes) > 900 and {"H7", "g6", "JS7", "zc18", "A1", "k18"} <= set(classes)
     assert "+0.025" in dlg.tol_preview.text()               # preview at the measured 50 mm
     dlg.tol_mode.setCurrentIndex(dlg.tol_mode.findData("sym"))
     dlg.tol_sym.setValue(0.25)
