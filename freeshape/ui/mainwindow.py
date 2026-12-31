@@ -1107,15 +1107,10 @@ class MainWindow(QMainWindow):
                                                 checkable=True)
         self._dwg_buttons["detail"] = self._tb(h, "detail_view", "Detail view — circle an area to show it larger",
                                                lambda: d.set_tool("detail"), checkable=True)
-        self._dwg_buttons["breakout"] = self._tb_group(h, [
-            ("breakout_rect", "Broken-out section — a rectangular contour: two opposite corners, then the depth "
-                              "on a linked view",
-             lambda: d.start_breakout("rect")),
-            ("breakout_circle", "Broken-out section — a circular contour: centre, then the radius, then the "
-                                "depth on a linked view",
-             lambda: d.start_breakout("circle")),
-        ])
-        self._dwg_buttons["breakout"].setCheckable(True)
+        self._dwg_buttons["breakout"] = self._tb(h, "breakout", "Broken-out section — select a closed sketch "
+                                                                 "drawn on the sheet over a view, then pick "
+                                                                 "the depth on a linked view",
+                                                 lambda: d.start_breakout_from_sketch(), checkable=True)
         self._tb(h, "axis_mid", "Middle axis — a centre line between two round elements or parallel lines on "
                                 "this drawing",
                  lambda: d.start_axis_tool("middle"))

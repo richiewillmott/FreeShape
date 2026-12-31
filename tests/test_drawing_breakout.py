@@ -325,6 +325,48 @@ def test_breakout_double_click_edits_and_delete_removes():
     assert front["breakouts"] == []
 
 
+def test_breakout_from_a_sheet_sketch():
+    """Draw a closed sketch on the sheet over the front view, close it, select it, press Broken-out
+    section, pick the depth on the top view — done (no contour drawing in the breakout tool itself)."""
+    from test_drawing_axis import _click, _setup
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_sketch_on_sheet("rect")
+    _click(ctl, g, front, (20, 2))
+    _click(ctl, g, front, (40, 9))
+    ctl.finish_sketch_edit()
+    assert len(g.sketches) == 1
+    sid = g.sketches[0]["id"]
+    ctl.selection = [sid]
+    ctl.start_breakout_from_sketch()
+    assert ctl._bo is not None and ctl._bo["phase"] == "depth" and ctl._bo["view"] == front["id"]
+    _click(ctl, g, top, (30, 20))                                    # depth at the hole's centre
+    assert ctl._bo["phase"] == "fixed"
+    ctl._bo_ok()
+    assert len(front["breakouts"]) == 1 and front["breakouts"][0]["contour"]["kind"] == "spline"
+    assert K.volume(g.view_shape(front)) < K.volume(g.shape)
+
+
+def test_breakout_contour_preview_is_filled_while_creating():
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from test_drawing_axis import _click, _setup
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_breakout("rect")
+    _click(ctl, g, front, (20, 2))
+    _click(ctl, g, front, (40, 9))                                   # contour done, depth phase
+    img = QImage(ctl.canvas.width(), ctl.canvas.height(), QImage.Format_ARGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    p.setTransform(ctl.canvas.T())
+    ctl._bo_overlay(p, ctl.canvas.z, ctl.canvas.to_paper(ctl.canvas.width() / 2, ctl.canvas.height() / 2))
+    p.end()
+    c = ctl.canvas.to_screen(g.to_paper(front, (30, 5)))             # inside the contour
+    px = img.pixelColor(int(c.x()), int(c.y()))
+    assert px.alpha() > 0 and (px.red(), px.green(), px.blue()) != (255, 255, 255)   # tinted: the cut area shows
+    ctl._bo_abort()
+
+
 def test_kernel_breakout_cut_directly():
     shape = plate_with_blind_hole()
     r, u, d = K.view_axes((0, -1, 0), (0, 0, 1))

@@ -1078,6 +1078,8 @@ class AxisDialog(QDialog):
         lay.addWidget(bb)
 
     def apply_to(self, a):
+        a.pop("ext_a", None)
+        a.pop("ext_b", None)
         if self.auto.isChecked():
             a.pop("ext", None)
         else:
@@ -2086,8 +2088,18 @@ class DrawingController:
         if float((P - (A + B) / 2) @ u) < 0:
             u = -u
         v = doc.view(a.get("view")) if a.get("view") else None
-        self._ax_drag = {"id": a["id"], "start": P.copy(), "u": u,
-                         "ext0": float(a["ext"]) if a.get("ext") is not None else 3.0,
+        ext0 = float(a["ext"]) if a.get("ext") is not None else 3.0
+        ea0 = float(a["ext_a"]) if a.get("ext_a") is not None else ext0
+        eb0 = float(a["ext_b"]) if a.get("ext_b") is not None else ext0
+        mode = "both"                                    # (grabbed near an end: only that end stretches)
+        sa = self.canvas.to_screen((float(A[0]), float(A[1])))
+        sb = self.canvas.to_screen((float(B[0]), float(B[1])))
+        da, db = math.hypot(sa.x() - x, sa.y() - y), math.hypot(sb.x() - x, sb.y() - y)
+        if min(da, db) < 14.0:
+            mode = "a" if da < db else "b"
+            u = DW._unit(A - B) if mode == "a" else DW._unit(B - A)
+        self._ax_drag = {"id": a["id"], "start": P.copy(), "u": u, "mode": mode,
+                         "ext0": ext0, "ea0": ea0, "eb0": eb0,
                          "scale": doc.view_scale(v) if v is not None else 1.0,
                          "snap": doc._snapshot(), "moved": False}
         self.selection = [a["id"]]
@@ -2103,9 +2115,17 @@ class DrawingController:
             self._ax_drag = None
             return
         P = self.canvas.to_paper(x, y)
-        new_ext = min(500.0, max(0.0, d["ext0"] + float((np.asarray(P, float) - d["start"]) @ d["u"]) / d["scale"]))
-        if new_ext != a.get("ext"):
-            a["ext"] = new_ext
+        delta = float((np.asarray(P, float) - d["start"]) @ d["u"]) / d["scale"]
+        if d["mode"] == "both":
+            targets = {"ext": min(500.0, max(0.0, d["ext0"] + delta))}
+            a.pop("ext_a", None)
+            a.pop("ext_b", None)
+        elif d["mode"] == "a":
+            targets = {"ext_a": min(500.0, max(0.0, d["ea0"] + delta)), "ext_b": d["eb0"]}
+        else:
+            targets = {"ext_b": min(500.0, max(0.0, d["eb0"] + delta)), "ext_a": d["ea0"]}
+        if any(a.get(k) != v for k, v in targets.items()):
+            a.update(targets)
             d["moved"] = True
             self.doc.dirty = True
             self.doc.changed(notify=False)
@@ -3164,7 +3184,7 @@ class DrawingController:
                 p.drawEllipse(QPointF(*P), r * 2, r * 2)          # where the enlarged (2×) view will go
 
     # ------------------------------------------------------------------ broken-out section tool
-    def start_breakout(self, kind="rect", vid=None, bid=None):
+    def start_breakout(self, kind="rect", vid=None, bid=None, contour=None):
         """Start (or, with vid/bid, re-edit) a broken-out section: pick contour points on view A, then the depth
         plane on a linked view B. Nothing is stored until OK."""
         doc = self.doc
@@ -3192,10 +3212,81 @@ class DrawingController:
                 st["pts"] = [np.asarray(doc.to_paper(view, q), float) for q in c["pts"]]
             st["contour"] = c
             st["s"] = float(bo["depth_ref"]["s"])
+        elif contour is not None:                        # (a contour already drawn, e.g. a sheet sketch: depth next)
+            st["contour"] = contour
+            st["phase"] = "depth"
         self._bo = st
         self._bo_dialog()
         self._bo_hint()
         self.canvas.update()
+
+    def start_breakout_from_sketch(self):
+        """Broken-out section from a sketch already drawn on the sheet: take its largest closed contour, find
+        the view under it, and go straight to picking the depth on a linked view."""
+        doc = self.doc
+        if doc is None:
+            return
+        sid = next((s for s in self.selection if doc.sketch(s)), None)
+        if sid is None and len(getattr(doc, "sketches", [])) == 1:
+            sid = doc.sketches[0]["id"]
+        entry = doc.sketch(sid) if sid else None
+        if entry is None:
+            QMessageBox.information(self.w, "FreeShape", tr(
+                "Draw a closed sketch on the sheet over a view, close it, select it, then click "
+                "Broken-out section."))
+            return
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        plane = K.Plane(np.zeros(3), np.array([1.0, 0, 0]), np.array([0.0, 0, 1.0]))
+        try:
+            faces = K.sketch_regions(plane, sk.curves())
+        except Exception:
+            faces = []
+        if not faces:
+            QMessageBox.information(self.w, "FreeShape", tr(
+                "That sketch has no closed contour to cut along — close its outline and try again."))
+            return
+        from OCP.BRepTools import BRepTools_WireExplorer
+        from OCP.TopAbs import TopAbs_WIRE
+        from OCP.TopExp import TopExp_Explorer
+        face = max(faces, key=lambda f: K.face_info(f).get("area", 0))
+        off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+        pts = []
+        exp = TopExp_Explorer(face, TopAbs_WIRE)
+        if exp.More():
+            we = BRepTools_WireExplorer(K._caster("Wire")(exp.Current()))
+            while we.More():
+                for q in K.discretize_edge(we.Current()):
+                    loc = np.asarray(q, float)[:2] + off
+                    if not pts or np.linalg.norm(loc - pts[-1]) > 1e-9:
+                        pts.append(tuple(loc))
+                we.Next()
+        if len(pts) > 1 and np.linalg.norm(np.asarray(pts[0]) - np.asarray(pts[-1])) < 1e-9:
+            pts.pop()
+        if len(pts) < 3:
+            QMessageBox.information(self.w, "FreeShape", tr(
+                "That sketch has no closed contour to cut along — close its outline and try again."))
+            return
+        cen = np.mean(pts, axis=0)
+        cand = []
+        for v in doc.views:
+            b = doc.view_box(v)
+            if b[0] - 5 <= cen[0] <= b[2] + 5 and b[1] - 5 <= cen[1] <= b[3] + 5:
+                cand.append(v)
+        if not cand:
+            QMessageBox.information(self.w, "FreeShape", tr(
+                "Draw the sketch over a view — the section is cut in that view."))
+            return
+        v = min(cand, key=lambda vv: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(doc.view_box(vv)))
+        step = max(1, len(pts) // 72)
+        dec = pts[::step]
+        contour = {"kind": "spline",
+                   "pts": [[float(x), float(y)] for x, y in (doc.from_paper(v, np.asarray(q, float)) for q in dec)]}
+        try:
+            contour = doc._validate_contour(contour)
+        except ValueError as ex:
+            QMessageBox.information(self.w, "FreeShape", str(ex))
+            return
+        self.start_breakout("spline", vid=v["id"], contour=contour)
 
     def _bo_dialog(self):
         # (an embedded panel on the canvas, not a top-level dialog: placing a real window here kept drawing
@@ -3405,7 +3496,7 @@ class DrawingController:
             if not pts:
                 return
             p.setPen(QPen(ACCENT, 1.4 / z))
-            p.setBrush(Qt.NoBrush)
+            p.setBrush(QColor(31, 111, 209, 55))          # (the area that will be cut away, shown while drawing)
             path = QPainterPath()
             path.moveTo(QPointF(pts[0][0], pts[0][1]))
             for q in pts[1:]:
@@ -3417,6 +3508,18 @@ class DrawingController:
         vA = doc.view(st["view"])
         if vA is None:
             return
+        if st.get("contour"):                             # (the area being cut, while the depth is picked)
+            cpts = [doc.to_paper(vA, q) for q in doc.breakout_uv_points({"contour": st["contour"]})]
+            if len(cpts) >= 3:
+                path = QPainterPath()
+                path.moveTo(QPointF(cpts[0][0], cpts[0][1]))
+                for q in cpts[1:]:
+                    path.lineTo(QPointF(q[0], q[1]))
+                path.closeSubpath()
+                p.setBrush(QColor(31, 111, 209, 55))
+                p.setPen(QPen(ACCENT, 1.2 / z))
+                p.drawPath(path)
+                p.setBrush(Qt.NoBrush)
         _r, _u, dA = doc.axes(vA)
         rng = doc._depth_range(vA)
         vB, s = None, None

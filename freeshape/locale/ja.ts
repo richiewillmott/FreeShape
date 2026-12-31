@@ -448,6 +448,10 @@
         <translation>詳細図 — 円で囲んだ範囲を拡大して表示します</translation>
     </message>
     <message>
+        <source>Broken-out section — select a closed sketch drawn on the sheet over a view, then pick the depth on a linked view</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Note (N)</source>
         <translation>注記 (N)</translation>
     </message>
@@ -606,14 +610,6 @@
     <message>
         <source>Trim (M)</source>
         <translation>トリム (M)</translation>
-    </message>
-    <message>
-        <source>Broken-out section — a rectangular contour: two opposite corners, then the depth on a linked view</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Broken-out section — a circular contour: centre, then the radius, then the depth on a linked view</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>
@@ -1170,14 +1166,6 @@
     <message>
         <source>Translucency, mesh quality and other display settings.</source>
         <translation>半透明、メッシュ品質などの表示設定。</translation>
-    </message>
-    <message>
-        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…)</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Click one of the corner boxes, then the corner points on the path.</source>
@@ -4161,6 +4149,18 @@
     </message>
     <message>
         <source>Axis added. Click the next element — Esc to stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw a closed sketch on the sheet over a view, close it, select it, then click Broken-out section.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That sketch has no closed contour to cut along — close its outline and try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw the sketch over a view — the section is cut in that view.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

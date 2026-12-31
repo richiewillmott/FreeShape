@@ -31,12 +31,13 @@
   drawing tab itself), with layers assigned by right-click while the sheet sketch is being edited; the drawing's
   own print layers are unchanged.
 
-- **Broken-out (local) sections in drawings**: draw a rectangular or circular contour on a view, then pick the
-  depth on a linked view, where the cutting plane follows the mouse (snapping to corners, edges and centres, or
-  type the distance from the front face). Inside the contour the material is removed down to that plane, the cut
-  faces are hatched, and the boundary is a thin line shown only where it lies on the part; no separate view is
-  created. Double-click the boundary to change the contour or depth, Delete removes it, and several can live on
-  one view. They survive saving, reopening and model edits, and print/export (PDF, DXF) as shown.
+- **Broken-out (local) sections in drawings**: draw any closed sketch on the sheet over a view, close it,
+  select it and click *Broken-out section*, then pick the depth on a linked view, where the cutting plane
+  follows the mouse (snapping to corners, edges and centres, or type the distance from the front face); the
+  area to be cut is shaded while you work. Inside the contour the material is removed down to that plane, the
+  cut faces are hatched, and the boundary is a thin line shown only where it lies on the part; no separate view
+  is created. Double-click the boundary to change it, Delete removes it, and several can live on one view.
+  They survive saving, reopening and model edits, and print/export (PDF, DXF) as shown.
 
 - **Sketches straight on the drawing sheet**: the drawing toolbar's **+** menu starts a 2D sketch right on the
   sheet — *Line, Circle, Polyline, Rectangle, 3-point arc, Ellipse, Spline, Polygon, Point* — with *Move, Copy,

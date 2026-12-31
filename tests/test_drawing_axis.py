@@ -144,13 +144,15 @@ def test_axis_length_dragged_on_the_sheet():
     ctl.press(p.x(), p.y(), _Ev())                                   # grab the axis at its end…
     assert ctl.selection == [a["id"]] and ctl._ax_drag is not None
     q = ctl.canvas.to_screen((float(end[0] + 12), float(end[1])))   # …and pull it 12 mm further out
+    left_before = min(s[0][0] for s in segs)
     ctl.drag(q.x(), q.y(), _Ev(), True)
-    assert a.get("ext") is not None and abs(a["ext"] - 15.0) < 1e-6   # 3 (auto) + 12, at sheet scale 1
+    assert a.get("ext") is None and abs(a["ext_b"] - 15.0) < 1e-6    # only the grabbed end: 3 (auto) + 12
     ctl.release(q.x(), q.y(), _Ev(), True)
     segs2 = _segments(g, a["id"])
     assert max(abs(s[1][0] - s[0][0]) for s in segs2) > max(abs(s[1][0] - s[0][0]) for s in segs)
+    assert min(s[0][0] for s in segs2) == left_before                # the other end stayed put
     g.undo()                                                         # the whole drag is one undo step
-    assert g.annots[0].get("ext") is None
+    assert g.annots[0].get("ext_b") is None
 
 
 def test_sheet_sketch_circle_axis_follows_the_sketch():

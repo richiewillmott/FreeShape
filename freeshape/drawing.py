@@ -2199,6 +2199,8 @@ class DrawingDoc:
         own = a["id"]
         kind = a.get("kind")
         ext = float(a["ext"]) if a.get("ext") is not None else 3.0   # extension past the element (mm; auto = 3)
+        ea = float(a["ext_a"]) if a.get("ext_a") is not None else ext   # per-end extensions (dragged ends)
+        eb = float(a["ext_b"]) if a.get("ext_b") is not None else ext
 
         def line(p, q):
             if np.linalg.norm(np.asarray(p, float) - np.asarray(q, float)) > 1e-9:
@@ -2211,7 +2213,7 @@ class DrawingDoc:
                 return
             line(c1 - u * ext1, c2 + u * ext2)
 
-        def midline(A1, B1, A2, B2, ext_p):
+        def midline(A1, B1, A2, B2, ext_a, ext_b):
             """The line midway between two parallel lines, running parallel to them past both their ends."""
             A1, B1, A2, B2 = (np.asarray(q, float) for q in (A1, B1, A2, B2))
             d = _unit(B1 - A1)
@@ -2220,7 +2222,7 @@ class DrawingDoc:
             M = ((A1 + B1) / 2 + (A2 + B2) / 2) / 2
             ss = [float(q @ d) for q in (A1, B1, A2, B2)]
             sM = float(M @ d)
-            line(M + d * (min(ss) - sM - ext_p), M + d * (max(ss) - sM + ext_p))
+            line(M + d * (min(ss) - sM - ext_a), M + d * (max(ss) - sM + ext_b))
 
         if kind in ("circle", "middle", "middle_lines"):
             v = self.view(a.get("view"))
@@ -2236,29 +2238,28 @@ class DrawingDoc:
                 u2 = self.project(v, C3 + d3) - self.project(v, C3)
                 Rp = float(end.get("r") or 0) * s
                 if np.linalg.norm(u2) < 0.05:              # axis at the viewer: a centre cross
-                    L = Rp + ext * s
-                    line((C[0] - L, C[1]), (C[0] + L, C[1]))
-                    line((C[0], C[1] - L), (C[0], C[1] + L))
+                    line((C[0] - Rp - ea * s, C[1]), (C[0] + Rp + eb * s, C[1]))
+                    line((C[0], C[1] - Rp - ea * s), (C[0], C[1] + Rp + eb * s))
                 else:
                     lo, hi = self._bbox()
                     corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
                                         for z in (lo[2], hi[2])])
                     ss = corners @ _unit(d3)
                     sc = float(C3 @ _unit(d3))
-                    P1 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.min()) - ext - sc)))
-                    P2 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.max()) + ext - sc)))
+                    P1 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.min()) - ea - sc)))
+                    P2 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.max()) + eb - sc)))
                     line(P1, P2)
                 return
             if kind == "middle":
                 C1 = self.to_paper(v, self.end_uv(v, a["a"]))
                 C2 = self.to_paper(v, self.end_uv(v, a["b"]))
-                seg_through(C1, C2, (float(a["a"].get("r") or 0) + ext) * s, (float(a["b"].get("r") or 0) + ext) * s)
+                seg_through(C1, C2, (float(a["a"].get("r") or 0) + ea) * s, (float(a["b"].get("r") or 0) + eb) * s)
                 return
             A1 = self.to_paper(v, self.end_uv(v, a["a"]))
             B1 = self.to_paper(v, self.end_uv(v, a["b"]))
             A2 = self.to_paper(v, self.end_uv(v, a["c"]))
             B2 = self.to_paper(v, self.end_uv(v, a["d"]))
-            midline(A1, B1, A2, B2, ext * s)
+            midline(A1, B1, A2, B2, ea * s, eb * s)
             return
         # sheet-sketch axes: elements of a sketch drawn on the sheet, in paper mm
         entry = self.sketch(a.get("sketch"))
@@ -2284,20 +2285,20 @@ class DrawingDoc:
             C = pt(a.get("a"))
             if C is None:
                 return
-            L = radius(a.get("a"), a.get("eid"), a.get("r")) + ext
-            line((C[0] - L, C[1]), (C[0] + L, C[1]))
-            line((C[0], C[1] - L), (C[0], C[1] + L))
+            R = radius(a.get("a"), a.get("eid"), a.get("r"))
+            line((C[0] - R - ea, C[1]), (C[0] + R + eb, C[1]))
+            line((C[0], C[1] - R - ea), (C[0], C[1] + R + eb))
         elif kind == "sk_middle":
             C1, C2 = pt(a.get("a")), pt(a.get("b"))
             if C1 is None or C2 is None:
                 return
-            seg_through(C1, C2, radius(a.get("a"), a.get("eid1"), a.get("r1")) + ext,
-                        radius(a.get("b"), a.get("eid2"), a.get("r2")) + ext)
+            seg_through(C1, C2, radius(a.get("a"), a.get("eid1"), a.get("r1")) + ea,
+                        radius(a.get("b"), a.get("eid2"), a.get("r2")) + eb)
         elif kind == "sk_middle_lines":
             A1, B1, A2, B2 = pt(a.get("a")), pt(a.get("b")), pt(a.get("c")), pt(a.get("d"))
             if None in (A1, B1, A2, B2):
                 return
-            midline(A1, B1, A2, B2, ext)
+            midline(A1, B1, A2, B2, ea, eb)
 
     def _dim_items(self, out, a):
         g = self.dim_geometry(a)

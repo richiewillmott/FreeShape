@@ -1502,6 +1502,18 @@
         <translation>Ось добавлена. Щёлкните следующий элемент — Esc для выхода.</translation>
     </message>
     <message>
+        <source>Draw a closed sketch on the sheet over a view, close it, select it, then click Broken-out section.</source>
+        <translation>Нарисуйте замкнутый эскиз на листе поверх вида, закройте его, выберите и нажмите «Местный разрез».</translation>
+    </message>
+    <message>
+        <source>That sketch has no closed contour to cut along — close its outline and try again.</source>
+        <translation>В этом эскизе нет замкнутого контура для разреза — замкните его контур и попробуйте снова.</translation>
+    </message>
+    <message>
+        <source>Draw the sketch over a view — the section is cut in that view.</source>
+        <translation>Нарисуйте эскиз поверх вида — разрез делается в этом виде.</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
@@ -2363,6 +2375,10 @@
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
     </message>
     <message>
+        <source>Broken-out section — select a closed sketch drawn on the sheet over a view, then pick the depth on a linked view</source>
+        <translation>Местный разрез — выберите закрытый эскиз на листе поверх вида, затем укажите глубину на связанном виде</translation>
+    </message>
+    <message>
         <source>Note (N)</source>
         <translation>Примечание (N)</translation>
     </message>
@@ -2521,14 +2537,6 @@
     <message>
         <source>Trim (M)</source>
         <translation>Подрезать (M)</translation>
-    </message>
-    <message>
-        <source>Broken-out section — a rectangular contour: two opposite corners, then the depth on a linked view</source>
-        <translation>Местный разрез — прямоугольный контур: два противоположных угла, затем глубину на связанном виде</translation>
-    </message>
-    <message>
-        <source>Broken-out section — a circular contour: centre, then the radius, then the depth on a linked view</source>
-        <translation>Местный разрез — круговой контур: центр, затем радиус, затем глубину на связанном виде</translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>
@@ -3085,14 +3093,6 @@
     <message>
         <source>Translucency, mesh quality and other display settings.</source>
         <translation>Прозрачность, качество сетки и другие настройки отображения.</translation>
-    </message>
-    <message>
-        <source>Middle axis — halfway between two parallel faces, planes, holes or circular edges</source>
-        <translation>Средняя ось — посередине между двумя параллельными гранями, плоскостями, отверстиями или круглыми рёбрами</translation>
-    </message>
-    <message>
-        <source>Circle axis — the axis of a round face or a circular edge (a cylinder, a hole…)</source>
-        <translation>Ось круга — ось круглой грани или круглого ребра (цилиндр, отверстие…)</translation>
     </message>
     <message>
         <source>Click one of the corner boxes, then the corner points on the path.</source>
