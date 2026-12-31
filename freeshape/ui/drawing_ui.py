@@ -3293,18 +3293,53 @@ class DrawingController:
                 "Draw the sketch over a view — the section is cut in that view."))
             return
         v = min(cand, key=lambda vv: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(doc.view_box(vv)))
+        # (a rectangle or a circle in the sketch stays a rectangle/circle — only a genuinely freeform loop
+        # becomes a spline, whose smoothing would otherwise round a rectangle's corners away)
+        simp = []
+        for i, q in enumerate(pts):
+            prev = np.asarray(pts[i - 1], float)
+            cur = np.asarray(q, float)
+            nxt = np.asarray(pts[(i + 1) % len(pts)], float)
+            v1, v2 = cur - prev, nxt - cur
+            if np.linalg.norm(v1) < 1e-12 or np.linalg.norm(v2) < 1e-12 \
+                    or abs(float(v1[0] * v2[1] - v1[1] * v2[0])) > 1e-6 * np.linalg.norm(v1) * np.linalg.norm(v2):
+                simp.append(q)
+        if len(simp) < 3:
+            simp = pts
         contour = None
-        for step in (1, 2, 3, 5, 8, 13):                   # (thinning must not invent a crossing)
-            dec = pts[::step]
-            if len(dec) < 3:
-                continue
-            cand_c = {"kind": "spline",
-                      "pts": [[float(x), float(y)] for x, y in (doc.from_paper(v, np.asarray(q, float)) for q in dec)]}
+        if len(simp) >= 12:                                # a circle: every point the same distance out
+            cen = np.mean(simp, axis=0)
+            rs = [float(np.linalg.norm(np.asarray(q, float) - cen)) for q in simp]
+            if rs and max(rs) - min(rs) < 0.01 * max(1e-9, float(np.mean(rs))):
+                cuv = doc.from_paper(v, cen)
+                contour = {"kind": "circle", "c": [float(cuv[0]), float(cuv[1])],
+                           "r": float(np.mean(rs)) / doc.view_scale(v)}
+        if contour is None and len(simp) == 4:             # a rectangle: four corners, opposite sides parallel
+            P = [np.asarray(q, float) for q in simp]
+            ds = [DW._unit(P[(i + 1) % 4] - P[i]) for i in range(4)]
+            def _par(a, b):
+                return abs(float(a[0] * b[1] - a[1] * b[0])) < 1e-3
+            if _par(ds[0], ds[2]) and _par(ds[1], ds[3]):
+                contour = {"kind": "rect",
+                           "pts": [[float(x), float(y)] for x, y in
+                                   (doc.from_paper(v, q) for q in simp)]}
+        if contour is not None:
             try:
-                contour = doc._validate_contour(cand_c)
-                break
+                contour = doc._validate_contour(contour)
             except ValueError:
-                continue
+                contour = None
+        if contour is None:
+            for step in (1, 2, 3, 5, 8, 13):               # (thinning must not invent a crossing)
+                dec = pts[::step]
+                if len(dec) < 3:
+                    continue
+                cand_c = {"kind": "spline",
+                          "pts": [[float(x), float(y)] for x, y in (doc.from_paper(v, np.asarray(q, float)) for q in dec)]}
+                try:
+                    contour = doc._validate_contour(cand_c)
+                    break
+                except ValueError:
+                    continue
         if contour is None:
             QMessageBox.information(self.w, "FreeShape", tr(
                 "That sketch's contour crosses itself — double-click the sketch, fix the crossing lines, close "

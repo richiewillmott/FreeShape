@@ -343,8 +343,23 @@ def test_breakout_from_a_sheet_sketch():
     _click(ctl, g, top, (30, 20))                                    # depth at the hole's centre
     assert ctl._bo["phase"] == "fixed"
     ctl._bo_ok()
-    assert len(front["breakouts"]) == 1 and front["breakouts"][0]["contour"]["kind"] == "spline"
+    assert len(front["breakouts"]) == 1 and front["breakouts"][0]["contour"]["kind"] == "rect"   # not smoothed away
     assert K.volume(g.view_shape(front)) < K.volume(g.shape)
+
+
+def test_breakout_from_a_circular_sheet_sketch_stays_a_circle():
+    from test_drawing_axis import _click, _setup
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_sketch_on_sheet("circle")
+    _click(ctl, g, front, (30, 5))
+    _click(ctl, g, front, (38, 5))
+    ctl.finish_sketch_edit()
+    ctl.selection = [g.sketches[0]["id"]]
+    ctl.start_breakout_from_sketch()
+    assert ctl._bo is not None and ctl._bo["contour"]["kind"] == "circle"
+    assert abs(ctl._bo["contour"]["r"] - 8.0) < 0.1
+    ctl._bo_abort()
 
 
 def test_breakout_from_a_line_sketch_started_at_any_corner():
