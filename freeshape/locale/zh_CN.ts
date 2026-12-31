@@ -1514,6 +1514,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>That sketch&apos;s contour crosses itself — double-click the sketch, fix the crossing lines, close it again, then click Broken-out section.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>

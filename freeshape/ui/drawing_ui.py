@@ -3250,16 +3250,32 @@ class DrawingController:
         from OCP.TopExp import TopExp_Explorer
         face = max(faces, key=lambda f: K.face_info(f).get("area", 0))
         off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
-        pts = []
+        # the face's outer loop as one ordered ring: chain the edges end to end (their order/orientation in the
+        # wire need not be sequential, and a reversed edge would otherwise zigzag the loop into a crossing)
+        runs = []
         exp = TopExp_Explorer(face, TopAbs_WIRE)
         if exp.More():
             we = BRepTools_WireExplorer(K._caster("Wire")(exp.Current()))
             while we.More():
-                for q in K.discretize_edge(we.Current()):
-                    loc = np.asarray(q, float)[:2] + off
-                    if not pts or np.linalg.norm(loc - pts[-1]) > 1e-9:
-                        pts.append(tuple(loc))
+                epts = [tuple(np.asarray(q, float)[:2] + off) for q in K.discretize_edge(we.Current())]
+                if len(epts) >= 2:
+                    runs.append(epts)
                 we.Next()
+        pts = []
+        while runs:
+            if not pts:
+                pts = list(runs.pop(0))
+                continue
+            end = np.asarray(pts[-1], float)
+            j = min(range(len(runs)),
+                    key=lambda i: min(np.linalg.norm(np.asarray(runs[i][0]) - end),
+                                      np.linalg.norm(np.asarray(runs[i][-1]) - end)))
+            epts = runs.pop(j)
+            if np.linalg.norm(np.asarray(epts[-1]) - end) < np.linalg.norm(np.asarray(epts[0]) - end):
+                epts = epts[::-1]
+            for q in epts:
+                if np.linalg.norm(np.asarray(q) - np.asarray(pts[-1])) > 1e-9:
+                    pts.append(q)
         if len(pts) > 1 and np.linalg.norm(np.asarray(pts[0]) - np.asarray(pts[-1])) < 1e-9:
             pts.pop()
         if len(pts) < 3:
@@ -3277,14 +3293,22 @@ class DrawingController:
                 "Draw the sketch over a view — the section is cut in that view."))
             return
         v = min(cand, key=lambda vv: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(doc.view_box(vv)))
-        step = max(1, len(pts) // 72)
-        dec = pts[::step]
-        contour = {"kind": "spline",
-                   "pts": [[float(x), float(y)] for x, y in (doc.from_paper(v, np.asarray(q, float)) for q in dec)]}
-        try:
-            contour = doc._validate_contour(contour)
-        except ValueError as ex:
-            QMessageBox.information(self.w, "FreeShape", str(ex))
+        contour = None
+        for step in (1, 2, 3, 5, 8, 13):                   # (thinning must not invent a crossing)
+            dec = pts[::step]
+            if len(dec) < 3:
+                continue
+            cand_c = {"kind": "spline",
+                      "pts": [[float(x), float(y)] for x, y in (doc.from_paper(v, np.asarray(q, float)) for q in dec)]}
+            try:
+                contour = doc._validate_contour(cand_c)
+                break
+            except ValueError:
+                continue
+        if contour is None:
+            QMessageBox.information(self.w, "FreeShape", tr(
+                "That sketch's contour crosses itself — double-click the sketch, fix the crossing lines, close "
+                "it again, then click Broken-out section."))
             return
         self.start_breakout("spline", vid=v["id"], contour=contour)
 

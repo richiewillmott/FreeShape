@@ -1514,6 +1514,10 @@
         <translation>Нарисуйте эскиз поверх вида — разрез делается в этом виде.</translation>
     </message>
     <message>
+        <source>That sketch&apos;s contour crosses itself — double-click the sketch, fix the crossing lines, close it again, then click Broken-out section.</source>
+        <translation>Контур этого эскиза пересекается сам с собой — откройте эскиз двойным кликом, исправьте пересекающиеся линии, закройте его снова и нажмите «Местный разрез».</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>

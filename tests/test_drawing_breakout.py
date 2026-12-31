@@ -347,6 +347,20 @@ def test_breakout_from_a_sheet_sketch():
     assert K.volume(g.view_shape(front)) < K.volume(g.shape)
 
 
+def test_breakout_from_a_line_sketch_started_at_any_corner():
+    from test_drawing_axis import _click, _setup
+    w, g, front, top = _setup()
+    ctl = w.dwg
+    ctl.start_sketch_on_sheet("line")                      # rectangle drawn with the Line tool, from the top-right
+    for uv in ((40, 9), (40, 2), (20, 2), (20, 9), (40, 9)):
+        _click(ctl, g, front, uv)
+    ctl.finish_sketch_edit()
+    ctl.selection = [g.sketches[0]["id"]]
+    ctl.start_breakout_from_sketch()                       # (must not report a crossing contour)
+    assert ctl._bo is not None and ctl._bo["phase"] == "depth"
+    ctl._bo_abort()
+
+
 def test_breakout_contour_preview_is_filled_while_creating():
     from PySide6.QtGui import QColor, QImage, QPainter
     from test_drawing_axis import _click, _setup
