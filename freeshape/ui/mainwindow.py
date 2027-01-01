@@ -1103,8 +1103,9 @@ class MainWindow(QMainWindow):
                                                   "it (off a corner for an isometric)", lambda: d.set_tool("projected"),
                                                   checkable=True)
         self._dwg_buttons["section"] = self._tb(h, "section_view", "Section view — draw the cutting line across a "
-                                                "view, then place the section", lambda: d.set_tool("section"),
-                                                checkable=True)
+                                                "view (any angle), or select an open polyline sketch drawn on the "
+                                                "sheet over a view for a complex section, then place the section",
+                                                lambda: d.start_section(), checkable=True)
         self._dwg_buttons["detail"] = self._tb(h, "detail_view", "Detail view — circle an area to show it larger",
                                                lambda: d.set_tool("detail"), checkable=True)
         self._dwg_buttons["breakout"] = self._tb(h, "breakout", "Broken-out section — select a closed sketch "

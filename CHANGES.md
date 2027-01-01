@@ -3,6 +3,22 @@
 
 ## Unreleased
 
+- **Complex (stepped and broken) sections in drawings, and straight sections at any angle**: draw an open polyline
+  on the sheet over a view, close the sketch, select it and click *Section view*, then click where the section
+  goes — the side you click from is the side you look from (perpendicular to the path's longest segment). The
+  material in front of the folded cutting surface is removed and each segment's cut face is hatched (a stepped
+  section's connecting plane, seen edge-on, is not). A sketch that is closed, branching, broken or crosses
+  itself is refused with a message. The cutting path is drawn on the parent view with thick marks at its bends
+  and the letters/arrows at its ends, can be dragged by either end or as a whole, and survives saving and
+  reopening. A straight cutting line can likewise be horizontal, vertical or inclined at any angle (it still
+  snaps level/upright when clicked nearly so).
+
+- **Dragging a section's cutting line by its ends, with hover feedback**: the ends of a section's cutting line
+  on the parent view can now be grabbed and dragged (the end moves, the rest of the line stays), as can the
+  whole line by its middle — moving the line moves the cut. Hovering the letters, arrows, ends or title of a
+  section shows the move cursor, so what can be dragged is visible before the grab. The arrow is grabbed by
+  its shaft just beyond the end, the end itself by its tip.
+
 - **Dimension side lines stay anchored when the dimension moves**: dragging a linear, angular, radius/Ø or sheet-
   dimension now only moves the dimension line and its label; the extension lines stay anchored on the part and
   grow/shrink to reach the new position. The change commits as a single undo step.

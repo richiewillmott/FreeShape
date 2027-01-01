@@ -639,14 +639,17 @@ class DrawingDoc:
         sec = v.get("type") == "section" and v.get("cut")
         if not sec and not bo:
             return self.shape
-        key = (id(self.shape), tuple(v["cut"]["p0"]) if sec else None, tuple(v["d"]) if sec else None,
-               json.dumps(bo, sort_keys=True))
+        key = (id(self.shape), json.dumps(v["cut"], sort_keys=True) if sec else None,
+               tuple(v["d"]) if sec else None, json.dumps(bo, sort_keys=True))
         cache = self.__dict__.setdefault("_cut_cache", {})
         hit = cache.get(v["id"])
         if hit is not None and hit[0] == key and hit[2] is self.shape:
             return hit[1]
         try:
-            shp = K.section_cut(self.shape, v["cut"]["p0"], v["d"]) if sec else self.shape
+            if sec and (v["cut"].get("path") or []):
+                shp = K.section_cut_path(self.shape, v["cut"]["path"], v["cut"]["pd"], v["d"])
+            else:
+                shp = K.section_cut(self.shape, v["cut"]["p0"], v["d"]) if sec else self.shape
         except Exception:
             shp = self.shape
         for b in bo:
@@ -834,21 +837,21 @@ class DrawingDoc:
                 return ch
         return "Z"
 
-    def add_section(self, parent, a, b, place, checkpoint=True):
-        """A section view cut along the line a-b (paper points) drawn on `parent`, placed at `place` (paper).
-        You look at the cut from the side the view is placed on; the cut faces are hatched."""
+    def _add_section(self, parent, uv_pts, cut, place, checkpoint=True):
+        """Create a section view for a cutting path given as uv points on `parent` (2+ points) and its stored
+        cut dict. The view direction is perpendicular to the path's longest segment (in the parent plane),
+        towards the side `place` is on; you look at the cut from that side and the cut faces are hatched."""
         r, u, pd = self.axes(parent)
-        ua, ub = self.from_paper(parent, a), self.from_paper(parent, b)
-        line = r * (ub[0] - ua[0]) + u * (ub[1] - ua[1])
-        if np.linalg.norm(line) < 1e-9:
+        pts3 = [r * float(q[0]) + u * float(q[1]) for q in uv_pts]
+        segs = [b - a for a, b in zip(pts3, pts3[1:])]
+        i = int(np.argmax([float(np.linalg.norm(s)) for s in segs])) if segs else 0
+        if not segs or np.linalg.norm(segs[i]) < 1e-9:
             raise ValueError("Draw the cutting line by clicking two different points")
-        line = _unit(line)
-        n = _unit(np.cross(line, pd))
-        mid = (np.asarray(a, float) + np.asarray(b, float)) / 2
+        n = _unit(np.cross(_unit(segs[i]), pd))
+        mid = (self.to_paper(parent, uv_pts[i]) + self.to_paper(parent, uv_pts[i + 1])) / 2
         w = np.asarray(place, float) - mid
         if float(np.asarray([n @ r, n @ u]) @ w) < 0:
             n = -n                                       # the viewer is on the side the view is placed on
-        p0 = r * ua[0] + u * ua[1]
         up = np.asarray(parent["up"], float)
         up = up - (up @ n) * n
         if np.linalg.norm(up) < 1e-6:
@@ -856,10 +859,12 @@ class DrawingDoc:
         if checkpoint:
             self.checkpoint()
         v = self.add_view(n, _unit(up), place, kind="section", parent=parent["id"], checkpoint=False)
-        v["cut"] = {"p0": [float(x) for x in p0]}
+        v["cut"] = cut
         v["letter"] = self.next_letter()
-        v["cut_line"] = {"a": [float(c) for c in ua], "b": [float(c) for c in ub],
+        v["cut_line"] = {"a": [float(c) for c in uv_pts[0]], "b": [float(c) for c in uv_pts[-1]],
                           "letter": v["letter"], "letter_h": TEXT_H * 1.4}
+        if len(uv_pts) > 2:
+            v["cut_line"]["pts"] = [[float(c) for c in q] for q in uv_pts]
         v["title_off"] = [0.0, 0.0]
         v["title_h"] = TEXT_H
         v["arrow_off"] = {"a": [0.0, 0.0], "b": [0.0, 0.0]}
@@ -870,6 +875,59 @@ class DrawingDoc:
                                                                             axis=0)).tolist()
         self.changed()
         return v
+
+    def add_section(self, parent, a, b, place, checkpoint=True):
+        """A section view cut along the line a-b (paper points, any angle) drawn on `parent`, placed at
+        `place` (paper). You look at the cut from the side the view is placed on; the cut faces are hatched."""
+        r, u, _pd = self.axes(parent)
+        ua, ub = self.from_paper(parent, a), self.from_paper(parent, b)
+        if np.linalg.norm(r * (ub[0] - ua[0]) + u * (ub[1] - ua[1])) < 1e-9:
+            raise ValueError("Draw the cutting line by clicking two different points")
+        p0 = r * ua[0] + u * ua[1]
+        return self._add_section(parent, [ua, ub], {"p0": [float(x) for x in p0]}, place, checkpoint)
+
+    def add_section_path(self, parent, pts, place, checkpoint=True):
+        """A complex (stepped / broken) section: a polyline of paper points drawn over `parent` (any mix of
+        horizontal, vertical and inclined segments), or taken from an open sheet-sketch polyline. Placed at
+        `place`: you look from that side, perpendicular to the path's longest segment. Two points make an
+        ordinary straight section."""
+        paper = []
+        for q in pts:
+            q = np.asarray(q, float)
+            if not paper or np.linalg.norm(q - paper[-1]) > 1e-9:
+                paper.append(q)
+        if len(paper) < 2:
+            raise ValueError("Draw the cutting line by clicking two different points")
+        if len(paper) == 2:
+            return self.add_section(parent, paper[0], paper[1], place, checkpoint)
+        r, u, pd = self.axes(parent)
+        uv_pts = [self.from_paper(parent, q) for q in paper]
+        pts3 = [r * float(q[0]) + u * float(q[1]) for q in uv_pts]
+        if any(np.linalg.norm(b - a) < 1e-9 for a, b in zip(pts3, pts3[1:])):
+            raise ValueError("Draw the cutting line by clicking two different points")
+
+        def _cross(a, b, c):
+            return float((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+
+        def _touch(a, b, p):                       # p on segment a-b (collinear and between)?
+            return abs(_cross(a, b, p)) < 1e-9 and min(a[0], b[0]) - 1e-9 <= p[0] <= max(a[0], b[0]) + 1e-9 \
+                and min(a[1], b[1]) - 1e-9 <= p[1] <= max(a[1], b[1]) + 1e-9
+
+        for a, b, c in zip(uv_pts, uv_pts[1:], uv_pts[2:]):
+            u, v = b - a, c - b
+            if abs(_cross(a, b, c)) < 1e-9 and float(u @ v) < 0:
+                raise ValueError("The section path folds back on itself — draw it as one open polyline")
+        for i in range(len(uv_pts) - 1):           # the path must be a simple open chain, never crossing itself
+            for j in range(i + 2, len(uv_pts) - 1):
+                a, b, c, d = uv_pts[i], uv_pts[i + 1], uv_pts[j], uv_pts[j + 1]
+                o1, o2, o3, o4 = _cross(a, b, c), _cross(a, b, d), _cross(c, d, a), _cross(c, d, b)
+                if (o1 * o2 < -1e-18 and o3 * o4 < -1e-18) or _touch(a, b, c) or _touch(a, b, d) \
+                        or _touch(c, d, a) or _touch(c, d, b):
+                    raise ValueError("The section path crosses itself — draw it as one open polyline")
+        cut = {"p0": [float(x) for x in pts3[0]],
+               "path": [[float(x) for x in p] for p in pts3],
+               "pd": [float(x) for x in pd]}
+        return self._add_section(parent, uv_pts, cut, place, checkpoint)
 
     def add_detail(self, parent, c, radius, place, factor=2.0, checkpoint=True):
         """An enlarged view of the circle (centre c, radius in paper mm) on `parent`, placed at `place`."""
@@ -1019,14 +1077,33 @@ class DrawingDoc:
         return float(h) if h else TEXT_H * 1.4
 
     def _cut_line_uv(self, v):
-        """The stored cutting line in the parent view's model coordinates ((a, b) as uv points), or None."""
+        """The stored cutting line's ends in the parent view's model coordinates ((a, b) as uv points), or None."""
+        pts = self._cut_line_uv_pts(v)
+        return (pts[0], pts[-1]) if pts else None
+
+    def _cut_line_uv_pts(self, v):
+        """All stored cutting-path points in the parent view's model coordinates (uv): the `pts` of a complex
+        section, else [a, b] of a straight one; None if no line is stored."""
         cl = v.get("cut_line")
         if cl is None:
             return None
+        pts = cl.get("pts")
+        if pts and len(pts) >= 2:
+            return [np.asarray(q, float) for q in pts]
         a, b = cl.get("a"), cl.get("b")
         if a is None or b is None:
             return None
-        return np.asarray(a, float), np.asarray(b, float)
+        return [np.asarray(a, float), np.asarray(b, float)]
+
+    def cut_line_paper_pts(self, v):
+        """All cutting-path points as paper points (plus letter and its height), or None if no line is stored."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv_pts(v)
+        if parent is None or uv is None:
+            return None
+        cl = v.get("cut_line") or {}
+        return [self.to_paper(parent, q) for q in uv], \
+            (cl.get("letter") or v.get("letter") or "A"), float(cl.get("letter_h") or TEXT_H * 1.4)
 
     def cut_line_paper(self, v):
         """The cutting line as paper points, the letter and its paper height; None if no line is stored."""
@@ -1082,16 +1159,22 @@ class DrawingDoc:
         return (x0 + x1) / 2 + float(off[0]), y0 - 6 + float(off[1]), h, text
 
     def sync_cut_line(self, v):
-        """Recompute the 3D cut (p0) from the stored line so moving the line moves the cut plane.
-        The view direction `d` is left as is."""
+        """Recompute the 3D cut from the stored line so moving the line moves the cut plane (for a complex
+        section, the whole path). The view direction `d` is left as is."""
         parent = self.view(v.get("parent"))
-        uv = self._cut_line_uv(v)
+        uv = self._cut_line_uv_pts(v)
         if parent is None or uv is None:
             return
-        r, u, _pd = self.axes(parent)
-        a = uv[0]
-        p0 = r * a[0] + u * a[1]
-        v["cut"] = {"p0": [float(x) for x in p0]}
+        r, u, pd = self.axes(parent)
+        pts3 = [r * float(q[0]) + u * float(q[1]) for q in uv]
+        cl = v.get("cut_line") or {}
+        cl["a"], cl["b"] = [float(c) for c in uv[0]], [float(c) for c in uv[-1]]
+        if len(uv) > 2 or cl.get("pts"):
+            v["cut"] = {"p0": [float(x) for x in pts3[0]],
+                        "path": [[float(x) for x in p] for p in pts3],
+                        "pd": [float(x) for x in pd]}
+        else:
+            v["cut"] = {"p0": [float(x) for x in pts3[0]]}
 
     def section_title_text(self, v):
         """The SECTION title, either the stored override or derived from the letter."""
@@ -1957,7 +2040,10 @@ class DrawingDoc:
                     mid = (np.asarray(A) + np.asarray(B)) / 2 + np.array([-rd[1], rd[0]]) * 0.8
                     out.append(("text", "BEND", v["id"], tuple(mid), lab, 2.5, ang, "center", "bottom"))
         if v.get("type") == "section" and v.get("cut"):
-            self._hatch_items(out, v, T)
+            if (v["cut"].get("path") or []):
+                self._section_path_hatch_items(out, v, T)
+            else:
+                self._hatch_items(out, v, T)
         for bo in v.get("breakouts") or []:
             self._breakout_hatch_items(out, v, T, bo)
             for run in self.breakout_boundary_runs(v, bo):
@@ -1997,6 +2083,36 @@ class DrawingDoc:
             off = spacing * (0.5 if i % 3 == 2 else 0.0)
             for f in fs:
                 for P, Q in K.hatch_segments(f, np.asarray(p0) + across * off, along, across, spacing):
+                    out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
+
+    def _section_path_hatch_items(self, out, v, T):
+        """Hatch a complex section's cut faces (one per path segment plane): 45° lines in the section view,
+        lifted onto each face's plane so an inclined segment's hatch still lands at 45° on the paper."""
+        r, u, d = self.axes(v)
+        spacing = 2.5 / self.view_scale(v)                   # 2.5 mm apart on the paper, whatever the scale
+        path, pd = v["cut"]["path"], np.asarray(v["cut"]["pd"], float)
+        try:
+            groups = K.section_faces_path(self.view_shape(v), path, pd, d)
+        except Exception:
+            return
+        for i, fs in enumerate(groups):
+            along2 = _unit(r + u) if i % 2 == 0 else _unit(r - u)      # 45° in the section view
+            across2 = _unit(np.cross(d, along2))
+            off = spacing * (0.5 if i % 3 == 2 else 0.0)
+            for f in fs:
+                pl = K.planar_face_plane(f)
+                if pl is None:
+                    continue
+                m, denom = _unit(np.asarray(pl.normal, float)), float(np.asarray(pl.normal, float) @ d)
+                if abs(denom) < 1e-6:
+                    continue                                           # edge-on connecting plane: no area
+
+                def lift(w, m=m, denom=denom):
+                    return w - d * (float(w @ m) / denom)              # in the face plane, projecting to w
+
+                along, across = lift(along2), lift(across2)
+                origin = np.asarray(pl.origin, float) + across * off
+                for P, Q in K.hatch_segments(f, origin, along, across, spacing * float(np.linalg.norm(across))):
                     out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
 
     def _silhouette_tris(self, v):
@@ -2153,26 +2269,33 @@ class DrawingDoc:
         nd = _unit(pd_uv)
         ld = np.array([-nd[1], nd[0]])
         cl = sec.get("cut_line")
-        A = B = P0 = None
+        P0 = None
         if cl is not None:
-            a_uv, b_uv = np.asarray(cl["a"], float), np.asarray(cl["b"], float)
-            A = self.to_paper(parent, a_uv)
-            B = self.to_paper(parent, b_uv)
-            P0 = A
+            PTS = [self.to_paper(parent, q) for q in self._cut_line_uv_pts(sec)]
+            P0 = PTS[0]
         else:
             P0 = self.to_paper(parent, self.project(parent, sec["cut"]["p0"]))
             x0, y0, x1, y1 = self.view_box(parent)
             corners = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) - P0
             ts = corners @ ld
             t0, t1 = float(ts.min()) - 5.0, float(ts.max()) + 5.0
-            A, B = P0 + ld * t0, P0 + ld * t1
+            PTS = [P0 + ld * t0, P0 + ld * t1]
+        A, B = PTS[0], PTS[-1]
         owner = parent["id"]
-        out.append(("line", "CUT", owner, tuple(A), tuple(B)))
+        for P, Q in zip(PTS, PTS[1:]):
+            out.append(("line", "CUT", owner, tuple(P), tuple(Q)))
+        for i, P in enumerate(PTS):                      # thick marks at the bends of a complex section
+            if 0 < i < len(PTS) - 1:
+                for Q in (PTS[i - 1], PTS[i + 1]):
+                    d = _unit(np.asarray(Q, float) - P)
+                    out.append(("line", "CUT_THICK", owner, tuple(P), tuple(P + d * 6.0)))
         letter = (cl.get("letter") if cl else None) or sec.get("letter") or "A"
         letter_h = float(cl.get("letter_h") if cl else 0.0) or TEXT_H * 1.4
         arrow_off = sec.get("arrow_off") or {}
         letter_off = sec.get("letter_off") or {}
-        for key, E, inward in (("a", A, ld), ("b", B, -ld)):
+        ends = (("a", A, _unit(PTS[1] - PTS[0])), ("b", B, _unit(PTS[-2] - PTS[-1]))) if len(PTS) > 1 else \
+            (("a", A, ld), ("b", B, -ld))
+        for key, E, inward in ends:
             ao = np.asarray(arrow_off.get(key) or [0.0, 0.0], float)
             lo = np.asarray(letter_off.get(key) or [0.0, 0.0], float)
             out.append(("line", "CUT_THICK", owner, tuple(E), tuple(E + inward * 6.0)))

@@ -1226,6 +1226,7 @@ class DrawingController:
         self._ax_mode = "circle"
         self._ax_drag = None       # dragging a centre line's end to adjust its length: {"id", "start", "u", ...}
         self._bo = None            # broken-out section being drawn/edited: {"phase", "view", "kind", "pts", ...}
+        self._sec_place = False    # a complex section's path (from a sheet sketch) is waiting for its placement click
         self._dim_orient = None    # "h"/"v" forced with H/V while placing a linear dimension (None = by placement)
         self._dim_mode_orient = None   # "h"/"v" picked from the Dimension button's menu: stays for this tool visit
         self._dim_mode = None          # "ang" when the Angular entry was picked: only two edges at an angle count
@@ -1572,6 +1573,7 @@ class DrawingController:
             self._bo_abort()             # leaving the tool (Esc, another tool…) cancels the section, unchanged
         self.tool = tool
         self._picks = []
+        self._sec_place = False
         self._sk_picks = []
         self._ax_picks = []
         if tool == "axis":
@@ -1591,8 +1593,9 @@ class DrawingController:
             "note": "Note: click where the note should go.",
             "projected": "Projected view: click the view to project from.",
             "place": "Click on the sheet to place the view. Esc to cancel.",
-            "section": "Section view: click two points on a view for the cutting line (it snaps level / upright), "
-                       "then click beside it to place the section — you look from that side.",
+            "section": "Section view: click two points on a view for the cutting line (horizontal, vertical or inclined "
+                       "at any angle; it snaps level / upright when nearly so), then click beside it to place the "
+                       "section — you look from that side.",
             "detail": "Detail view: click the middle of the area to enlarge, click again for the circle's size, "
                       "then click where the enlarged view goes.",
             "balloon": "Balloon: click a part in a view, then click where its numbered balloon goes.",
@@ -1935,13 +1938,16 @@ class DrawingController:
                     best = (d, f"arrow_{key}")
             if best is not None:
                 return v, best[1]
-            # the chain line A->B
-            AB = B - A
-            L2 = float(AB @ AB)
-            if L2 > 1e-18:
-                t = float(np.clip(((P - A) @ AB) / L2, 0.0, 1.0))
-                if float(np.linalg.norm(A + AB * t - P)) <= tol:
-                    return v, "line"
+            # the chain line (every segment of a complex section's path)
+            got = doc.cut_line_paper_pts(v)
+            chain = got[0] if got else [A, B]
+            for X, Y in zip(chain, chain[1:]):
+                AB = Y - X
+                L2 = float(AB @ AB)
+                if L2 > 1e-18:
+                    t = float(np.clip(((P - X) @ AB) / L2, 0.0, 1.0))
+                    if float(np.linalg.norm(X + AB * t - P)) <= tol:
+                        return v, "line"
         return None
 
     def _view_at(self, P, pad=8.0):
@@ -2176,9 +2182,13 @@ class DrawingController:
                                   "start_off": list((v.get(store) or {}).get(key) or [0.0, 0.0]),
                                   "snap": doc._snapshot(), "moved": False}
                 elif kind in ("line", "a", "b"):
+                    cl = v.get("cut_line") or {}
+                    start_pts = [list(map(float, q)) for q in (cl.get("pts") or
+                                 [cl.get("a") or [0.0, 0.0], cl.get("b") or [0.0, 0.0]])]
                     self._drag = {"id": v["id"], "cut_line": kind, "start": P,
-                                  "start_a_uv": list((v.get("cut_line") or {}).get("a") or [0.0, 0.0]),
-                                  "start_b_uv": list((v.get("cut_line") or {}).get("b") or [0.0, 0.0]),
+                                  "start_a_uv": list(cl.get("a") or [0.0, 0.0]),
+                                  "start_b_uv": list(cl.get("b") or [0.0, 0.0]),
+                                  "start_pts_uv": start_pts,
                                   "snap": doc._snapshot(), "moved": False}
                 else:
                     self._drag = None
@@ -2332,18 +2342,18 @@ class DrawingController:
                 parent = doc.view(v.get("parent"))
                 cl = v.get("cut_line")
                 if parent is not None and cl is not None:
+                    start_pts = [np.asarray(q, float) for q in d.get("start_pts_uv") or
+                                 [d["start_a_uv"], d["start_b_uv"]]]
                     if kind == "line":
-                        delta = P - d["start"]
-                        s = doc.view_scale(parent)
-                        delta_uv = delta / s
-                        cl["a"] = (np.asarray(d["start_a_uv"], float) + delta_uv).tolist()
-                        cl["b"] = (np.asarray(d["start_b_uv"], float) + delta_uv).tolist()
+                        delta_uv = (P - d["start"]) / doc.view_scale(parent)
+                        start_pts = [q + delta_uv for q in start_pts]
                     elif kind == "a":
-                        uv = doc.from_paper(parent, P)
-                        cl["a"] = [float(uv[0]), float(uv[1])]
+                        start_pts[0] = np.asarray(doc.from_paper(parent, P), float)
                     elif kind == "b":
-                        uv = doc.from_paper(parent, P)
-                        cl["b"] = [float(uv[0]), float(uv[1])]
+                        start_pts[-1] = np.asarray(doc.from_paper(parent, P), float)
+                    cl["a"], cl["b"] = [float(c) for c in start_pts[0]], [float(c) for c in start_pts[-1]]
+                    if len(start_pts) > 2 or cl.get("pts"):
+                        cl["pts"] = [[float(c) for c in q] for q in start_pts]
                     doc.sync_cut_line(v)
                     d["moved"] = True
                     doc.dirty = True
@@ -2695,6 +2705,7 @@ class DrawingController:
             m.addAction("Delete view", lambda: doc.delete([oid]))
         elif s is not None:
             m.addAction(icon("sketch", 16), tr("Edit sketch"), lambda: self.edit(oid))
+            m.addAction(icon("section_view", 16), "Section view…", lambda: self.start_section())
             m.addAction(icon("dim", 16), tr("Dimension"), lambda: self.set_tool("dim"))
             m.addAction(tr("Delete sketch"), lambda: doc.delete([oid]))
         elif a is not None:
@@ -3429,6 +3440,20 @@ class DrawingController:
         if doc is None or P is None:
             return
         P = np.asarray(P, float)
+        if self.tool == "section" and getattr(self, "_sec_place", False):
+            # a complex section's path is already drawn (from a sheet sketch): this click places it,
+            # and the side it is placed on is the side you look from
+            parent = doc.view(self._picks[0]["view"]) if self._picks else None
+            pts = [pk["xy"] for pk in self._picks]
+            try:
+                v = doc.add_section_path(parent, pts, P)
+            except ValueError as ex:
+                self.flash(str(ex))
+                self.set_tool("select")
+                return
+            self.selection = [v["id"]]
+            self.set_tool("select")
+            return
         if not self._picks:
             # a cutting line usually starts just outside the part, so a click near a view counts
             v = self._view_at(P, pad=2) or (self._view_at(P, pad=30) if self.tool == "section" else None)
@@ -3468,7 +3493,18 @@ class DrawingController:
         pen = QPen(ACCENT, 1.6 / z, Qt.DashDotLine)
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
-        if self.tool == "section":
+        if self.tool == "section" and getattr(self, "_sec_place", False) and len(self._picks) >= 2:
+            pts = [np.asarray(pk["xy"], float) for pk in self._picks]
+            for X, Y in zip(pts, pts[1:]):
+                p.drawLine(QPointF(*X), QPointF(*Y))
+            i = int(np.argmax([float(np.linalg.norm(Y - X)) for X, Y in zip(pts, pts[1:])]))
+            d = pts[i + 1] - pts[i]
+            n = np.array([-d[1], d[0]]) / max(np.linalg.norm(d), 1e-9)
+            if (np.asarray(P) - (pts[i] + pts[i + 1]) / 2) @ n < 0:
+                n = -n
+            for e in (pts[0], pts[-1]):                # arrows: you look from the side the view is placed on
+                p.drawLine(QPointF(*(e + n * 8)), QPointF(*e))
+        elif self.tool == "section":
             b = self._section_end(P) if len(self._picks) == 1 else self._picks[1]["xy"]
             p.drawLine(QPointF(*a), QPointF(*b))
             if len(self._picks) == 2:
@@ -3483,6 +3519,111 @@ class DrawingController:
             p.drawEllipse(QPointF(*a), r, r)
             if len(self._picks) == 2:
                 p.drawEllipse(QPointF(*P), r * 2, r * 2)          # where the enlarged (2×) view will go
+
+    def start_section(self):
+        """The Section view button/menu: a selected (or the only) sheet sketch that is an open polyline
+        becomes the cutting path — then click where the section goes, and that side is the side you look
+        from. With no such sketch, the straight cutting-line tool starts as before (any angle)."""
+        doc = self.doc
+        if doc is None:
+            return
+        sid = next((s for s in self.selection if doc.sketch(s)), None)
+        explicit = sid is not None
+        if sid is None and len(getattr(doc, "sketches", []) or []) == 1:
+            sid = doc.sketches[0]["id"]
+        if sid is not None and self._start_section_from_sketch(sid, explicit):
+            return
+        if explicit:
+            return                                       # the sketch was selected but isn't a usable path
+        self.set_tool("section")
+
+    def _start_section_from_sketch(self, sid, loud=True):
+        """Begin a complex section along the open polyline of sheet sketch `sid`, over the view under it:
+        store its points as the tool's picks in placement mode (nothing is cut until the placement click)."""
+        doc = self.doc
+        entry = doc.sketch(sid) if doc is not None else None
+        if entry is None:
+            return False
+        pts, err = self._sketch_polyline(entry)
+        if err is not None:
+            if loud:
+                QMessageBox.information(self.w, "FreeShape", tr(err))
+            return False
+        cen = np.mean(pts, axis=0)
+        cand = []
+        for v in doc.views:
+            if v.get("type") == "iso":
+                continue
+            b = doc.view_box(v)
+            if b[0] - 5 <= cen[0] <= b[2] + 5 and b[1] - 5 <= cen[1] <= b[3] + 5:
+                cand.append(v)
+        if not cand:                                     # centre outside every view: any point over one counts
+            for v in doc.views:
+                if v.get("type") == "iso":
+                    continue
+                b = doc.view_box(v)
+                if any(b[0] - 5 <= q[0] <= b[2] + 5 and b[1] - 5 <= q[1] <= b[3] + 5 for q in pts):
+                    cand.append(v)
+        if not cand:
+            if loud:
+                QMessageBox.information(self.w, "FreeShape", tr(
+                    "Draw the sketch over a view — the section is cut in that view."))
+            return False
+        v = min(cand, key=lambda vv: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(doc.view_box(vv)))
+        self.set_tool("section")
+        self._picks = [{"view": v["id"], "xy": pts[0]}] + [{"xy": q} for q in pts[1:]]
+        self._sec_place = True
+        self.hint = "Section view: click where the section goes — you look at it from that side. Esc to cancel."
+        self.canvas.update()
+        return True
+
+    @staticmethod
+    def _sketch_polyline(entry):
+        """The open polyline (paper points) chained from a sheet sketch's straight lines, or (None, why not):
+        a section path must be one continuous open chain — not a closed loop, not branching, not broken."""
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+        skip = sk.helper_ids()
+        segs = []
+        for eid, e in sk.entities.items():
+            if e.get("type") != "line" or eid in skip or e.get("construction"):
+                continue
+            if e.get("p1") not in sk.points or e.get("p2") not in sk.points:
+                continue
+            a, b = sk.P(e["p1"]) + off, sk.P(e["p2"]) + off
+            if np.linalg.norm(b - a) > 1e-9:
+                segs.append((a, b))
+        if not segs:
+            return None, "Draw an open polyline on the sheet over a view, close the sketch, select it, " \
+                         "then click Section view."
+        a0, b0 = segs.pop(0)
+        pts = [a0, b0]
+        while segs:
+            end = pts[-1]
+            j = min(range(len(segs)), key=lambda k: min(np.linalg.norm(segs[k][0] - end),
+                                                       np.linalg.norm(segs[k][1] - end)))
+            a, b = segs[j]
+            da, db = float(np.linalg.norm(a - end)), float(np.linalg.norm(b - end))
+            if min(da, db) > 1e-4:
+                return None, "That sketch is not one continuous polyline — its lines must all join " \
+                             "end to end. Fix the sketch, then click Section view again."
+            segs.pop(j)
+            pts.append(b if da <= db else a)
+        if np.linalg.norm(pts[-1] - pts[0]) <= 1e-4:
+            return None, "That sketch is a closed loop — a section path is an open polyline " \
+                         "(draw it without closing it back to the start)."
+        clean = []
+        for i, q in enumerate(pts):                      # drop collinear points along a straight run
+            if 0 < i < len(pts) - 1:
+                v1, v2 = q - pts[i - 1], pts[i + 1] - q
+                if abs(float(v1[0] * v2[1] - v1[1] * v2[0])) <= 1e-9 * np.linalg.norm(v1) * np.linalg.norm(v2) \
+                        and float(v1 @ v2) > 0:
+                    continue
+            clean.append(q)
+        if len(clean) < 2:
+            return None, "Draw an open polyline on the sheet over a view, close the sketch, select it, " \
+                         "then click Section view."
+        return clean, None
 
     # ------------------------------------------------------------------ broken-out section tool
     def start_breakout(self, kind="rect", vid=None, bid=None, contour=None):
