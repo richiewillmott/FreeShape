@@ -1885,7 +1885,8 @@ class DrawingController:
         return None
 
     def _cut_line_hit(self, x, y):
-        """(section view, kind) for the cut line on its parent — kind in 'line' | 'a' | 'b' | 'letter'."""
+        """(section view, kind) for the cut line on its parent — kind in
+        'line' | 'a' | 'b' | 'letter_a' | 'letter_b' | 'arrow_a' | 'arrow_b'."""
         doc = self.doc
         P = self.canvas.to_paper(x, y)
         tol = 5.0 / self.canvas.z
@@ -1896,26 +1897,34 @@ class DrawingController:
             parent = doc.view(v.get("parent"))
             if parent is None:
                 continue
+            tail = doc.cut_line_tail(v)
             paper = doc.cut_line_paper(v)
-            if paper is None:
+            if tail is None or paper is None:
                 continue
             A, B, letter, letter_h = paper
-            pd_uv = doc.project(parent, np.asarray(v["d"], float))
-            if np.linalg.norm(pd_uv) < 1e-9:
-                continue
-            nd = DW._unit(pd_uv)
+            nd = tail["a"]["nd"]
             ld = np.array([-nd[1], nd[0]])
-            # letter at each end: box around the letter drawn at tail + nd * 1.5
-            for E, inward in ((A, ld), (B, -ld)):
-                tail = E + nd * 8.0
-                lp = tail + nd * 1.5
-                w = max(len(letter) * letter_h * 0.62 / 2 + 2.0, 2.0)
-                h = letter_h * 1.3 + tol
-                dx = abs(float((P - lp) @ nd))
-                if dx <= h and abs(float((P - lp) @ ld)) <= w:
-                    d = 0.0
-                    if best is None or d < best[0]:
-                        best = (d, v, "letter")
+            # letters at each end (dist 0 — they win over everything)
+            for E, key in ((A, "a"), (B, "b")):
+                t = tail[key]
+                lp = t["letter_pos"]
+                w = max(len(letter) * letter_h * 0.62 / 2 + 1.5, 2.0)
+                if abs(float((P - lp) @ ld)) <= w and 0.0 <= float((P - lp) @ nd) <= letter_h + 1.5:
+                    if best is None:
+                        best = (0.0, v, f"letter_{key}")
+            # arrows at each end (tail segment + arrowhead); dist 0.5 so the glyph wins
+            for key in ("a", "b"):
+                t = tail[key]
+                tip, th = t["arrow_tip"], t["tail"]
+                AB = th - tip
+                L2 = float(AB @ AB)
+                if L2 > 1e-18:
+                    tt = float(np.clip(((P - tip) @ AB) / L2, 0.0, 1.0))
+                    d = float(np.linalg.norm(tip + AB * tt - P))
+                else:
+                    d = float(np.linalg.norm(tip - P))
+                if d <= tol + 1.5 and (best is None or d < best[0]):
+                    best = (d, v, f"arrow_{key}")
             # end handles (the two end points of the chain line)
             for E, kind in ((A, "a"), (B, "b")):
                 d = float(np.linalg.norm(P - E))
@@ -2156,7 +2165,13 @@ class DrawingController:
             if cl_hit is not None:
                 v, kind = cl_hit
                 self.selection = [v["id"]]
-                if kind in ("line", "a", "b"):
+                if kind.startswith("letter_") or kind.startswith("arrow_"):
+                    key = kind.split("_", 1)[1]
+                    store = "letter_off" if kind.startswith("letter_") else "arrow_off"
+                    self._drag = {"id": v["id"], "cut_line": kind, "start": P,
+                                  "start_off": list((v.get(store) or {}).get(key) or [0.0, 0.0]),
+                                  "snap": doc._snapshot(), "moved": False}
+                elif kind in ("line", "a", "b"):
                     self._drag = {"id": v["id"], "cut_line": kind, "start": P,
                                   "start_a_uv": list((v.get("cut_line") or {}).get("a") or [0.0, 0.0]),
                                   "start_b_uv": list((v.get("cut_line") or {}).get("b") or [0.0, 0.0]),
@@ -2298,19 +2313,31 @@ class DrawingController:
         if d.get("cut_line"):
             v = doc.view(d["id"])
             if v is not None:
+                kind = d["cut_line"]
+                if kind.startswith("letter_") or kind.startswith("arrow_"):
+                    key = kind.split("_", 1)[1]
+                    store = "letter_off" if kind.startswith("letter_") else "arrow_off"
+                    off = v.get(store) or {}
+                    off[key] = (np.asarray(d["start_off"], float) + (P - d["start"])).tolist()
+                    v[store] = off
+                    d["moved"] = True
+                    doc.dirty = True
+                    doc.changed(notify=False)
+                    self.canvas.update()
+                    return
                 parent = doc.view(v.get("parent"))
                 cl = v.get("cut_line")
                 if parent is not None and cl is not None:
-                    if d["cut_line"] == "line":
+                    if kind == "line":
                         delta = P - d["start"]
                         s = doc.view_scale(parent)
                         delta_uv = delta / s
                         cl["a"] = (np.asarray(d["start_a_uv"], float) + delta_uv).tolist()
                         cl["b"] = (np.asarray(d["start_b_uv"], float) + delta_uv).tolist()
-                    elif d["cut_line"] == "a":
+                    elif kind == "a":
                         uv = doc.from_paper(parent, P)
                         cl["a"] = [float(uv[0]), float(uv[1])]
-                    elif d["cut_line"] == "b":
+                    elif kind == "b":
                         uv = doc.from_paper(parent, P)
                         cl["b"] = [float(uv[0]), float(uv[1])]
                     doc.sync_cut_line(v)
@@ -2507,7 +2534,7 @@ class DrawingController:
             self._edit_section(title_hit)
             return
         cl_hit = self._cut_line_hit(x, y)
-        if cl_hit is not None and cl_hit[1] == "letter":
+        if cl_hit is not None and (cl_hit[1].startswith("letter_") or cl_hit[1].startswith("arrow_")):
             self._edit_section(cl_hit[0])
             return
         h = self._hit(x, y)

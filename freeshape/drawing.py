@@ -862,6 +862,8 @@ class DrawingDoc:
                           "letter": v["letter"], "letter_h": TEXT_H * 1.4}
         v["title_off"] = [0.0, 0.0]
         v["title_h"] = TEXT_H
+        v["arrow_off"] = {"a": [0.0, 0.0], "b": [0.0, 0.0]}
+        v["letter_off"] = {"a": [0.0, 0.0], "b": [0.0, 0.0]}
         v["hidden"] = False
         v["scale"] = parent.get("scale")
         v["o"] = (np.asarray(place, float) - self.view_scale(v) * np.mean(self.model_extent(v["d"], v["up"]),
@@ -1036,6 +1038,36 @@ class DrawingDoc:
         cl = v.get("cut_line") or {}
         return self.to_paper(parent, a), self.to_paper(parent, b), \
             (cl.get("letter") or v.get("letter") or "A"), float(cl.get("letter_h") or TEXT_H * 1.4)
+
+    def cut_line_tail(self, v):
+        """Per-end arrow/letter tail geometry for a stored cut line: (letter, letter_h, nd, arrow_off, letter_off,
+        tail, thick_start, thick_end, arrow_tip, letter_pos) for 'a' and 'b', or None.
+        tail/letter_pos are paper points the arrow segment and the letter are drawn around."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv(v)
+        if parent is None or uv is None:
+            return None
+        A, B, letter, letter_h = self.cut_line_paper(v)
+        if A is None:
+            return None
+        pd_uv = self.project(parent, np.asarray(v["d"], float))
+        if np.linalg.norm(pd_uv) < 1e-9:
+            return None
+        nd = _unit(pd_uv)
+        arrow_off = v.get("arrow_off") or {}
+        letter_off = v.get("letter_off") or {}
+        out = {}
+        for key, E in (("a", A), ("b", B)):
+            ao = np.asarray(arrow_off.get(key) or [0.0, 0.0], float)
+            lo = np.asarray(letter_off.get(key) or [0.0, 0.0], float)
+            tail = E + nd * 8.0 + ao
+            thick_end = E + nd * ARROW_L + ao
+            arrow_tip = E + ao
+            letter_pos = E + nd * (8.0 + 1.5) + lo
+            out[key] = {"tail": tail, "thick_end": thick_end, "arrow_tip": arrow_tip,
+                        "letter_pos": letter_pos, "nd": nd, "letter": letter,
+                        "letter_h": letter_h}
+        return out
 
     def _section_center_paper(self, v):
         x0, y0, x1, y1 = self.view_box(v)
@@ -1766,13 +1798,15 @@ class DrawingDoc:
         cv = self.curves(v)
         bends = (self.source or {}).get("bends") if (self.source or {}).get("flat") else None
         kids = [(c["type"], c.get("letter"), c.get("cut"), c["d"], c.get("detail"),
-                 c.get("cut_line"), c.get("title_off"), c.get("title_h"), c.get("title_text"))
+                 c.get("cut_line"), c.get("title_off"), c.get("title_h"), c.get("title_text"),
+                 c.get("arrow_off"), c.get("letter_off"))
                 for c in self.views if c.get("parent") == v["id"] and c.get("type") in ("section", "detail")]
         return (id(self.view_shape(v)), id(cv), tuple(v["d"]), tuple(v["up"]), tuple(v["o"]), self.view_scale(v),
                 bool(v.get("hidden")), bool(v.get("tangent")), bool(v.get("centre_marks", True)), self.view_title(v),
                 json.dumps(bends) if bends else "", json.dumps(kids), json.dumps(v.get("detail")),
                 json.dumps(v.get("cut")), json.dumps(v.get("breakouts") or []),
-                json.dumps(v.get("cut_line")), json.dumps(v.get("title_off")), v.get("title_h"), v.get("title_text"))
+                json.dumps(v.get("cut_line")), json.dumps(v.get("title_off")), v.get("title_h"), v.get("title_text"),
+                json.dumps(v.get("arrow_off")), json.dumps(v.get("letter_off")))
 
     # items: (kind, layer, owner, ...) — kinds: line (p0, p1) · arc (c, r, a0deg, a1deg) · circle (c, r) ·
     #        poly (pts) · tri (p0, p1, p2) filled · text (pos, text, height, angle_deg, halign, valign)
@@ -2136,12 +2170,16 @@ class DrawingDoc:
         out.append(("line", "CUT", owner, tuple(A), tuple(B)))
         letter = (cl.get("letter") if cl else None) or sec.get("letter") or "A"
         letter_h = float(cl.get("letter_h") if cl else 0.0) or TEXT_H * 1.4
-        for E, inward in ((A, ld), (B, -ld)):
+        arrow_off = sec.get("arrow_off") or {}
+        letter_off = sec.get("letter_off") or {}
+        for key, E, inward in (("a", A, ld), ("b", B, -ld)):
+            ao = np.asarray(arrow_off.get(key) or [0.0, 0.0], float)
+            lo = np.asarray(letter_off.get(key) or [0.0, 0.0], float)
             out.append(("line", "CUT_THICK", owner, tuple(E), tuple(E + inward * 6.0)))
-            tail = E + nd * 8.0                         # arrow from the viewer's side onto the line
-            out.append(("line", "CUT_THICK", owner, tuple(tail), tuple(E + nd * ARROW_L)))
-            self._arrow(out, owner, tuple(E), -nd)
-            out.append(("text", "NOTE", owner, tuple(tail + nd * 1.5), letter, letter_h, 0.0,
+            tail = E + nd * 8.0 + ao                       # arrow from the viewer's side onto the line
+            out.append(("line", "CUT_THICK", owner, tuple(tail), tuple(E + nd * ARROW_L + ao)))
+            self._arrow(out, owner, tuple(E + ao), -nd)
+            out.append(("text", "NOTE", owner, tuple(E + nd * (8.0 + 1.5) + lo), letter, letter_h, 0.0,
                         "center", "bottom" if nd[1] >= 0 else "top"))
 
     def _detail_items(self, out, v):
