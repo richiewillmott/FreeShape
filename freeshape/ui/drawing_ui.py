@@ -1886,11 +1886,15 @@ class DrawingController:
 
     def _cut_line_hit(self, x, y):
         """(section view, kind) for the cut line on its parent — kind in
-        'line' | 'a' | 'b' | 'letter_a' | 'letter_b' | 'arrow_a' | 'arrow_b'."""
+        'line' | 'a' | 'b' | 'letter_a' | 'letter_b' | 'arrow_a' | 'arrow_b'.
+
+        Priority per section (topmost first): the letter glyphs, then the line's end handles, then the
+        arrow shafts, then the chain line itself. The ends must outrank the arrows and the line: by
+        default the arrow tip sits exactly on the end point (and the line passes through it), so a plain
+        nearest-distance contest would hand every grab at an end to the arrow or the whole line."""
         doc = self.doc
         P = self.canvas.to_paper(x, y)
         tol = 5.0 / self.canvas.z
-        best = None   # (dist, v, kind)
         for v in reversed(doc.views):
             if v.get("type") != "section":
                 continue
@@ -1903,16 +1907,20 @@ class DrawingController:
                 continue
             A, B, letter, letter_h = paper
             nd = tail["a"]["nd"]
-            ld = np.array([-nd[1], nd[0]])
-            # letters at each end (dist 0 — they win over everything)
-            for E, key in ((A, "a"), (B, "b")):
-                t = tail[key]
-                lp = t["letter_pos"]
+            # letters at each end: the glyph is drawn upright (angle 0, centred) from letter_pos —
+            # va=bottom (glyph above the anchor) when nd points up, else va=top (glyph below it)
+            dy_lo, dy_hi = ((-1.5, letter_h + 1.5) if nd[1] >= 0 else (-(letter_h + 1.5), 1.5))
+            for key in ("a", "b"):
+                lp = tail[key]["letter_pos"]
                 w = max(len(letter) * letter_h * 0.62 / 2 + 1.5, 2.0)
-                if abs(float((P - lp) @ ld)) <= w and 0.0 <= float((P - lp) @ nd) <= letter_h + 1.5:
-                    if best is None:
-                        best = (0.0, v, f"letter_{key}")
-            # arrows at each end (tail segment + arrowhead); dist 0.5 so the glyph wins
+                if abs(float(P[0] - lp[0])) <= w and dy_lo <= float(P[1] - lp[1]) <= dy_hi:
+                    return v, f"letter_{key}"
+            # end handles (the two end points of the chain line)
+            d, kind = min((float(np.linalg.norm(P - E)), k) for E, k in ((A, "a"), (B, "b")))
+            if d <= tol + 1.5:
+                return v, kind
+            # arrows at each end (tail segment + arrowhead)
+            best = None
             for key in ("a", "b"):
                 t = tail[key]
                 tip, th = t["arrow_tip"], t["tail"]
@@ -1924,21 +1932,17 @@ class DrawingController:
                 else:
                     d = float(np.linalg.norm(tip - P))
                 if d <= tol + 1.5 and (best is None or d < best[0]):
-                    best = (d, v, f"arrow_{key}")
-            # end handles (the two end points of the chain line)
-            for E, kind in ((A, "a"), (B, "b")):
-                d = float(np.linalg.norm(P - E))
-                if d <= tol + 1.5 and (best is None or d < best[0]):
-                    best = (d, v, kind)
+                    best = (d, f"arrow_{key}")
+            if best is not None:
+                return v, best[1]
             # the chain line A->B
             AB = B - A
             L2 = float(AB @ AB)
             if L2 > 1e-18:
                 t = float(np.clip(((P - A) @ AB) / L2, 0.0, 1.0))
-                d = float(np.linalg.norm(A + AB * t - P))
-                if d <= tol and (best is None or d < best[0]):
-                    best = (d, v, "line")
-        return (best[1], best[2]) if best else None
+                if float(np.linalg.norm(A + AB * t - P)) <= tol:
+                    return v, "line"
+        return None
 
     def _view_at(self, P, pad=8.0):
         doc = self.doc
@@ -2509,7 +2513,18 @@ class DrawingController:
         if self.tool in ("place", "projected", "note", "section", "detail", "balloon", "breakout"):
             self.canvas.update()
             return
-        h = self._hit(x, y)
+        # a section's title and cutting-line letters/arrows/ends can sit just outside the parent view's
+        # box, where _hit (view boxes) misses them; they drag like a view, so they get the move cursor too
+        h = None
+        if self.tool == "select":
+            title_hit = self._section_title_hit(x, y)
+            cl_hit = None if title_hit is not None else self._cut_line_hit(x, y)
+            if title_hit is not None:
+                h = title_hit["id"]
+            elif cl_hit is not None:
+                h = cl_hit[0]["id"]
+        if h is None:
+            h = self._hit(x, y)
         if h != self.hover_id:
             self.hover_id = h
             self.canvas.update()
