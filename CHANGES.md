@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Open model from a drawing view's menu**: right-click a model view in a drawing and *Open model* (the first row, above *View properties…*)
+  switchs to the linked Part Studio or Assembly — the tab showing it, or its file if it isn't open. A drawing with no model behind it
+  flashes a message instead of failing.
+
 - **Datum axes and drawing centre lines**: a model can now have datum axes (started from the command palette) —
   a *Middle axis* halfway between two parallel faces, planes, holes or circular edges (along their longer side;
   *Turn 90°* swaps it) or a *Circle axis* through the centre of a round face or circular edge. Like a datum

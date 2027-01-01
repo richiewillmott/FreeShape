@@ -2421,6 +2421,7 @@ class DrawingController:
                 m.exec(gpos)
                 return
         if v is not None:
+            m.addAction("Open model", lambda: self.open_model())
             m.addAction("View properties…", lambda: self.edit(oid))
             m.addAction("Projected view from this…", lambda: (setattr(self, "selection", [oid]),
                                                                 self.set_tool("projected")))
@@ -2459,6 +2460,40 @@ class DrawingController:
             m.addAction(icon("sheet", 16), "Sheet and title block…", self.sheet_setup)
             m.addAction("Zoom to fit (F)", self.canvas.fit)
         m.exec(gpos)
+
+    def open_model(self):
+        """Switch to the model this drawing shows (a Part Studio or an Assembly)."""
+        doc = self.doc
+        if doc is None:
+            return
+        src = doc.source
+        if not src or src.get("kind") in (None, "blank"):
+            self.flash("This drawing has no model to open.")
+            return
+        w = self.w
+        kind = src.get("kind")
+        if kind == "assembly":
+            asm = None
+            try:
+                asm = w._drawing_assembly(src)
+            except Exception:
+                asm = None
+            idx = w._tab_index(asm) if asm is not None else -1
+            if idx >= 0:
+                w.tabs.setCurrentIndex(idx)
+                return
+            if src.get("path") and os.path.exists(src["path"]):
+                w.open_file(src["path"])
+                return
+            self.flash("That assembly isn't open.")
+            return
+        try:
+            studio = w.studio_by_uid(src.get("uid"), src.get("path"), load=True, show=True)
+        except Exception as e:
+            self.flash(str(e))
+            return
+        if studio is None:
+            self.flash("That model isn't open.")
 
     def _set_view(self, v, key, value):
         self.doc.checkpoint()
