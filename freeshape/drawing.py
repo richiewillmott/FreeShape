@@ -858,6 +858,10 @@ class DrawingDoc:
         v = self.add_view(n, _unit(up), place, kind="section", parent=parent["id"], checkpoint=False)
         v["cut"] = {"p0": [float(x) for x in p0]}
         v["letter"] = self.next_letter()
+        v["cut_line"] = {"a": [float(c) for c in ua], "b": [float(c) for c in ub],
+                          "letter": v["letter"], "letter_h": TEXT_H * 1.4}
+        v["title_off"] = [0.0, 0.0]
+        v["title_h"] = TEXT_H
         v["hidden"] = False
         v["scale"] = parent.get("scale")
         v["o"] = (np.asarray(place, float) - self.view_scale(v) * np.mean(self.model_extent(v["d"], v["up"]),
@@ -1006,9 +1010,73 @@ class DrawingDoc:
     def breakout(self, v, bid):
         return next((b for b in (v or {}).get("breakouts", []) if b["id"] == bid), None)
 
+    def section_letter_h(self, v):
+        """The height of the section's letters on paper (mm)."""
+        cl = v.get("cut_line") or {}
+        h = cl.get("letter_h")
+        return float(h) if h else TEXT_H * 1.4
+
+    def _cut_line_uv(self, v):
+        """The stored cutting line in the parent view's model coordinates ((a, b) as uv points), or None."""
+        cl = v.get("cut_line")
+        if cl is None:
+            return None
+        a, b = cl.get("a"), cl.get("b")
+        if a is None or b is None:
+            return None
+        return np.asarray(a, float), np.asarray(b, float)
+
+    def cut_line_paper(self, v):
+        """The cutting line as paper points, the letter and its paper height; None if no line is stored."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv(v)
+        if parent is None or uv is None:
+            return None
+        a, b = uv
+        cl = v.get("cut_line") or {}
+        return self.to_paper(parent, a), self.to_paper(parent, b), \
+            (cl.get("letter") or v.get("letter") or "A"), float(cl.get("letter_h") or TEXT_H * 1.4)
+
+    def _section_center_paper(self, v):
+        x0, y0, x1, y1 = self.view_box(v)
+        return np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+
+    def section_title_pos(self, v):
+        """Paper position and size of the section's title text (center-bottom-top anchored at the view's top)."""
+        x0, y0, x1, _y1 = self.view_box(v)
+        off = v.get("title_off") or [0.0, 0.0]
+        h = float(v.get("title_h") or TEXT_H)
+        text = self.section_title_text(v)
+        return (x0 + x1) / 2 + float(off[0]), y0 - 6 + float(off[1]), h, text
+
+    def sync_cut_line(self, v):
+        """Recompute the 3D cut (p0) from the stored line so moving the line moves the cut plane.
+        The view direction `d` is left as is."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv(v)
+        if parent is None or uv is None:
+            return
+        r, u, _pd = self.axes(parent)
+        a = uv[0]
+        p0 = r * a[0] + u * a[1]
+        v["cut"] = {"p0": [float(x) for x in p0]}
+
+    def section_title_text(self, v):
+        """The SECTION title, either the stored override or derived from the letter."""
+        cl = v.get("cut_line") or {}
+        letter = (cl.get("letter") or v.get("letter"))
+        text = v.get("title_text")
+        if text:
+            return str(text)
+        if v.get("type") == "section" and letter:
+            return f"SECTION {letter}-{letter}"
+        if v.get("type") == "detail" and letter:
+            return f"DETAIL {letter} ({scale_label(self.view_scale(v))})"
+        return v.get("label", "")
+
     def view_title(self, v):
-        if v.get("type") == "section" and v.get("letter"):
-            return f"SECTION {v['letter']}-{v['letter']}"
+        if v.get("type") == "section":
+            return self.section_title_text(v)
         if v.get("type") == "detail" and v.get("letter"):
             return f"DETAIL {v['letter']} ({scale_label(self.view_scale(v))})"
         return v.get("label", "")
@@ -1697,12 +1765,14 @@ class DrawingDoc:
     def _view_key(self, v):
         cv = self.curves(v)
         bends = (self.source or {}).get("bends") if (self.source or {}).get("flat") else None
-        kids = [(c["type"], c.get("letter"), c.get("cut"), c["d"], c.get("detail"))
+        kids = [(c["type"], c.get("letter"), c.get("cut"), c["d"], c.get("detail"),
+                 c.get("cut_line"), c.get("title_off"), c.get("title_h"), c.get("title_text"))
                 for c in self.views if c.get("parent") == v["id"] and c.get("type") in ("section", "detail")]
         return (id(self.view_shape(v)), id(cv), tuple(v["d"]), tuple(v["up"]), tuple(v["o"]), self.view_scale(v),
                 bool(v.get("hidden")), bool(v.get("tangent")), bool(v.get("centre_marks", True)), self.view_title(v),
                 json.dumps(bends) if bends else "", json.dumps(kids), json.dumps(v.get("detail")),
-                json.dumps(v.get("cut")), json.dumps(v.get("breakouts") or []))
+                json.dumps(v.get("cut")), json.dumps(v.get("breakouts") or []),
+                json.dumps(v.get("cut_line")), json.dumps(v.get("title_off")), v.get("title_h"), v.get("title_text"))
 
     # items: (kind, layer, owner, ...) — kinds: line (p0, p1) · arc (c, r, a0deg, a1deg) · circle (c, r) ·
     #        poly (pts) · tri (p0, p1, p2) filled · text (pos, text, height, angle_deg, halign, valign)
@@ -1871,8 +1941,12 @@ class DrawingDoc:
                 out.append(("text", "NOTE", v["id"], q, ch["letter"], TEXT_H * 1.4, 0.0, "left", "bottom"))
         title = self.view_title(v)
         if title:
-            x0, y0, x1, _y1 = self.view_box(v)
-            out.append(("text", "NOTE", v["id"], ((x0 + x1) / 2, y0 - 6), title, TEXT_H, 0.0, "center", "top"))
+            if v.get("type") == "section":
+                tx, ty, th, _t = self.section_title_pos(v)
+                out.append(("text", "NOTE", v["id"], (tx, ty), title, th, 0.0, "center", "top"))
+            else:
+                x0, y0, x1, _y1 = self.view_box(v)
+                out.append(("text", "NOTE", v["id"], ((x0 + x1) / 2, y0 - 6), title, TEXT_H, 0.0, "center", "top"))
 
     def _hatch_items(self, out, v, T):
         """Hatch the cut faces of a section view: 45° lines, alternating direction from one part to the next."""
@@ -2038,26 +2112,36 @@ class DrawingDoc:
 
     def _cut_line_items(self, out, parent, sec):
         """The cutting line on the parent view: chain line with thick ends, arrows showing which way you look,
-        and the section's letter at each end."""
+        and the section's letter at each end. The line is editable: its ends are stored in the section view."""
         pd_uv = self.project(parent, np.asarray(sec["d"], float))          # towards the section's viewer
         if np.linalg.norm(pd_uv) < 1e-9:
             return
         nd = _unit(pd_uv)
         ld = np.array([-nd[1], nd[0]])
-        P0 = self.to_paper(parent, self.project(parent, sec["cut"]["p0"]))
-        x0, y0, x1, y1 = self.view_box(parent)
-        corners = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) - P0
-        ts = corners @ ld
-        t0, t1 = float(ts.min()) - 5.0, float(ts.max()) + 5.0
-        A, B = P0 + ld * t0, P0 + ld * t1
+        cl = sec.get("cut_line")
+        A = B = P0 = None
+        if cl is not None:
+            a_uv, b_uv = np.asarray(cl["a"], float), np.asarray(cl["b"], float)
+            A = self.to_paper(parent, a_uv)
+            B = self.to_paper(parent, b_uv)
+            P0 = A
+        else:
+            P0 = self.to_paper(parent, self.project(parent, sec["cut"]["p0"]))
+            x0, y0, x1, y1 = self.view_box(parent)
+            corners = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) - P0
+            ts = corners @ ld
+            t0, t1 = float(ts.min()) - 5.0, float(ts.max()) + 5.0
+            A, B = P0 + ld * t0, P0 + ld * t1
         owner = parent["id"]
         out.append(("line", "CUT", owner, tuple(A), tuple(B)))
+        letter = (cl.get("letter") if cl else None) or sec.get("letter") or "A"
+        letter_h = float(cl.get("letter_h") if cl else 0.0) or TEXT_H * 1.4
         for E, inward in ((A, ld), (B, -ld)):
             out.append(("line", "CUT_THICK", owner, tuple(E), tuple(E + inward * 6.0)))
             tail = E + nd * 8.0                         # arrow from the viewer's side onto the line
             out.append(("line", "CUT_THICK", owner, tuple(tail), tuple(E + nd * ARROW_L)))
             self._arrow(out, owner, tuple(E), -nd)
-            out.append(("text", "NOTE", owner, tuple(tail + nd * 1.5), sec["letter"], TEXT_H * 1.4, 0.0,
+            out.append(("text", "NOTE", owner, tuple(tail + nd * 1.5), letter, letter_h, 0.0,
                         "center", "bottom" if nd[1] >= 0 else "top"))
 
     def _detail_items(self, out, v):

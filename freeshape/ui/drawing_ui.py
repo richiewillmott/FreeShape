@@ -908,6 +908,59 @@ class ViewDialog(QDialog):
         lay.addWidget(bb)
 
 
+class SectionEditDialog(QDialog):
+    """Edit a section view's title (text + height) and the letter on its cutting line (and its height)."""
+
+    def __init__(self, parent, doc, v):
+        super().__init__(parent)
+        self.setWindowTitle("Section view")
+        self._doc = doc
+        self._v = v
+        cl = v.get("cut_line") or {}
+        letter = cl.get("letter") or v.get("letter") or "A"
+        self.letter = QLineEdit(str(letter))
+        self.letter.setMaxLength(2)
+        self.letter.setFixedWidth(60)
+        self.letter.setPlaceholderText("A")
+        self.title_text = QLineEdit(v.get("title_text") or "")
+        self.title_text.setPlaceholderText(f"SECTION {letter}-{letter}")
+        self.title_h = QDoubleSpinBox()
+        self.title_h.setDecimals(2)
+        self.title_h.setRange(1.0, 60.0)
+        self.title_h.setSingleStep(0.5)
+        self.title_h.setValue(float(v.get("title_h") or DW.TEXT_H))
+        self.letter_h = QDoubleSpinBox()
+        self.letter_h.setDecimals(2)
+        self.letter_h.setRange(1.0, 60.0)
+        self.letter_h.setSingleStep(0.5)
+        self.letter_h.setValue(float(cl.get("letter_h") or DW.TEXT_H * 1.4))
+        f = QFormLayout()
+        f.addRow("Letter", self.letter)
+        f.addRow("Title", self.title_text)
+        f.addRow("Title height (mm)", self.title_h)
+        f.addRow("Letter height (mm)", self.letter_h)
+        lay = QVBoxLayout(self)
+        lay.addLayout(f)
+        lay.addWidget(QLabel("<i>Leave the title empty to keep “SECTION X-X” (or “DETAIL X”).</i>"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def apply_to(self, v):
+        letter = self.letter.text().strip().upper() or "A"
+        cl = v.get("cut_line")
+        if cl is not None:
+            cl["letter"] = letter
+            cl["letter_h"] = float(self.letter_h.value())
+        v["letter"] = letter
+        txt = self.title_text.text().strip()
+        v["title_text"] = txt if txt else None
+        v["title_h"] = float(self.title_h.value())
+        if cl is not None:
+            self._doc.sync_cut_line(v)
+
+
 class DimDialog(QDialog):
     def __init__(self, parent, doc, a):
         super().__init__(parent)
@@ -1812,6 +1865,72 @@ class DrawingController:
                 return a["id"]
         return None
 
+    def _section_title_hit(self, x, y):
+        """The section view whose title text is under the mouse (else None)."""
+        doc = self.doc
+        P = self.canvas.to_paper(x, y)
+        tol = 4.0 / self.canvas.z
+        for v in reversed(doc.views):
+            if v.get("type") != "section":
+                continue
+            pos = doc.section_title_pos(v)
+            if pos is None:
+                continue
+            tx, ty, h, text = pos
+            if not text:
+                continue
+            w = max(len(text) * h * 0.62 / 2 + 1.5, 2.0)
+            if abs(P[0] - tx) <= w and abs(P[1] - ty) <= h * 1.4 + tol:
+                return v
+        return None
+
+    def _cut_line_hit(self, x, y):
+        """(section view, kind) for the cut line on its parent — kind in 'line' | 'a' | 'b' | 'letter'."""
+        doc = self.doc
+        P = self.canvas.to_paper(x, y)
+        tol = 5.0 / self.canvas.z
+        best = None   # (dist, v, kind)
+        for v in reversed(doc.views):
+            if v.get("type") != "section":
+                continue
+            parent = doc.view(v.get("parent"))
+            if parent is None:
+                continue
+            paper = doc.cut_line_paper(v)
+            if paper is None:
+                continue
+            A, B, letter, letter_h = paper
+            pd_uv = doc.project(parent, np.asarray(v["d"], float))
+            if np.linalg.norm(pd_uv) < 1e-9:
+                continue
+            nd = DW._unit(pd_uv)
+            ld = np.array([-nd[1], nd[0]])
+            # letter at each end: box around the letter drawn at tail + nd * 1.5
+            for E, inward in ((A, ld), (B, -ld)):
+                tail = E + nd * 8.0
+                lp = tail + nd * 1.5
+                w = max(len(letter) * letter_h * 0.62 / 2 + 2.0, 2.0)
+                h = letter_h * 1.3 + tol
+                dx = abs(float((P - lp) @ nd))
+                if dx <= h and abs(float((P - lp) @ ld)) <= w:
+                    d = 0.0
+                    if best is None or d < best[0]:
+                        best = (d, v, "letter")
+            # end handles (the two end points of the chain line)
+            for E, kind in ((A, "a"), (B, "b")):
+                d = float(np.linalg.norm(P - E))
+                if d <= tol + 1.5 and (best is None or d < best[0]):
+                    best = (d, v, kind)
+            # the chain line A->B
+            AB = B - A
+            L2 = float(AB @ AB)
+            if L2 > 1e-18:
+                t = float(np.clip(((P - A) @ AB) / L2, 0.0, 1.0))
+                d = float(np.linalg.norm(A + AB * t - P))
+                if d <= tol and (best is None or d < best[0]):
+                    best = (d, v, "line")
+        return (best[1], best[2]) if best else None
+
     def _view_at(self, P, pad=8.0):
         doc = self.doc
         for v in reversed(doc.views):
@@ -2024,6 +2143,28 @@ class DrawingController:
         if self.tool == "dim":
             self._dim_click(x, y, P)
             return
+        if self.tool == "select":
+            title_hit = self._section_title_hit(x, y)
+            if title_hit is not None:
+                self.selection = [title_hit["id"]]
+                self._drag = {"id": title_hit["id"], "title": True, "start": P,
+                              "start_off": list(title_hit.get("title_off") or [0.0, 0.0]),
+                              "snap": doc._snapshot(), "moved": False}
+                self.on_changed()
+                return
+            cl_hit = self._cut_line_hit(x, y)
+            if cl_hit is not None:
+                v, kind = cl_hit
+                self.selection = [v["id"]]
+                if kind in ("line", "a", "b"):
+                    self._drag = {"id": v["id"], "cut_line": kind, "start": P,
+                                  "start_a_uv": list((v.get("cut_line") or {}).get("a") or [0.0, 0.0]),
+                                  "start_b_uv": list((v.get("cut_line") or {}).get("b") or [0.0, 0.0]),
+                                  "snap": doc._snapshot(), "moved": False}
+                else:
+                    self._drag = None
+                self.on_changed()
+                return
         text_id = self._dim_text_hit(x, y)
         hit = text_id if text_id is not None else self._hit(x, y)
         mods = e.modifiers()
@@ -2145,6 +2286,39 @@ class DrawingController:
         if d is None or doc is None or not moved:
             return
         P = self.canvas.to_paper(x, y)
+        if d.get("title"):
+            v = doc.view(d["id"])
+            if v is not None:
+                v["title_off"] = (np.asarray(d["start_off"], float) + (P - d["start"])).tolist()
+                d["moved"] = True
+                doc.dirty = True
+                doc.changed(notify=False)
+                self.canvas.update()
+            return
+        if d.get("cut_line"):
+            v = doc.view(d["id"])
+            if v is not None:
+                parent = doc.view(v.get("parent"))
+                cl = v.get("cut_line")
+                if parent is not None and cl is not None:
+                    if d["cut_line"] == "line":
+                        delta = P - d["start"]
+                        s = doc.view_scale(parent)
+                        delta_uv = delta / s
+                        cl["a"] = (np.asarray(d["start_a_uv"], float) + delta_uv).tolist()
+                        cl["b"] = (np.asarray(d["start_b_uv"], float) + delta_uv).tolist()
+                    elif d["cut_line"] == "a":
+                        uv = doc.from_paper(parent, P)
+                        cl["a"] = [float(uv[0]), float(uv[1])]
+                    elif d["cut_line"] == "b":
+                        uv = doc.from_paper(parent, P)
+                        cl["b"] = [float(uv[0]), float(uv[1])]
+                    doc.sync_cut_line(v)
+                    d["moved"] = True
+                    doc.dirty = True
+                    doc.changed(notify=False)
+                    self.canvas.update()
+            return
         if d.get("text"):
             a = doc.annot(d["id"])
             if a is not None:
@@ -2201,6 +2375,9 @@ class DrawingController:
         doc = self.doc
         if d is None or doc is None or not d.get("moved"):
             return set(), (0.0, 0.0)
+        # title and cutting-line changes are applied live (no paper offset)
+        if d.get("title") or d.get("cut_line"):
+            return set(), (0.0, 0.0)
         # surface-finish symbols and dimension text are moved live (no delta offset)
         ann = doc.annot(d["id"])
         if ann is not None and ann.get("type") == "surf":
@@ -2242,7 +2419,14 @@ class DrawingController:
         if d.get("moved"):
             a = doc.annot(d["id"])
             v = doc.view(d["id"])
-            if d.get("text"):
+            if d.get("title") or d.get("cut_line"):
+                doc._undo.append(d["snap"])
+                doc._redo.clear()
+                doc.dirty = True
+                if d.get("cut_line") and v is not None:
+                    doc.sync_cut_line(v)
+                doc.notify()
+            elif d.get("text"):
                 # text was moved live during drag; commit the snapshot
                 doc._undo.append(d["snap"])
                 doc._redo.clear()
@@ -2317,6 +2501,14 @@ class DrawingController:
             self._bo_finish_contour()
             return
         if self.tool != "select":
+            return
+        title_hit = self._section_title_hit(x, y)
+        if title_hit is not None:
+            self._edit_section(title_hit)
+            return
+        cl_hit = self._cut_line_hit(x, y)
+        if cl_hit is not None and cl_hit[1] == "letter":
+            self._edit_section(cl_hit[0])
             return
         h = self._hit(x, y)
         if h:
@@ -2440,6 +2632,8 @@ class DrawingController:
                 return
         if v is not None:
             m.addAction("Open model", lambda: self.open_model())
+            if v.get("type") == "section":
+                m.addAction("Edit section line / title…", lambda: self._edit_section(v))
             m.addAction("View properties…", lambda: self.edit(oid))
             m.addAction("Projected view from this…", lambda: (setattr(self, "selection", [oid]),
                                                                 self.set_tool("projected")))
@@ -2517,6 +2711,18 @@ class DrawingController:
         self.doc.checkpoint()
         v[key] = bool(value)
         self.doc.changed()
+
+    def _edit_section(self, v):
+        """Edit a section view's title and cutting-line letter/height."""
+        doc = self.doc
+        if v is None:
+            return
+        dlg = SectionEditDialog(self.w, doc, v)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        doc.checkpoint()
+        dlg.apply_to(v)
+        doc.changed()
 
     def edit(self, oid):
         doc = self.doc
