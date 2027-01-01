@@ -2164,6 +2164,18 @@ class DrawingController:
             self.canvas.update()
             return
         a = doc.annot(d["id"])
+        if a is not None and a.get("type") in ("lin", "clin", "pl", "ang", "dia", "rad", "skdim"):
+            # a dimension: move only its position live, so the extension lines stay anchored on the
+            # part (they grow/shrink to reach the new dimension line) instead of being dragged rigidly
+            if d.get("start_pos") is None:
+                d["start_pos"] = np.asarray(a.get("pos", [0.0, 0.0]), float).tolist()
+            a["pos"] = (np.asarray(d["start_pos"], float) + (P - d["start"])).tolist()
+            d["moved"] = True
+            d["live"] = True
+            doc.dirty = True
+            doc.changed(notify=False)
+            self.canvas.update()
+            return
         if a is not None and a.get("type") == "surf":
             av = doc.view(a.get("view"))
             if av is not None and isinstance(a.get("a"), dict) and isinstance(a.get("b"), dict):
@@ -2193,7 +2205,7 @@ class DrawingController:
         ann = doc.annot(d["id"])
         if ann is not None and ann.get("type") == "surf":
             return set(), (0.0, 0.0)
-        if d.get("text"):
+        if d.get("text") or d.get("live"):
             return set(), (0.0, 0.0)
         ids = {d["id"]}
         if doc.view(d["id"]) is not None:
@@ -2238,6 +2250,12 @@ class DrawingController:
                 doc.notify()
             elif a is not None and a.get("type") == "surf":
                 # position was updated live during drag (constrained to the edge); commit the snapshot
+                doc._undo.append(d["snap"])
+                doc._redo.clear()
+                doc.dirty = True
+                doc.notify()
+            elif d.get("live"):
+                # the dimension's pos was updated live during drag; commit the snapshot
                 doc._undo.append(d["snap"])
                 doc._redo.clear()
                 doc.dirty = True

@@ -3,6 +3,10 @@
 
 ## Unreleased
 
+- **Dimension side lines stay anchored when the dimension moves**: dragging a linear, angular, radius/Ø or sheet-
+  dimension now only moves the dimension line and its label; the extension lines stay anchored on the part and
+  grow/shrink to reach the new position. The change commits as a single undo step.
+
 - **Open model from a drawing view's menu**: right-click a model view in a drawing and *Open model* (the first row, above *View properties…*)
   switches to the linked Part Studio or Assembly — the tab showing it, or its file if it isn't open. A drawing with no model behind it
   flashes a message instead of failing.
