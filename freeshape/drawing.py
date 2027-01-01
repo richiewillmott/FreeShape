@@ -2417,8 +2417,13 @@ class DrawingDoc:
         lines = str(a.get("text", "")).split("\n")
         h = float(a.get("height", TEXT_H))
         x, y = a["pos"]
+        font = a.get("font")
+        bold = bool(a.get("bold"))
+        italic = bool(a.get("italic"))
+        hexcol = a.get("color")
         for i, ln in enumerate(lines):
-            out.append(("text", "NOTE", a["id"], (x, y - i * h * 1.6), ln, h, 0.0, "left", "top"))
+            out.append(("text", "NOTE", a["id"], (x, y - i * h * 1.6), ln, h, 0.0, "left", "top",
+                        font, bold, italic, hexcol))
 
     def _arrow(self, out, owner, tip, direction):
         """Filled arrowhead with its tip at `tip`, pointing along `direction`."""
@@ -2920,7 +2925,7 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
         elif kind == "tri":
             msp.add_solid([S(it[3]), S(it[4]), S(it[5])], dxfattribs=at)
         elif kind == "text":
-            _k, _l, _o, pos, txt, h, ang, ha, va = it
+            _k, _l, _o, pos, txt, h, ang, ha, va = it[:9]
             t = msp.add_text(txt, height=h * k, rotation=ang, dxfattribs={**at, "style": "Standard"})
             t.set_placement(S(pos), align=align.get((ha, va), TextEntityAlignment.LEFT))
     # real AutoCAD dimensions: they measure the paper, so DIMLFAC turns that back into model sizes
@@ -3033,7 +3038,7 @@ def _export_dxf_r12(doc: DrawingDoc, path, full_size=False):
         elif kind == "tri":
             w.solid(layer, S(it[3]), S(it[4]), S(it[5]))
         elif kind == "text":
-            _k, _l, _o, pos, txt, h, ang, ha, va = it
+            _k, _l, _o, pos, txt, h, ang, ha, va = it[:9]
             w.text(layer, S(pos), txt, h * k, ang, ha, va)
     W, H = doc.sheet_size()
     w.save(path, (0, 0), (W * k, H * k), ltscale=k)

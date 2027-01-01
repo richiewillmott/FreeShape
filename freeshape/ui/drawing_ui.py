@@ -9,10 +9,10 @@ import numpy as np
 from PySide6.QtCore import QEvent, QMarginsF, QPointF, QRectF, QSize, QSizeF, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QFontMetricsF, QImage, QPageLayout, QPageSize, QPainter,
                            QPainterPath, QPdfWriter, QPen, QPolygonF, QTransform)
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-                               QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-                               QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QColorDialog, QDialog, QDialogButtonBox,
+                               QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
+                               QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+                               QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import drawing as DW
 from .. import iso286
@@ -67,8 +67,8 @@ def build_groups(items):
         kind, layer, owner = it[0], it[1], it[2]
         g = groups.setdefault(owner, _Group())
         if kind == "text":
-            _k, _l, _o, pos, txt, h, ang, ha, va = it
-            g.texts.append((layer, pos, txt, h, ang, ha, va))
+            _k, _l, _o, pos, txt, h, ang, ha, va = it[:9]
+            g.texts.append((layer, pos, txt, h, ang, ha, va, *it[9:]))
             w = max(len(txt), 1) * h * 0.62
             g.grow([(pos[0] - w, pos[1] - h * 1.4), (pos[0] + w, pos[1] + h * 1.4)])
             continue
@@ -116,9 +116,20 @@ def _font():
     return _FONT
 
 
-def draw_text(p, pos, txt, h, ang, ha, va, color):
+def _font_for(family, bold=False, italic=False):
+    f = QFont(family or "Arial")
+    f.setPixelSize(100)
+    f.setBold(bool(bold))
+    f.setItalic(bool(italic))
+    return f, QFontMetricsF(f)
+
+
+def draw_text(p, pos, txt, h, ang, ha, va, color, family=None, bold=False, italic=False):
     """Text in paper space (y up), `h` = capital height in mm, like DXF text."""
-    f, fm = _font()
+    if family or bold or italic:
+        f, fm = _font_for(family, bold, italic)
+    else:
+        f, fm = _font()
     cap = fm.capHeight() or 70.0
     k = h / cap
     w = fm.horizontalAdvance(txt)
@@ -165,9 +176,15 @@ def paint_groups(p, groups, px_per_mm, colors=None, only=None, override=None, pr
             p.setPen(Qt.NoPen)
             p.setBrush(col)
             p.drawPath(path)
-        for (layer, pos, txt, h, ang, ha, va) in g.texts:
+        for (layer, pos, txt, h, ang, ha, va, *extras) in g.texts:
             col = override or (colors or LAYER_COLOR).get(layer, QColor(0, 0, 0))
-            draw_text(p, pos, txt, h, ang, ha, va, col)
+            family = extras[0] if len(extras) > 0 else None
+            bold = bool(extras[1]) if len(extras) > 1 else False
+            italic = bool(extras[2]) if len(extras) > 2 else False
+            hexcol = extras[3] if len(extras) > 3 else None
+            if hexcol:
+                col = QColor(hexcol)
+            draw_text(p, pos, txt, h, ang, ha, va, col, family, bold, italic)
 
 
 def render_sheet_image(doc, w=480, h=300, groups=None):
@@ -1206,6 +1223,116 @@ class SurfaceFinishDialog(QDialog):
 
 
 # =========================================================================== controller
+
+
+class NoteDialog(QDialog):
+    """Note dialog: multi-line text plus font, size (px 1..50), bold / italic and color."""
+
+    FONTS = ["Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Tahoma", "Helvetica", "Calibri"]
+
+    def __init__(self, parent=None, a=None):
+        super().__init__(parent)
+        self.setWindowTitle("Note")
+        a = a or {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+        self.txt = QPlainTextEdit()
+        self.txt.setPlainText(str(a.get("text", "")))
+        self.txt.setMinimumHeight(90)
+        lay.addWidget(QLabel("Text:"))
+        lay.addWidget(self.txt)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.font = QComboBox()
+        self.font.addItems(self.FONTS)
+        cur_font = a.get("font") or "Arial"
+        idx = self.font.findText(cur_font)
+        self.font.setCurrentIndex(idx if idx >= 0 else 0)
+        row.addWidget(QLabel("Font:"))
+        row.addWidget(self.font, 2)
+        self.height = QComboBox()
+        for px in range(1, 51):
+            self.height.addItem(f"{px}px", px)
+        cur_h = float(a.get("height", 3.5)) if a.get("height") is not None else 3.5
+        idx = min(range(self.height.count()), key=lambda i: abs(self.height.itemData(i) - cur_h))
+        self.height.setCurrentIndex(idx)
+        row.addWidget(QLabel("Height:"))
+        row.addWidget(self.height, 1)
+        lay.addLayout(row)
+        row2 = QHBoxLayout()
+        row2.setSpacing(6)
+        self.bold = QPushButton("B")
+        self.bold.setCheckable(True)
+        self.bold.setChecked(bool(a.get("bold", False)))
+        self.italic = QPushButton("I")
+        self.italic.setCheckable(True)
+        self.italic.setChecked(bool(a.get("italic", False)))
+        self.bold.setFixedWidth(34)
+        self.italic.setFixedWidth(34)
+        self.bold.setStyleSheet("font-weight: bold; font-family: serif;")
+        self.italic.setStyleSheet("font-style: italic; font-family: serif;")
+        self.bold.toggled.connect(lambda: self._refresh())
+        self.italic.toggled.connect(lambda: self._refresh())
+        row2.addWidget(self.bold)
+        row2.addWidget(self.italic)
+        self.color_btn = QPushButton()
+        self.color_btn.setFixedWidth(46)
+        self.color_btn.setToolTip("Colour")
+        self.color = a.get("color") or "#0e1014"
+        self.color_btn.setStyleSheet(f"background-color: {self.color}; color: #ffffff;")
+        self.color_btn.clicked.connect(self._pick_color)
+        row2.addWidget(self.color_btn)
+        self.color_label = QLabel(self.color.upper())
+        row2.addWidget(self.color_label)
+        self.preview = QLabel(str(a.get("text", "Text") or "Text"))
+        self.preview.setObjectName("note_preview")
+        self.preview.setStyleSheet("font-size: 14px;")
+        self._refresh()
+        lay.addWidget(self.preview)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.txt.textChanged.connect(self._refresh)
+        self.font.currentTextChanged.connect(self._refresh)
+        self.height.currentIndexChanged.connect(self._refresh)
+        self.resize(360, 300)
+
+    def _pick_color(self):
+        c = QColorDialog.getColor(QColor(self.color), self, "Text colour")
+        if c.isValid():
+            self.color = c.name()
+            self.color_btn.setStyleSheet(f"background-color: {self.color}; color: #ffffff;")
+            self.color_label.setText(self.color.upper())
+            self._refresh()
+
+    def _refresh(self):
+        txt = self.txt.toPlainText().strip() or "Text"
+        h = self.height.itemData(self.height.currentIndex()) or 1
+        family = self.font.currentText()
+        bold = self.bold.isChecked()
+        italic = self.italic.isChecked()
+        css = f"font-family: '{family}'; font-size: {min(h, 32)}px; color: {self.color};"
+        if bold:
+            css += " font-weight: bold;"
+        if italic:
+            css += " font-style: italic;"
+        self.preview.setStyleSheet(css)
+        self.preview.setText(txt.split(chr(10))[0])
+
+    def settings(self):
+        return {
+            "text": self.txt.toPlainText().strip(),
+            "font": self.font.currentText(),
+            "height": float(self.height.itemData(self.height.currentIndex()) or 3.5),
+            "bold": self.bold.isChecked(),
+            "italic": self.italic.isChecked(),
+            "color": self.color,
+        }
+
+
+
 class DrawingController:
     """Everything the main window does while a Drawing tab is current."""
 
@@ -1802,9 +1929,13 @@ class DrawingController:
         if at is None:
             self.set_tool("note")
             return
-        txt, ok = QInputDialog.getMultiLineText(self.w, "Note", "Text:")
-        if ok and txt.strip():
-            doc.add_annot({"type": "note", "text": txt.strip(), "pos": [float(at[0]), float(at[1])], "height": DW.TEXT_H})
+        dlg = NoteDialog(self.w)
+        if dlg.exec() == QDialog.Accepted:
+            s = dlg.settings()
+            if s["text"]:
+                doc.add_annot({"type": "note", "text": s["text"], "pos": [float(at[0]), float(at[1])],
+                               "height": s["height"], "font": s["font"], "bold": s["bold"],
+                               "italic": s["italic"], "color": s["color"]})
 
     # ------------------------------------------------------------------ hit testing
     def _hit(self, x, y):
@@ -2835,11 +2966,15 @@ class DrawingController:
         if a["type"] in ("bom", "balloon", "skdim"):
             return                       # (a sheet sketch's dimension has no dialog: drag its text, or delete it)
         if a["type"] == "note":
-            txt, ok = QInputDialog.getMultiLineText(self.w, "Note", "Text:", a.get("text", ""))
-            if ok:
-                doc.checkpoint()
-                a["text"] = txt.strip()
-                doc.changed()
+            dlg = NoteDialog(self.w, a)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            doc.checkpoint()
+            s = dlg.settings()
+            if s["text"]:
+                a.update({"text": s["text"], "height": s["height"], "font": s["font"], "bold": s["bold"],
+                          "italic": s["italic"], "color": s["color"]})
+            doc.changed()
             return
         if a["type"] == "surf":
             dlg = SurfaceFinishDialog(self.w, a)
