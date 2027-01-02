@@ -116,6 +116,7 @@ class HomePage(QWidget):
     openPath = Signal(str)
     newStudio = Signal()
     newAssembly = Signal()
+    newDrawing = Signal()
     openDialog = Signal()
     importStep = Signal()
     backToWork = Signal()
@@ -202,6 +203,7 @@ class HomePage(QWidget):
         br.addStretch(1)
         for text, sig, primary, ic_name in ((N_("New Part Studio"), self.newStudio, True, "part"),
                                             (N_("New Assembly"), self.newAssembly, False, "assembly"),
+                                            (N_("New Drawing"), self.newDrawing, False, "drawing"),
                                             (N_("Open…"), self.openDialog, False, None),
                                             (N_("Import STEP / STL…"), self.importStep, False, "import")):
             b = QPushButton(tr(text))

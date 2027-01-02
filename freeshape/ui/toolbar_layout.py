@@ -35,11 +35,12 @@ from .icons import icon
 
 # (key, name shown) for each page of the main window's toolbar stack, in page order
 TOOLBARS = [("studio", N_("Part Studio")), ("sketch", N_("Sketch")), ("assembly", N_("Assembly")),
-            ("drawing", N_("Drawing"))]
+            ("drawing", N_("Drawing")), ("dwg_sketch", N_("Drawing sketch"))]
 NAMES = dict(TOOLBARS)
 SETTINGS_KEY = "toolbar/"
 SPACE = "space"
 FIXED = {"finish_sketch": N_("always on the Sketch toolbar: it is how a sketch ends"),
+         "dwg_finish_sketch": N_("shown only while a sketch on the drawing sheet is being edited"),
          "configurations": N_("shown by itself when the Part Studio has configurations"),
          SPACE: N_("keeps the tools after it at the right end")}
 ROLE = Qt.UserRole
@@ -335,7 +336,8 @@ class ToolbarLayout:
                 continue
             self.lay.addWidget(w)
             w.setProperty("toolbar_key", k)
-            if k != "configurations":                   # (that one shows itself when there are configurations)
+            if k not in ("configurations", "dwg_finish_sketch"):
+                # (those show themselves: configurations when there are any, Close sketch while a sheet sketch is open)
                 w.setVisible(k not in self.hidden)
         used = {id(w) for w in self.in_use.values() if w is not None}
         for w in list(self._made.values()) + list(self.fixed_widgets.values()):

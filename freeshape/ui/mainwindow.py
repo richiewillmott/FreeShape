@@ -191,6 +191,7 @@ class MainWindow(QMainWindow):
         self.sk_ctx = None
         self.sketch_waiting_for_plane = False
         self._sketch_buttons = {}
+        self._dwg_sketch_buttons = {}         # same, on the sheet-sketch toolbar (a drawing being edited)
         self._menu_actions = []               # (menu action, icon name) for the ▾ menus
         self._tool_specs = {}                 # toolbar button -> the tools it runs (Customize toolbar rebuilds ▾s, #45)
         self.section_panel = None
@@ -253,7 +254,8 @@ class MainWindow(QMainWindow):
         self.tool_stack.setObjectName("toolbar")
         from . import toolbar_layout
         for page, build in enumerate((self._build_feature_toolbar, self._build_sketch_toolbar,
-                                      self._build_assembly_toolbar, self._build_drawing_toolbar)):
+                                      self._build_assembly_toolbar, self._build_drawing_toolbar,
+                                      self._build_dwg_sketch_toolbar)):
             strip = _ToolStrip(build())                            # scrolls sideways on a narrow screen
             strip.menu_hook = lambda pg=page: toolbar_layout.toolbar_menu(self, pg)
             self.tool_stack.addWidget(strip)
@@ -338,6 +340,7 @@ class MainWindow(QMainWindow):
         hp.openPath.connect(self.open_any)
         hp.newStudio.connect(self._home_new_studio)
         hp.newAssembly.connect(self.new_assembly)
+        hp.newDrawing.connect(lambda: self.new_drawing())
         hp.openDialog.connect(self.open_dialog)
         hp.importStep.connect(self.import_step)
         hp.backToWork.connect(self.show_workspace)
@@ -526,6 +529,7 @@ class MainWindow(QMainWindow):
             self.language_actions[code] = a
         vm.addSeparator()
         self._add_action(vm, "Customize toolbar…", self.customize_toolbar)
+        self._add_action(vm, "Layer Manager…", self.open_layer_manager)
         self._add_action(vm, "Customize the S menu…", self.customize_s_menu)
         im = submenu(vm, "Icons")
         im.addAction(tr("Open my icons folder…"), self.open_icons_folder)
@@ -544,7 +548,8 @@ class MainWindow(QMainWindow):
         for key, label, kinds, on in (
                 ("vertex", N_("Vertices"), ("vertex", "sketch_point"), True), ("edge", N_("Edges"), ("edge",), True),
                 ("face", N_("Faces"), ("face",), True), ("part", N_("Solids (whole parts)"), ("part",), False),
-                ("sketch", N_("Sketches"), ("sketch_line", "region"), True), ("plane", N_("Planes"), ("plane",), True)):
+                ("sketch", N_("Sketches"), ("sketch_line", "region"), True), ("plane", N_("Planes"), ("plane",), True),
+                ("axis", N_("Axes"), ("axis",), True)):
             a = QAction(tr(label), self)
             a.setCheckable(True)
             a.setChecked(on)
@@ -679,6 +684,10 @@ class MainWindow(QMainWindow):
               "sheet metal plate import"),
             C("plane", "Plane", "Make a datum plane: offset, through a point, line and angle, three points, mid "
               "plane, normal to a curve or tangent to a surface.", lambda: F_("plane"), "datum"),
+            C("axis_mid", "Middle axis", "Make a datum axis halfway between two parallel faces, planes, holes "
+              "or circular edges.", lambda: self.start_datum_axis("middle"), "datum axis"),
+            C("axis_circle", "Circle axis", "Make a datum axis through the centre of a round face or circular "
+              "edge.", lambda: self.start_datum_axis("circle"), "datum axis"),
             C("mirror", "Mirror", "Copy parts across a plane.", lambda: F_("mirror"), "symmetry"),
             C("linear_pattern", "Linear pattern", "Repeat parts along a direction.", lambda: F_("linear_pattern"),
               "array copies"),
@@ -766,11 +775,52 @@ class MainWindow(QMainWindow):
         from . import toolbar_layout
         return toolbar_layout.customize(self)
 
+    def open_layer_manager(self):
+        try:
+            self._open_layer_manager()
+        except Exception as ex:                          # (never fail silently: the click must do something visible)
+            self._layer_dlg = None
+            QMessageBox.critical(self, APP_NAME, f"{tr('Could not open the Layer Manager')}:\n{ex}")
+
+    def _open_layer_manager(self):
+        """View → Layer Manager…: the document's sketch layers (Part Studio sketches only). Shown non-modal
+        (and centred on this window, clamped to its screen) so it can't hide behind the window or off-screen."""
+        doc = self.doc
+        if doc is None or getattr(doc, "kind", "") not in ("studio", "drawing"):
+            self.status.showMessage(tr("Layers are for sketches — open a Part Studio or a Drawing tab first"), 6000)
+            return
+        dlg = getattr(self, "_layer_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+        from .layers_ui import LayerManagerDialog
+        dlg = LayerManagerDialog(self, doc)
+        self._layer_dlg = dlg
+        dlg.finished.connect(lambda *_: setattr(self, "_layer_dlg", None))
+        dlg.finished.connect(lambda *_: dlg.deleteLater())
+        dlg.show()
+        try:
+            scr = dlg.screen()
+            if scr is not None:
+                avail, fg, pw = scr.availableGeometry(), dlg.frameGeometry(), self.frameGeometry()
+                x = pw.x() + (pw.width() - fg.width()) // 2
+                y = pw.y() + (pw.height() - fg.height()) // 2
+                x = min(max(x, avail.x()), max(avail.x(), avail.right() - fg.width() + 1))
+                y = min(max(y, avail.y()), max(avail.y(), avail.bottom() - fg.height() + 1))
+                dlg.move(x, y)
+        except Exception:
+            pass
+        dlg.setWindowState(dlg.windowState() & ~Qt.WindowMinimized)
+        dlg.raise_()
+        dlg.activateWindow()
+
     def customize_s_menu(self):
         from .shortcut_menu import CustomizeDialog, current_context
         CustomizeDialog(self, current_context(self)).exec()
 
-    SELECT_DEFAULTS = {"vertex": True, "edge": True, "face": True, "part": False, "sketch": True, "plane": True}
+    SELECT_DEFAULTS = {"vertex": True, "edge": True, "face": True, "part": False, "sketch": True, "plane": True,
+                       "axis": True}
 
     def _selection_filter_changed(self, _checked=None):
         kinds = set()
@@ -1035,19 +1085,53 @@ class MainWindow(QMainWindow):
         self._tb(h, "undo", "Undo (Ctrl+Z)", self.undo)
         self._tb(h, "redo", "Redo (Ctrl+Y)", self.redo)
         h.addWidget(_sep())
+        self._dwg_plus_button(h)
+        close = QToolButton()
+        close.setText(tr("✓  Close sketch"))
+        close.setProperty("command_id", "dwg_finish_sketch")
+        close.setVisible(False)          # (it shows itself while a sheet sketch is open: _dwg_sketch_edit_changed)
+        close.setStyleSheet("QToolButton { background:%s; color:white; font-weight:600; padding:5px 12px; border-radius:4px; }"
+                            "QToolButton:disabled { background:#9aa4b1; }"
+                            "QToolButton:hover { background:%s; }" % (theme.ACCENT, theme.ACCENT_DARK))
+        close.clicked.connect(self.finish_sketch)
+        h.addWidget(close)
+        self._dwg_close_sketch_btn = close
+        h.addWidget(_sep())
         self._tb(h, "base_view", "Insert view — front, top, side, isometric …", d.insert_view)
         self._dwg_buttons = {}
         self._dwg_buttons["projected"] = self._tb(h, "proj_view", "Projected view — pick a view, then click beside "
                                                   "it (off a corner for an isometric)", lambda: d.set_tool("projected"),
                                                   checkable=True)
         self._dwg_buttons["section"] = self._tb(h, "section_view", "Section view — draw the cutting line across a "
-                                                "view, then place the section", lambda: d.set_tool("section"),
-                                                checkable=True)
+                                                "view (any angle), or select an open polyline sketch drawn on the "
+                                                "sheet over a view for a complex section, then place the section",
+                                                lambda: d.start_section(), checkable=True)
         self._dwg_buttons["detail"] = self._tb(h, "detail_view", "Detail view — circle an area to show it larger",
                                                lambda: d.set_tool("detail"), checkable=True)
+        self._dwg_buttons["breakout"] = self._tb(h, "breakout", "Broken-out section — select a closed sketch "
+                                                                 "drawn on the sheet over a view, then pick "
+                                                                 "the depth on a linked view",
+                                                 lambda: d.start_breakout_from_sketch(), checkable=True)
+        self._tb(h, "axis_mid", "Middle axis — a centre line between two round elements or parallel lines on "
+                                "this drawing",
+                 lambda: d.start_axis_tool("middle"))
+        self._tb(h, "axis_circle", "Circle axis — a centre line through a round edge or hole centre on this "
+                                   "drawing",
+                 lambda: d.start_axis_tool("circle"))
         h.addWidget(_sep())
-        self._dwg_buttons["dim"] = self._tb(h, "dim", "Dimension (D) — click an edge, a circle, or two points, then "
-                                            "where it goes", lambda: d.set_tool("dim"), checkable=True)
+        self._dwg_buttons["dim"] = self._tb_group(h, [
+            ("dim", "Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, "
+                    "for the angle between them)", lambda: d.set_tool("dim")),
+            ("dim_h", "Horizontal dimension — linear, side to side: click an edge, a circle (its width across), "
+                      "or two points, then where it should go", lambda: d.set_tool("dim", orient="h")),
+            ("dim_v", "Vertical dimension — linear, top to bottom: click an edge, a circle (its height across), "
+                      "or two points, then where it should go", lambda: d.set_tool("dim", orient="v")),
+            ("dim_ang", "Angular dimension — click two edges that aren't parallel, then where the arc should go",
+             lambda: d.set_tool("dim", mode="ang")),
+        ])
+        self._dwg_buttons["dim"].setCheckable(True)   # lit while the Dimension tool is on, like the other buttons
+        self._dwg_buttons["surf"] = self._tb(h, "surf_finish", "Surface finish — click an edge to place the symbol",
+                                             lambda: d.set_tool("surf"), checkable=True)
         self._dwg_buttons["note"] = self._tb(h, "note", "Note (N)", lambda: d.set_tool("note"), checkable=True)
         h.addWidget(_sep())
         self._tb(h, "bom", "Parts list — the bill of materials as a table on the sheet", d.add_parts_list)
@@ -1066,6 +1150,150 @@ class MainWindow(QMainWindow):
     def dwg_tool_changed(self, tool):
         for name, b in getattr(self, "_dwg_buttons", {}).items():
             b.setChecked(name == tool)
+
+    def _dwg_sketch_edit_changed(self, active):
+        b = getattr(self, "_dwg_close_sketch_btn", None)
+        if b is not None:
+            b.setVisible(active)
+        if active:
+            self.tool_stack.setCurrentIndex(4)       # the sheet sketch's own tools, while it is open
+        elif self.is_dwg:
+            self.tool_stack.setCurrentIndex(3)
+
+    # ---- the "+" menu on the drawing toolbars: start a sheet sketch with a CREATE tool, or switch tools in MODIFY
+    def _dwg_plus_button(self, layout):
+        b = self._tb(layout, "plus", "New sketch on the sheet — draw 2D geometry right on the sheet…",
+                     lambda: self._dwg_open_plus_menu(b))
+        return b
+
+    def _dwg_plus_menu(self, btn):
+        """The + menu: CREATE starts a new sheet sketch with that tool already on; MODIFY and Dimension work
+        inside the sketch being edited, so they stay off until one is open."""
+        m = _menu_with_big_icons(btn)
+        editing = bool(getattr(self.dwg, "sketch_edit", None))
+
+        def create(text, tool):
+            a = m.addAction(icon(tool), text)
+            a.triggered.connect(lambda _=False, t=tool: self.dwg.start_sketch_on_sheet(t))
+            self._menu_actions.append((a, tool))
+
+        def modify(text, tool, icn):
+            a = m.addAction(icon(icn), text)
+            a.setEnabled(editing)
+            a.triggered.connect(lambda _=False, t=tool: self._sk_tool(t))
+            self._menu_actions.append((a, icn))
+
+        m.addSection(tr("CREATE"))
+        create(tr("Line"), "line")
+        create(tr("Circle"), "circle")
+        create(tr("Polyline"), "line")
+        create(tr("Rectangle"), "rect")
+        create(tr("3-point arc"), "arc3")
+        create(tr("Ellipse"), "ellipse")
+        create(tr("Spline"), "spline")
+        create(tr("Polygon"), "polygon")
+        create(tr("Point"), "point")
+        m.addSection(tr("MODIFY"))
+        modify(tr("Move"), "select", "move")
+        modify(tr("Copy"), "sk_copy", "sk_copy")
+        modify(tr("Rotate"), "sk_transform", "sk_transform")
+        modify(tr("Mirror"), "sk_mirror", "sk_mirror")
+        modify(tr("Scale"), "sk_scale", "sk_scale")
+        modify(tr("Offset"), "offset", "offset")
+        modify(tr("Trim"), "trim", "trim")
+        modify(tr("Extend"), "sk_extend", "sk_extend")
+        modify(tr("Erase"), "sk_erase", "delete")
+        modify(tr("Fillet"), "sk_fillet", "sk_fillet")
+        modify(tr("Chamfer"), "sk_chamfer", "sk_chamfer")
+        modify(tr("Array (linear)"), "sk_lpattern", "sk_lpattern")
+        modify(tr("Array (circular)"), "sk_cpattern", "sk_cpattern")
+        m.addSection(tr("Dimension"))
+        modify(tr("Dimension"), "dimension", "dimension")
+        m.setToolTipsVisible(True)
+        return m
+
+    def _dwg_open_plus_menu(self, btn):
+        m = self._dwg_plus_menu(btn)
+        m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
+    def _build_dwg_sketch_toolbar(self):
+        """While a sketch on the sheet is being edited: the sketch tools (no model tools — there is no model),
+        the + menu to start over or switch, and Close."""
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(8, 2, 8, 2)
+        h.setSpacing(2)
+        btns = self._dwg_sketch_buttons
+        self._tb(h, "undo", "Undo (Ctrl+Z)", lambda: self._sk("undo"))
+        self._tb(h, "redo", "Redo (Ctrl+Y)", lambda: self._sk("redo"))
+        h.addWidget(_sep())
+        self._dwg_plus_button(h)
+        b = self._tb(h, "point", "Select (Esc)", lambda: self._sk_tool("select"), checkable=True)
+        b.setIcon(self._arrow_icon())
+        b.setProperty("icon_name", "__arrow")
+        btns["select"] = b
+        self._sk_group(h, [("line", "Line (L)"),
+                           ("line_mid", "Midpoint line — click the middle, then one end")], btns)
+        self._sk_group(h, [("rect", "Corner rectangle (R)"), ("center_rect", "Center rectangle"),
+                           ("rect3", "Aligned rectangle — two corners for one side, then the width")], btns)
+        self._sk_group(h, [("polygon", "Inscribed polygon (Shift+X) — corners on a circle; type the number of "
+                                        "sides (6 to start: a hexagon)"),
+                           ("polygon_out", "Circumscribed polygon — sides touch a circle (size across flats); "
+                                           "type the number of sides")], btns)
+        self._sk_group(h, [("circle", "Circle (C)"), ("ellipse", "Ellipse")], btns)
+        self._sk_group(h, [("arc3", "3-point arc (A)"), ("arc_center", "Center-point arc"),
+                           ("arc_tan", "Tangent arc (Shift+A) — carry on smoothly from the end of a line or arc"),
+                           ("ellipse_arc", "Elliptical arc — centre, long axis, width, then start and end"),
+                           ("conic", "Conic — start, end, shoulder point, then rho")], btns)
+        self._sk_group(h, [("spline", "Spline — through the points you click; double-click or Enter to finish"),
+                           ("spline_cp", "Control-point spline — the points pull the curve (Bézier style)")], btns)
+        btns["point"] = self._tb(h, "point", "Point (P or Shift+S)", lambda: self._sk_tool("point"),
+                                 checkable=True)
+        btns["text"] = self._tb(h, "sk_text", "Text", lambda: self._sk_tool("text"), checkable=True)
+        h.addWidget(_sep())
+        b = self._tb(h, "construction", "Construction (Q)", lambda: self._sk("toggle_construction"), checkable=True)
+        btns["construction"] = b
+        b = self._tb(h, "dimension", "Dimension (D)", lambda: self._sk_tool("dimension"), checkable=True)
+        btns["dimension"] = b
+        h.addWidget(_sep())
+        for name in ("coincident", "horizontal", "vertical", "parallel", "perpendicular", "tangent",
+                     "equal", "midpoint", "concentric", "symmetric", "fix"):
+            label = name.capitalize()
+            keys = {"coincident": " (I)", "horizontal": " (H)", "vertical": " (V)", "equal": " (E)", "tangent": " (T)",
+                    "parallel": " (B)", "perpendicular": " (Shift+L)", "concentric": " (Shift+O)",
+                    "midpoint": " (Shift+M)", "symmetric": " (Shift+Q)", "fix": " (Shift+J)"}
+            b = self._tb(h, name, tr(label) + keys.get(name, "") + " — " + tr(CONSTRAINT_TOOLS[name]),
+                         lambda _=False, n=name: self._sk_tool(n), checkable=True)
+            btns[name] = b
+        h.addWidget(_sep())
+        self._sk_group(h, [("sk_fillet", "Sketch fillet (Shift+F) — round a corner"),
+                           ("sk_chamfer", "Sketch chamfer — cut a corner straight")], btns)
+        self._sk_group(h, [("offset", "Offset (O)"), ("slot", "Slot — two end centres, then the width")], btns)
+        btns["sk_mirror"] = self._tb(h, "sk_mirror", "Mirror — select geometry, then the mirror line",
+                                     lambda: self._sk_tool("sk_mirror"), checkable=True)
+        self._sk_group(h, [("sk_transform", "Transform — select geometry, then move and turn it"),
+                           ("sk_copy", "Copy — select geometry, then place a moved / turned copy"),
+                           ("sk_scale", "Scale — select geometry, then the point to scale about; type the factor")],
+                       btns)
+        self._sk_group(h, [("sk_lpattern", "Linear pattern — select geometry, then a direction line"),
+                           ("sk_cpattern", "Circular pattern — select geometry, then the centre point")], btns)
+        h.addWidget(_sep())
+        self._sk_group(h, [("trim", "Trim (M)"), ("sk_split", "Split — cut a line or arc in two where you click"),
+                           ("sk_extend", "Extend (X) — lengthen a line or arc to the next curve")], btns)
+        btns["sk_erase"] = self._tb(h, "delete", "Erase — click geometry to erase it",
+                                    lambda: self._sk_tool("sk_erase"), checkable=True)
+        self._tb(h, "delete", "Delete selected (Del)", lambda: self._sk("delete_selection"))
+        h.addStretch(1)
+        self._tb(h, "fit", "Zoom to fit (F)", lambda: self.dwg.canvas.fit())
+        h.addWidget(_sep())
+        close = QToolButton()
+        close.setText(tr("✓  Close sketch"))
+        close.setProperty("command_id", "dwg_finish_sketch")
+        close.setStyleSheet("QToolButton { background:%s; color:white; font-weight:600; padding:5px 12px; border-radius:4px; }"
+                            "QToolButton:hover { background:%s; }" % (theme.ACCENT, theme.ACCENT_DARK))
+        close.clicked.connect(self.finish_sketch)
+        h.addWidget(close)
+        return w
 
     @property
     def is_dwg(self):
@@ -1140,7 +1368,8 @@ class MainWindow(QMainWindow):
         self._sketch_buttons["sk_mirror"] = self._tb(h, "sk_mirror", "Mirror — select geometry, then the mirror line",
                                                      lambda: self._sk_tool("sk_mirror"), checkable=True)
         self._sk_group(h, [("sk_transform", "Transform — select geometry, then move and turn it"),
-                           ("sk_copy", "Copy — select geometry, then place a moved / turned copy")])
+                           ("sk_copy", "Copy — select geometry, then place a moved / turned copy"),
+                           ("sk_scale", "Scale — select geometry, then the point to scale about; type the factor")])
         self._sk_group(h, [("sk_lpattern", "Linear pattern — select geometry, then a direction line"),
                            ("sk_cpattern", "Circular pattern — select geometry, then the centre point")])
         h.addWidget(_sep())
@@ -1202,9 +1431,11 @@ class MainWindow(QMainWindow):
                                 "size", 8000)
         self.viewport.fit()
 
-    def _sk_group(self, layout, items):
+    def _sk_group(self, layout, items, buttons=None):
         """Sketch tools that share one button (rectangle / centre rectangle / hexagon …): the button shows the
-        variant used last and clicking it starts that one again; ▾ lists them all."""
+        variant used last and clicking it starts that one again; ▾ lists them all. `buttons` is the dict the
+        tool-lit state is kept in (the sheet sketch's own toolbar has its own)."""
+        buttons = self._sketch_buttons if buttons is None else buttons
         items = [(n, tr(tip)) for n, tip in items]
         icon_of = {"text": "sk_text"}
         b = self._tb(layout, icon_of.get(items[0][0], items[0][0]), items[0][1],
@@ -1217,7 +1448,7 @@ class MainWindow(QMainWindow):
             a.setToolTip(tip)
             a.triggered.connect(lambda _=False, n=name: self._sk_tool(n))
             self._menu_actions.append((a, icon_of.get(name, name)))
-            self._sketch_buttons[name] = b
+            buttons[name] = b
         m.setToolTipsVisible(True)
         b.setMenu(m)
         b.setProperty("tips", {n: t for n, t in items})
@@ -1255,7 +1486,7 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Y", self.redo)
         sc("Ctrl+Shift+Z", self.redo)
         sc("Shift+S", lambda: self._sk_key("Shift+S") or (
-            self.start_sketch() if self.mode == "idle" and not self.is_dwg else None))
+            self.start_sketch() if self.mode == "idle" else None))
         sc("Shift+E", lambda: self._feature_from_sketch("extrude"))
         sc("Shift+W", lambda: self._feature_from_sketch("revolve"))
         sc("Shift+F", lambda: self._sk_key("Shift+F") or (
@@ -1330,7 +1561,7 @@ class MainWindow(QMainWindow):
         if ids:
             self._isolate(ids)
 
-    def _construction_ids(self, kinds=("sketch", "plane")):
+    def _construction_ids(self, kinds=("sketch", "plane", "axis")):
         if self.is_dwg or self.is_asm or self.doc is None:
             return []
         return [f["id"] for f in self.doc.features if f.get("type") in kinds]
@@ -1585,6 +1816,43 @@ class MainWindow(QMainWindow):
                                self.doc.plane_rect(("plane", fid), half * 0.6)))
         return planes
 
+    def _axes_for(self, state):
+        """Datum axis segments for the view: each axis drawn a dash-dot line slightly longer than what it
+        references (its referents' extent along the axis, plus a margin)."""
+        out = []
+        for fid, (pt, dr) in getattr(state, "axes", {}).items():
+            if fid in self.doc.hidden_features:
+                continue
+            f = self.doc.feature(fid)
+            pt, dr = np.asarray(pt, float), np.asarray(dr, float)
+            pts = []
+            for k, ref in F.plane_items(f["params"] if f else {}):
+                try:
+                    if k == "face":
+                        pts += [np.asarray(q, float) for q in K.tessellate(F.resolve(state, ref, "face")[1]).verts]
+                    elif k == "edge":
+                        pts += [np.asarray(q, float) for q in K.discretize_edge(F.resolve(state, ref, "edge")[1])]
+                    elif k == "plane":
+                        pl = F.resolve_plane(state, ref)
+                        half = self.viewport.plane_half()
+                        key = ("std", ref["name"]) if ref.get("kind") == "std" else ("plane", ref.get("fid"))
+                        u0, u1, v0, v1 = self.doc.plane_rect(key, half * 0.6)
+                        pts += [np.asarray(pl.to_world(u, v), float) for u, v in
+                                ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+                except Exception:
+                    continue
+            if pts:
+                ss = [float(np.asarray(q, float) @ dr) for q in pts]
+                lo, hi = min(ss), max(ss)
+                span = hi - lo
+            else:
+                lo = hi = float(pt @ dr)
+                span = 50.0
+            m = 0.15 * span + 2.0
+            s0 = float(pt @ dr)
+            out.append((("axis", fid), pt + dr * (lo - s0 - m), pt + dr * (hi - s0 + m), f["name"] if f else ""))
+        return out
+
     def _plane_resized(self, key, rect):
         """A plane's corner handle was dragged: keep its new size in the document (undoable, saved)."""
         if self.doc is not None and hasattr(self.doc, "set_plane_rect"):
@@ -1611,7 +1879,7 @@ class MainWindow(QMainWindow):
             if fid in self.doc.hidden_features and fid != active_sketch and fid not in also_show:
                 continue
             sketches.append((fid, sr))
-        self.viewport.set_scene(parts, self._planes_for(state), sketches)
+        self.viewport.set_scene(parts, self._planes_for(state), sketches, self._axes_for(state))
         made = self.viewport.see_through if before is not None else ()
         self.viewport.set_preview([(p.id, self._flat_or_folded(state, p), p.color)
                                    for p in state.parts.values() if p.id in made and p.id not in hidden])
@@ -1630,6 +1898,32 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             return {}
         return got if isinstance(got, dict) else {}
+
+    def start_datum_axis(self, typ):
+        """Start a datum axis (middle/circle) — from the Drawing toolbar too: a drawing's axes are made in the
+        Part Studio it shows, so switch to that tab first (a blank drawing has nowhere to make one)."""
+        if self.is_dwg:
+            src = getattr(self.doc, "source", None) or {}
+            target = None
+            if src.get("kind") == "studio" and src.get("uid"):
+                target = next((d for d in self.docs.values()
+                               if getattr(d, "kind", "") == "studio" and getattr(d, "uid", None) == src["uid"]), None)
+            if target is None and src.get("path") and os.path.exists(src["path"]):
+                try:
+                    opened = self.open_file(src["path"], quiet=True)   # (opens in a tab and switches to it)
+                except Exception:
+                    opened = None
+                if opened is not None and getattr(opened, "kind", "") == "studio":
+                    target = opened
+            if target is None:
+                QMessageBox.information(
+                    self, APP_NAME,
+                    tr("Datum axes are made in the Part Studio model. Open the Part Studio this drawing "
+                       "shows, then click the axis button again."))
+                return
+            if self.doc is not target:
+                self.tabs.setCurrentIndex(self._tab_index(target))
+        self.start_feature("axis", settings={"type": typ})
 
     def start_feature(self, ftype, edit_fid=None, settings=None):
         if self.is_asm or self.is_dwg:
@@ -1894,7 +2188,10 @@ class MainWindow(QMainWindow):
     def start_sketch(self, edit_fid=None):
         if self.mode == "simulation" and not self.is_asm and not self.is_dwg:
             self.close_simulation()            # (as start_feature)
-        if self.mode != "idle" or self.is_asm or self.is_dwg:
+        if self.is_dwg:
+            self.dwg.start_sketch_on_sheet("line")     # a sketch straight on the sheet, no plane or model
+            return
+        if self.mode != "idle" or self.is_asm:
             return
         extra, base = [], None
         if edit_fid:
@@ -1989,6 +2286,9 @@ class MainWindow(QMainWindow):
         self.sketcher.variables = dict(ctx["base"].vars)
         self.sketcher.variable_kinds = dict(getattr(ctx["base"], "var_kinds", {}))
         self.sketcher.on_new_variable = self._sketch_new_variable
+        self.sketcher.layers = lambda: self.doc.layers       # sketch layers (Part Studio sketches only)
+        self.sketcher.current_layer = self.doc.current_layer
+        self.sketcher._sync_default_layer()
         base = ctx["base"]
 
         def source_name(pid, base=base):
@@ -2098,11 +2398,11 @@ class MainWindow(QMainWindow):
         if self.sketcher is not None and self.sketcher._drag is not None:
             self._live_regions(LIVE_REGIONS_BUDGET)
 
-    def _sketch_tool_changed(self, tool):
+    def _light_sketch_buttons(self, tool, buttons, sketcher, refresh):
         on = {}
-        for name, b in self._sketch_buttons.items():
+        for name, b in buttons.items():
             if name == "construction":
-                b.setChecked(bool(self.sketcher and self.sketcher.construction))
+                b.setChecked(bool(sketcher and sketcher.construction))
                 continue
             on.setdefault(id(b), [b, False])
             if name == tool:
@@ -2115,23 +2415,56 @@ class MainWindow(QMainWindow):
                     b.setToolTip(tips[name])
         for b, checked in on.values():
             b.setChecked(checked)
-        if self.sketcher:
-            self.viewport.status_text = self.sketcher.hint()
-            self.viewport.update()
+        refresh()
+
+    def _sketch_tool_changed(self, tool):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self._dwg_sketch_tool_changed(tool)
+            return
+
+        def refresh():
+            if self.sketcher:
+                self.viewport.status_text = self.sketcher.hint()
+                self.viewport.update()
+        self._light_sketch_buttons(tool, self._sketch_buttons, self.sketcher, refresh)
+
+    def _dwg_sketch_tool_changed(self, tool):
+        ed = self.dwg.sketch_edit if self.is_dwg else None
+        sk = ed["sketcher"] if ed else None
+
+        def refresh():
+            if sk:
+                self.dwg.canvas.update()
+        self._light_sketch_buttons(tool, getattr(self, "_dwg_sketch_buttons", {}), sk, refresh)
 
     def _sk(self, method):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            ed = self.dwg.sketch_edit
+            getattr(ed["sketcher"], method)()
+            self.dwg.canvas.update()
+            self.dwg.canvas.setFocus()
+            return
         if self.sketcher:
             getattr(self.sketcher, method)()
             self.viewport.update()
             self.viewport.setFocus()
 
     def _sk_tool(self, tool):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            ed = self.dwg.sketch_edit
+            ed["sketcher"].set_tool(tool)
+            self.dwg.canvas.update()
+            self.dwg.canvas.setFocus()
+            return
         if self.sketcher:
             self.sketcher.set_tool(tool)
             self.viewport.update()
             self.viewport.setFocus()
 
     def finish_sketch(self):
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self.dwg.finish_sketch_edit()
+            return
         if self.mode != "sketch":
             return
         ctx = self.sk_ctx
@@ -3125,13 +3458,17 @@ class MainWindow(QMainWindow):
 
     # ================================================================== undo / misc
     def undo(self):
-        if self.mode == "sketch":
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self._sk("undo")
+        elif self.mode == "sketch":
             self._sk("undo")
         elif self.mode == "idle":
             self.doc.undo()
 
     def redo(self):
-        if self.mode == "sketch":
+        if self.is_dwg and getattr(self.dwg, "sketch_edit", None):
+            self._sk("redo")
+        elif self.mode == "sketch":
             self._sk("redo")
         elif self.mode == "idle":
             self.doc.redo()
@@ -3155,6 +3492,9 @@ class MainWindow(QMainWindow):
 
     def _delete_key(self):
         if self.is_dwg:
+            if getattr(self.dwg, "sketch_edit", None):
+                self._sk("delete_selection")
+                return
             if self.dwg.selection:
                 self.doc.delete(self.dwg.selection)
                 self.dwg.selection = []
@@ -3887,6 +4227,30 @@ class MainWindow(QMainWindow):
         elif pk.kind == "plane" and pk.key[0] == "plane":
             self.edit_feature(pk.key[1])
 
+    def _add_sketch_layer_menu(self, m, sk_, layers=None):
+        """Layer ▸ submenu for the curve under the mouse in a sketch: every layer, the curve's own checked.
+        Whole selection when the curve is in it, just the curve otherwise. None (no submenu) for dimensions,
+        points, empty space — the caller checks what is hovered."""
+        if sk_ is None:
+            return None
+        hov = getattr(sk_, "hover", None)
+        if not isinstance(hov, str) or hov not in sk_.sk.entities:
+            return None
+        if sk_.sk.entities[hov].get("type") not in ("line", "circle", "arc", "spline", "ellipse", "ellipse_arc"):
+            return None
+        layers = getattr(self.doc, "layers", None) if layers is None else layers
+        if not layers:
+            return None
+        sub = m.addMenu(tr("Layer"))
+        cur = sk_.entity_layer_name(hov)
+        targets = [i for i in sk_.selection if i in sk_.sk.entities] if hov in sk_.selection else [hov]
+        for lay in layers:
+            act = sub.addAction(lay["name"])
+            act.setCheckable(True)
+            act.setChecked(lay["name"] == cur)
+            act.triggered.connect(lambda _=False, n=lay["name"], t=list(targets): sk_.set_entity_layers(t, n))
+        return sub
+
     def _viewport_context(self, pk, gpos):
         if self.is_asm:
             if self.mode == "idle":
@@ -3898,6 +4262,7 @@ class MainWindow(QMainWindow):
             hov = getattr(sk_, "hover", None) if sk_ is not None else None
             dim = next((c for c in sk_.sk.constraints if c.get("id") == hov and c.get("type") in DIMENSIONS), None) \
                 if sk_ is not None and isinstance(hov, str) else None
+            self._add_sketch_layer_menu(m, sk_)
             if dim is not None:                          # #131: switch a dimension between driving and driven
                 if dim.get("driven"):
                     m.addAction(tr("Make driving"), lambda: (sk_.set_driven(dim["id"], False, self.viewport),
@@ -4582,14 +4947,10 @@ class MainWindow(QMainWindow):
         return out
 
     def new_drawing(self, preselect=None):
-        """Create a Drawing tab of a part, a Part Studio or an Assembly."""
+        """Create a Drawing tab of a part, a Part Studio or an Assembly — or a blank sheet with no model."""
         self._leave_modes()
         from .drawing_ui import NewDrawingDialog
         sources = self.drawing_sources()
-        if not sources:
-            QMessageBox.information(self, APP_NAME, "Make (or open) a part or an assembly first — a drawing shows "
-                                    "one of your open Part Studios or Assemblies.")
-            return
         if preselect is None and self.doc is not None and self.doc.kind in ("studio", "assembly"):
             preselect = {"kind": self.doc.kind, "uid": self.doc.uid, "part": "*"}
             if self.doc.kind == "studio" and len(self.doc.state.parts) == 1:
@@ -4602,6 +4963,7 @@ class MainWindow(QMainWindow):
             return
         if preselect and preselect.get("exploded") and src.get("kind") == "assembly":
             src = dict(src, exploded=True)
+        blank = src.get("kind") == "blank"
         g = DrawingDoc()
         self._dwg_counter = getattr(self, "_dwg_counter", 0) + 1
         g.name = (src.get("part_name") or src.get("name") or src.get("studio_name") or f"Drawing {self._dwg_counter}")
@@ -4609,19 +4971,25 @@ class MainWindow(QMainWindow):
             g.name += " exploded"
         if src.get("flat"):
             g.name += " flat pattern"
-        g.source = dict(src)
+        g.source = None if blank else dict(src)      # a blank drawing has no model behind it
         g.sheet.update(size=dlg.size.currentData(), portrait=bool(dlg.orient.currentData()),
                        projection=dlg.proj.currentData())
+        if dlg.size.currentData() == "custom":
+            g.sheet["custom_w"] = float(dlg.custom_w.value())
+            g.sheet["custom_h"] = float(dlg.custom_h.value())
         g.title.update(drawn=dlg.drawn.text().strip(), company=dlg.company.text().strip(), title=g.name)
         for k, v in (("dwg_size", g.sheet["size"]), ("dwg_proj", g.sheet["projection"]),
                      ("dwg_drawn", g.title["drawn"]), ("dwg_company", g.title["company"])):
             self.settings.setValue(k, v)
+        if g.sheet["size"] == "custom":
+            self.settings.setValue("dwg_custom_w", g.sheet["custom_w"])
+            self.settings.setValue("dwg_custom_h", g.sheet["custom_h"])
         g.resolver = self._resolve_drawing_source
         g.hlr_async = self.dwg.request_exact
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             g.refresh(notify=False)
-            if dlg.views.isChecked():
+            if not blank and dlg.views.isChecked():
                 g.auto_layout()
         finally:
             QApplication.restoreOverrideCursor()
@@ -4673,7 +5041,9 @@ class MainWindow(QMainWindow):
 
     def _resolve_drawing_source(self, src):
         """The shape a drawing shows (kept as the same object while the model is unchanged, so views aren't
-        worked out again for nothing)."""
+        worked out again for nothing). A blank drawing (no source, or {"kind": "blank"}) shows nothing."""
+        if not src or not src.get("kind") or src.get("kind") == "blank":
+            return None
         cache = self.__dict__.setdefault("_dwg_shapes", {})
         if src.get("kind") == "assembly":
             asm = self._drawing_assembly(src)

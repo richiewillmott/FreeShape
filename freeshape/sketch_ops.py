@@ -66,6 +66,8 @@ def fillet_corner(sk: Sketch, pid: str, r: float) -> str:
     construction = sk.entities[l1].get("construction", False) and sk.entities[l2].get("construction", False)
     M = C + (P - C) / np.linalg.norm(P - C) * r
     aid = sk.add_arc(c, t1, t2, construction) if _ccw_contains(C, T1, T2, M) else sk.add_arc(c, t2, t1, construction)
+    if sk.entities[l1].get("layer"):
+        sk.entities[aid]["layer"] = sk.entities[l1]["layer"]
     # Keep the old corner as a "virtual sharp": it stays on both lines, and any length
     # dimensions on those lines now measure to it — so a dimensioned shape keeps its size.
     far = {l1: sk.entities[l1]["p2" if k1 == "p1" else "p1"], l2: sk.entities[l2]["p2" if k2 == "p1" else "p1"]}
@@ -121,6 +123,8 @@ def chamfer_corner(sk: Sketch, pid: str, d: float) -> str:
     sk.entities[l2][k2] = t2
     construction = sk.entities[l1].get("construction", False) and sk.entities[l2].get("construction", False)
     cid = sk.add_line(t1, t2, construction)
+    if sk.entities[l1].get("layer"):
+        sk.entities[cid]["layer"] = sk.entities[l1]["layer"]
     # the old corner stays as a "virtual sharp" on both lines (as for a fillet), so length dimensions keep
     # measuring to it; two hidden legs from it, kept equal, carry the one chamfer dimension
     far = {l1: sk.entities[l1]["p2" if k1 == "p1" else "p1"], l2: sk.entities[l2]["p2" if k2 == "p1" else "p1"]}
@@ -243,6 +247,8 @@ def split(sk: Sketch, eid: str, at) -> list:
                 c["refs"] = [whole if r == eid else r for r in c["refs"]]
         e["p2"] = q
         second = sk.add_line(q, p2, cons)
+        if e.get("layer"):
+            sk.entities[second]["layer"] = e["layer"]
         hv = [c["type"] for c in sk.constraints if c["refs"] == [eid] and c["type"] in ("horizontal", "vertical")]
         for t_ in hv:
             sk.add_constraint(t_, second)
@@ -268,6 +274,8 @@ def split(sk: Sketch, eid: str, at) -> list:
                 c["refs"][1] = whole
         e["p2"] = q
         second = sk.add_arc(e["c"], q, p2, cons)
+        if e.get("layer"):
+            sk.entities[second]["layer"] = e["layer"]
     sk.solve()
     return [eid, second]
 
@@ -414,20 +422,31 @@ def extend(sk: Sketch, eid: str, at) -> str:
 
 # --------------------------------------------------------------------------- transform
 
-def transform(sk: Sketch, ids, dx: float, dy: float, angle_deg: float = 0.0, centre=(0.0, 0.0), copy=False):
-    """Move (and turn by `angle_deg` about `centre`) the selected geometry, or with copy=True a copy of it,
-    keeping the copy's shape constraints. Returns the ids of the geometry moved / made."""
+def transform(sk: Sketch, ids, dx: float, dy: float, angle_deg: float = 0.0, centre=(0.0, 0.0), copy=False,
+              scale: float = 1.0):
+    """Move (and turn by `angle_deg` about `centre`, scaled by `scale` about it) the selected geometry, or with
+    copy=True a copy of it, keeping the copy's shape constraints. Returns the ids of the geometry moved / made."""
     ents = [i for i in _geometry(sk, ids)]
     c = np.asarray(centre, float)
     a = math.radians(angle_deg)
     R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
     off = np.array([float(dx), float(dy)])
+    k = float(scale)
 
     def T(p):
-        return c + R @ (np.asarray(p, float) - c) + off
+        return c + k * (R @ (np.asarray(p, float) - c)) + off
+
+    def sized(e):
+        # a uniform scale takes radii (and text size) with it; arcs take theirs from their points
+        if e["type"] in ("circle", "ellipse", "ellipse_arc") and "r" in e:
+            e["r"] = float(e["r"]) * k
+        elif e["type"] == "text" and "size" in e:
+            e["size"] = float(e["size"]) * k
     if copy:
         cons = SHAPE_CONS_LIN if abs(angle_deg) < 1e-12 else SHAPE_CONS_ROT
         _, emap = _copy(sk, ents, T, copy_cons=cons)
+        for i in emap.values():
+            sized(sk.entities[i])
         sk.solve()
         return list(emap.values())
     pts = {p for i in ents for p in sk.entity_points(i)} - {ORIGIN}
@@ -436,6 +455,7 @@ def transform(sk: Sketch, ids, dx: float, dy: float, angle_deg: float = 0.0, cen
         sk.points[p] = T(sk.P(p)).tolist()
         weights[(p, 0)] = weights[(p, 1)] = 1e3
     for i in ents:
+        sized(sk.entities[i])
         if sk.entities[i]["type"] == "text":
             sk.entities[i]["angle"] = float(sk.entities[i].get("angle", 0.0)) + angle_deg
     sk.solve(weights=weights)
@@ -575,7 +595,10 @@ def offset(sk: Sketch, eid: str, dist: float):
         r = e0["r"] + dist
         if r <= TOL:
             raise ValueError("Offset is larger than the circle")
-        return [sk.add_circle(e0["c"], r, cons)]
+        nid = sk.add_circle(e0["c"], r, cons)
+        if e0.get("layer"):
+            sk.entities[nid]["layer"] = e0["layer"]
+        return [nid]
     chain, closed = _chain(sk, eid)
     # orientation: positive offset = outward on a closed chain
     s = dist
@@ -632,6 +655,8 @@ def offset(sk: Sketch, eid: str, dist: float):
             new.append(lid)
         else:
             new.append(sk.add_arc(it["C"], a, b, cons) if it["fwd"] else sk.add_arc(it["C"], b, a, cons))
+        if sk.entities[it["eid"]].get("layer"):
+            sk.entities[new[-1]]["layer"] = sk.entities[it["eid"]]["layer"]
     sk.solve()
     return new
 
@@ -726,6 +751,12 @@ def _copy(sk: Sketch, ents, transform, keep=frozenset(), orient_flip=False, copy
             turn = 0.0 if orient_flip else math.degrees(math.atan2(d[1], d[0]))
             vals = {k: e[k] for k in ("text", "size", "font", "bold", "italic") if k in e}
             emap[eid] = sk.add_text(P(e["p"]), angle=e.get("angle", 0.0) + turn, **vals)
+    for old, new in emap.items():                      # (a copy keeps its source's layer, whatever is current)
+        lay = S.entities[old].get("layer")
+        if lay:
+            sk.entities[new]["layer"] = lay
+        else:
+            sk.entities[new].pop("layer", None)
     if copy_cons:
         allmap = {**pmap, **emap}
         inside = set(ents) | set(pmap)

@@ -918,6 +918,14 @@ def draw(name: str, p: QPainter):
         p.drawRect(QRectF(-6, -6, 12, 12))
         p.restore()
         _arrow(p, 10, 21, 17.5, 13.5, BLUE, 1.5)
+    elif name == "sk_scale":
+        p.setPen(_pen(INK, 1.8))
+        p.drawRect(QRectF(4, 14, 11, 11))
+        p.setPen(_pen(BLUE, 1.8))
+        p.drawRect(QRectF(13, 5, 15, 15))
+        _arrow(p, 12, 20, 21, 10.5, BLUE, 1.5)
+    elif name == "plus":
+        _plus(p, 16, 16, 9, BLUE, 3.0)
     elif name in ("insert_dxf", "insert_image"):
         _doc(p, 3, 3, 19, 25)
         if name == "insert_dxf":
@@ -945,6 +953,50 @@ def draw(name: str, p: QPainter):
         d = 1 if up else -1
         p.drawPolygon(QPolygonF([QPointF(16, tip), QPointF(10.5, tip + 7 * d), QPointF(21.5, tip + 7 * d)]))
         p.setBrush(Qt.NoBrush)
+    elif name == "breakout":
+        # a freehand (wavy) closed contour with hatching in its lower corner
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        path = QPainterPath()
+        for i in range(25):
+            t = i * math.pi / 12
+            rr = 10 + 1.6 * math.sin(t * 6)
+            q = QPointF(16 + rr * math.cos(t) * 1.15, 15 + rr * math.sin(t))
+            path.moveTo(q) if i == 0 else path.lineTo(q)
+        path.closeSubpath()
+        p.drawPath(path)
+        for x0, y0 in ((9, 20), (13, 22), (17, 23)):
+            p.drawLine(QPointF(x0, y0), QPointF(x0 + 4, y0 + 4))
+    elif name == "breakout_rect":
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        p.drawRect(QRectF(6, 8, 20, 16))
+        for x0 in (9, 14, 19):
+            p.drawLine(QPointF(x0, 24), QPointF(x0 + 4, 19))
+    elif name == "breakout_circle":
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(16, 16), 10, 10)
+        for x0, y0 in ((10, 20), (14, 22), (18, 20)):
+            p.drawLine(QPointF(x0, y0), QPointF(x0 + 3, y0 + 3))
+    elif name == "axis":
+        p.setPen(_pen(INK, 1.8))
+        for a, b in ((7, 25), (12, 20), (17, 15), (22, 10)):      # dash-dot diagonal
+            p.drawLine(QPointF(a, b), QPointF(a + 2.5, b - 2.5))
+        _dot(p, 16, 16, BLUE, 2.2)
+    elif name == "axis_mid":
+        p.setPen(_pen(INK, 2.0))
+        p.drawLine(QPointF(9, 6), QPointF(9, 26))
+        p.drawLine(QPointF(23, 6), QPointF(23, 26))
+        p.setPen(_pen(BLUE, 1.8, Qt.DashLine))
+        p.drawLine(QPointF(16, 4), QPointF(16, 28))
+    elif name == "axis_circle":
+        p.setPen(_pen(INK, 1.8))
+        p.setBrush(Qt.NoBrush)
+        p.drawEllipse(QPointF(16, 16), 10, 10)
+        p.setPen(_pen(BLUE, 1.8, Qt.DashLine))
+        p.drawLine(QPointF(16, 3), QPointF(16, 29))
+        p.drawLine(QPointF(3, 16), QPointF(29, 16))
     elif name == "finish_sketch":
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#1e8e3e"))
@@ -1246,6 +1298,42 @@ def draw(name: str, p: QPainter):
         p.drawPolygon(QPolygonF([QPointF(5.5, 21), QPointF(10, 19), QPointF(10, 23)]))
         p.drawPolygon(QPolygonF([QPointF(26.5, 21), QPointF(22, 19), QPointF(22, 23)]))
         _text(p, "25", INK, 9, True, QRectF(0, 7, 32, 12))
+    elif name == "dim_h":            # horizontal dimension: side to side (the "dim" glyph, on its own)
+        p.setPen(_pen(INK, 1.3))
+        p.drawLine(QPointF(5, 8), QPointF(5, 26))
+        p.drawLine(QPointF(27, 8), QPointF(27, 26))
+        p.setPen(_pen(BLUE, 1.6))
+        p.drawLine(QPointF(7, 21), QPointF(25, 21))
+        p.setPen(Qt.NoPen)
+        p.setBrush(BLUE)
+        p.drawPolygon(QPolygonF([QPointF(5.5, 21), QPointF(10, 19), QPointF(10, 23)]))
+        p.drawPolygon(QPolygonF([QPointF(26.5, 21), QPointF(22, 19), QPointF(22, 23)]))
+        _text(p, "25", INK, 9, True, QRectF(0, 7, 32, 12))
+    elif name == "dim_v":            # vertical dimension: top to bottom
+        p.setPen(_pen(INK, 1.3))
+        p.drawLine(QPointF(8, 5), QPointF(26, 5))
+        p.drawLine(QPointF(8, 27), QPointF(26, 27))
+        p.setPen(_pen(BLUE, 1.6))
+        p.drawLine(QPointF(21, 7), QPointF(21, 25))
+        p.setPen(Qt.NoPen)
+        p.setBrush(BLUE)
+        p.drawPolygon(QPolygonF([QPointF(21, 5.5), QPointF(19, 10), QPointF(23, 10)]))
+        p.drawPolygon(QPolygonF([QPointF(21, 26.5), QPointF(19, 22), QPointF(23, 22)]))
+        _text(p, "25", INK, 9, True, QRectF(0, 10, 15, 12))
+    elif name == "dim_ang":          # angular dimension: an arc between two edges from a corner
+        p.setPen(_pen(INK, 1.6))
+        p.drawLine(QPointF(6, 26), QPointF(28, 26))
+        p.drawLine(QPointF(6, 26), QPointF(22, 6))
+        p.setPen(_pen(BLUE, 1.6))
+        cx, cy, rr = 6.0, 26.0, 13.0
+        p.drawPolyline(QPolygonF([QPointF(cx + rr * math.cos(math.radians(-51 + i * 3)),
+                                          cy + rr * math.sin(math.radians(-51 + i * 3))) for i in range(18)]))
+    elif name == "surf_finish":      # surface texture: unequal legs (short left, long right) at 60 degrees, arm and the value
+        p.setPen(_pen(INK, 1.8))
+        p.drawLine(QPointF(4, 19), QPointF(9, 28))
+        p.drawLine(QPointF(9, 28), QPointF(18, 10))
+        p.drawLine(QPointF(18, 10), QPointF(28, 10))
+        _text(p, "Ra", BLUE, 8, True, QRectF(15, 1, 17, 9))
     elif name == "note":
         p.setPen(_pen(BLUE, 1.6))
         p.drawLine(QPointF(9, 21), QPointF(3, 28))
@@ -1534,9 +1622,11 @@ BADGE_ICONS = {"projected": "use", "intersected": "use_intersect"}
 # constraint glyphs
 BUILTIN_NAMES = (
     "arc3", "arc_center", "arc_tan", "assembly", "auto_balloon", "balloon", "base_view", "bom", "boolean",
-    "bounding_box", "center_rect", "chamfer", "circle", "circular_pattern", "compound", "configs", "conic",
+    "axis", "axis_circle", "axis_mid", "bounding_box", "breakout", "breakout_circle", "breakout_rect",
+    "center_rect", "chamfer", "circle",
+    "circular_pattern", "compound", "configs", "conic",
     "constrained_surface", "construction", "curve_pattern", "delete", "delete_face", "delete_part", "derived",
-    "detail_view", "dim", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
+    "detail_view", "dim", "dim_ang", "dim_h", "dim_v", "dimension", "dir_flipped", "dir_normal", "draft", "drawing", "dxf", "ellipse",
     "ellipse_arc", "enclose", "end_cap", "error", "explode", "explode_part", "export", "extrude", "fill", "fillet",
     "finish_sketch", "fit", "fix", "flat", "flat_dxf", "folder", "frame", "frame_trim", "gusset", "helix",
     "hexagon", "history", "hole", "cut_list", "cut_list_table", "tag_profile",
@@ -1544,9 +1634,10 @@ BUILTIN_NAMES = (
     "line_mid", "linear_pattern", "loft", "m_ball", "m_cylindrical", "m_fastened", "m_planar", "m_revolute",
     "m_slider", "mate", "mate_connector", "measure", "measure_value", "mirror", "move", "move_face", "nest",
     "new_folder", "normal_to", "note", "offset", "offset_surface", "origin", "part", "pdf", "plane", "plugin",
-    "point", "point_pattern", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
+    "surf_finish",
+    "point", "point_pattern", "plus", "polygon", "polygon_out", "proj_view", "rect", "rect3", "redo", "relation",
     "revolve", "rib", "search", "section", "section_view", "sheet", "shell", "sk_chamfer", "sk_copy",
-    "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_split", "sk_text", "sk_transform",
+    "sk_cpattern", "sk_extend", "sk_fillet", "sk_lpattern", "sk_mirror", "sk_scale", "sk_split", "sk_text", "sk_transform",
     "simulation", "sketch", "slot", "sm_base", "sm_convert", "sm_flange", "sm_hem", "sm_jog", "sm_tab", "spline",
     "spline_cp",
     "split", "sweep", "thicken", "thread", "trim", "undo", "use", "use_intersect", "variable", "variables_table",

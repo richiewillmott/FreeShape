@@ -261,6 +261,8 @@ class Workspace:
     def resolve_drawing(self, src):
         """The shape a drawing shows (as the app's resolver: a part, all parts, a flat pattern or an assembly)."""
         from . import kernel as K
+        if not src or not src.get("kind") or src.get("kind") == "blank":
+            return None                   # a blank drawing (no model)
         if src.get("kind") == "assembly":
             asm = self.resolve_assembly(src)
             if asm is None:

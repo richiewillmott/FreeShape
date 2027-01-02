@@ -3440,6 +3440,133 @@ def _any_perp(n):
     return x / np.linalg.norm(x)
 
 
+def breakout_cut(shape, r, u, d, contour_uv, s_depth, depth_tol=1e-9):
+    """A broken-out section: inside `contour_uv` (2D points in the view plane spanned by unit right `r` and up
+    `u`), remove everything in front of the plane `P·d = s_depth` (`d` unit, towards the viewer), leaving the
+    rest. The contour is extruded from in front of the model back to that plane and cut out of each solid on its
+    own, so a multi-part model stays separate parts and the model itself is untouched."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
+    r, u, d = _unit_np(r), _unit_np(u), _unit_np(d)
+    lo, hi = bbox(shape)
+    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    ss = corners @ d
+    s_lo, s_hi = float(ss.min()), float(ss.max())
+    if not (s_lo + depth_tol < float(s_depth) < s_hi - depth_tol):
+        raise KernelError("The depth is outside the part")
+    margin = float(np.linalg.norm(hi - lo)) * 0.5 + 10
+    front = s_hi + margin
+    poly = BRepBuilderAPI_MakePolygon()
+    seen = []
+    for pu, pv in contour_uv:
+        q = r * float(pu) + u * float(pv) + d * front
+        if seen and np.linalg.norm(q - seen[-1]) < 1e-9:
+            continue
+        seen.append(q)
+        poly.Add(_pnt(q))
+    if len(seen) < 3:
+        raise KernelError("The contour is too small")
+    poly.Close()
+    face = BRepBuilderAPI_MakeFace(poly.Wire(), True).Face()
+    tool = extrude([face], -d, front - float(s_depth))
+    out = []
+    for sol in solids(shape) or [shape]:
+        try:
+            q = cut(sol, tool)
+        except Exception:
+            q = sol
+        out.extend(solids(q) or [q])
+    return compound(out)
+
+
+def section_cut_path(shape, path, extrude_dir, view_dir):
+    """A complex (stepped / broken) section: `path` is a polyline of 3D points lying in one plane, the cutting
+    surface is that polyline extruded both ways along `extrude_dir` (the parent view direction), and everything
+    on the `view_dir` side of the folded surface is removed (`view_dir` points from the model towards the
+    section viewer and lies in the path plane). The ends of the path are extended past the model, the model is
+    split on the folded curtain, and a piece is kept when a ray from inside it towards the viewer crosses the
+    curtain an odd number of times — i.e. the piece is on the far side of the surface."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeFace
+    pts = [np.asarray(p, float) for p in path]
+    if len(pts) < 2:
+        raise KernelError("A section path needs at least two points")
+    for a, b in zip(pts, pts[1:]):
+        if np.linalg.norm(b - a) < 1e-9:
+            raise KernelError("A section path has a zero-length segment")
+    extr, view = _unit_np(extrude_dir), _unit_np(view_dir)
+    perp = np.cross(extr, view)
+    if np.linalg.norm(perp) < 1e-9:
+        raise KernelError("The section view direction must lie in the section path's plane")
+    perp = _unit_np(perp)
+    lo, hi = bbox(shape)
+    size = float(np.linalg.norm(hi - lo)) * 2 + 10
+    ext = [pts[0] - _unit_np(pts[1] - pts[0]) * size] + pts + [pts[-1] + _unit_np(pts[-1] - pts[-2]) * size]
+    faces = []
+    for a, b in zip(ext, ext[1:]):
+        poly = BRepBuilderAPI_MakePolygon()
+        for q in (a - extr * size, b - extr * size, b + extr * size, a + extr * size):
+            poly.Add(_pnt(q))
+        poly.Close()
+        faces.append(BRepBuilderAPI_MakeFace(poly.Wire(), True).Face())
+    tool = compound(faces)
+    P2 = np.array([[float(p @ perp), float(p @ view)] for p in ext])      # (across, towards viewer)
+
+    def _kept(c):
+        beta, alpha = float(c @ perp) + 1e-9, float(c @ view)              # the nudge breaks exact vertex ties
+        crossings = 0
+        for (b1, a1), (b2, a2) in zip(P2, P2[1:]):
+            if b1 == b2:
+                continue
+            if (b1 <= beta < b2) or (b2 <= beta < b1):
+                if a1 + (beta - b1) * (a2 - a1) / (b2 - b1) > alpha + 1e-9:
+                    crossings += 1
+        return crossings % 2 == 1
+
+    keep = []
+    for sol in solids(shape) or [shape]:
+        sp = BRepAlgoAPI_Splitter()
+        sp.SetArguments(_list([sol]))
+        sp.SetTools(_list([tool]))
+        sp.SetFuzzyValue(1e-7)
+        sp.Build()
+        if not sp.IsDone():
+            keep.append(sol)
+            continue
+        for q in solids(sp.Shape()):
+            if _kept(interior_point_solid(q)):
+                keep.append(q)
+    return compound(keep)
+
+
+def section_faces_path(cut_shape, path, extrude_dir, view_dir, tol=1e-6):
+    """The cut faces of a complex section, grouped by solid: faces lying in one of the path's segment planes.
+    A segment whose plane contains the view direction (a stepped section's connecting plane, seen edge-on)
+    makes no hatched area and is left out."""
+    extr, view = _unit_np(extrude_dir), _unit_np(view_dir)
+    planes = []
+    pts = [np.asarray(p, float) for p in path]
+    for a, b in zip(pts, pts[1:]):
+        seg = b - a
+        if np.linalg.norm(seg) < 1e-9:
+            continue
+        m = _unit_np(np.cross(_unit_np(seg), extr))
+        if abs(float(m @ view)) >= 1e-6:
+            planes.append((a, m))
+    out = []
+    for sol in solids(cut_shape):
+        fs = []
+        for f in faces(sol):
+            pl = planar_face_plane(f)
+            if pl is None:
+                continue
+            for a, m in planes:
+                if abs(abs(float(pl.normal @ m)) - 1) < 1e-7 and \
+                        abs(float((np.asarray(pl.origin) - a) @ m)) < tol * 100 + 1e-7:
+                    fs.append(f)
+                    break
+        out.append(fs)
+    return out
+
+
 def section_faces(cut_shape, p0, n, tol=1e-6):
     """The cut faces of a section (those lying in the cutting plane), grouped by solid: [[faces of solid 0], …]."""
     p0, n = np.asarray(p0, float), _unit_np(n)

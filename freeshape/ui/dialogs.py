@@ -103,6 +103,8 @@ def pick_to_item(vp, pick: Pick, want: set):
             if sfid == fid and ptid in sr.sketch.points:
                 return ("vertex", F.sketch_point_ref(sr, fid, ptid))
         return None
+    if k == "axis" and "axis" in want:          # a datum axis feature stands for its own axis
+        return ("axis", {"kind": "axis", "fid": pick.key[1]})
     if k == "region" and "region" in want:
         fid, ri = pick.key
         for sfid, sr, _ in vp.sketches:
@@ -242,6 +244,9 @@ def item_label(doc, item):
             return tr("Normal of flat face")
         if ref["kind"] == "plane_normal":
             return tr("Normal of {what}").format(what=item_label(doc, ("plane", ref.get("plane") or {})))
+        if ref["kind"] == "axis":
+            f = doc.feature(ref["fid"])
+            return f["name"] if f else tr("Axis")
         return tr("Edge")
     return kind
 
@@ -859,6 +864,22 @@ def _isnum(v):
         return True if isinstance(v, str) and v.strip() else False
 
 
+def _axis_info(p):
+    """What the axis dialog says about the current selection."""
+    typ = F.axis_type(p)
+    items = F.plane_items(p)
+    if typ is None:
+        return "⚠ " + tr("That selection doesn't fit an axis — pick two parallel faces or planes, two round "
+                         "faces or circular edges, or one round face or circular edge.")
+    if typ == "middle" and len(items) < 2:
+        return tr("Select another face — the middle axis needs two parallel ones.")
+    if typ == "circle" and not items:
+        return tr("Select a round face or a circular edge.")
+    if (p.get("type") or "auto") == "auto":
+        return tr("Type: {name}").format(name=tr(F.AXIS_TYPE_NAMES.get(typ, typ)))
+    return ""
+
+
 def _plane_info(p):
     """What the plane dialog says about the current selection."""
     items = F.plane_items(p)
@@ -1346,6 +1367,12 @@ SCHEMAS = {
         _num("angle", "Angle", unit="deg", visible=lambda p: F.plane_type(p) == "line_angle"),
         _flip("flip", "Flip direction", inline="type", visible=lambda p: F.plane_type(p) is not None),
     ],
+    "axis": [
+        _choice("type", "Axis type", F.AXIS_TYPES),
+        _sel("refs_sel", "Faces, planes and circular edges", {"plane", "face", "edge", "sketch_edge"}),
+        {"t": "info", "key": "_info", "text": lambda p: _axis_info(p)},
+        _check("turn90", "Turn 90°", visible=lambda p: F.axis_type(p) == "middle"),
+    ],
     "mirror": [
         *_pattern_of("What to mirror"),
         {**_ops(), "visible": lambda p: p.get("type", "parts") == "parts"},
@@ -1805,7 +1832,7 @@ def params_to_fields(ftype, p):
         f["edges"] = [("edge", r) for r in p.get("edges", [])]
     if ftype in ("shell", "thread", "delete_face", "move_face", "offset_surface"):
         f["faces"] = [("face", r) for r in p.get("faces", [])]
-    if ftype == "plane":
+    if ftype in ("plane", "axis"):
         f["refs_sel"] = [(k, r) for k, r in F.plane_items(p)]
     if ftype == "mirror":
         f["parts"] = [("part", i) for i in p.get("parts", [])]
@@ -1947,7 +1974,7 @@ def fields_to_params(ftype, fields, p):
         p["edges"] = [r for k, r in fields.get("edges", [])]
     if ftype in ("shell", "thread", "delete_face", "move_face", "offset_surface"):
         p["faces"] = [r for k, r in fields.get("faces", [])]
-    if ftype == "plane":
+    if ftype in ("plane", "axis"):
         p["refs"] = [{"k": k, "ref": r} for k, r in fields.get("refs_sel", [])]
         p.pop("ref", None)
     if ftype in ("mirror", "linear_pattern", "circular_pattern", "curve_pattern", "point_pattern"):

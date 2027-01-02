@@ -7,7 +7,7 @@ import numpy as np
 from OpenGL import GL
 from PySide6.QtCore import Qt, QPointF, QRectF, QLineF
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPainterPath, QPolygonF, QFontMetricsF
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QLineEdit, QWidget
 
 from .. import kernel as K
 from .. import units as U
@@ -81,6 +81,8 @@ TOOL_HINTS = {
                     "the angle.",
     "sk_copy": "Select geometry, then click the point to turn the copy about; type the move along X and Y, then "
                "the angle.",
+    "sk_scale": "Select geometry, then click the point to scale about; type the factor (2 makes it twice as big).",
+    "sk_erase": "Click geometry to erase it.",
     "use_intersect": "Click part faces that cut through the sketch plane: where they cross it comes into the "
                      "sketch as fixed construction geometry.",
     "offset": "Click a line, arc or circle to offset its whole chain; type the distance (negative = other side).",
@@ -106,8 +108,24 @@ PATTERN_TAGS = {               # the same, in a few words beside the mouse
     ("sk_lpattern", "second_end"): "2nd direction: where the next row goes",
     ("sk_cpattern", "place"): "Centre of the pattern",
 }
-PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy"}   # keep the selection when chosen
+PICK_FIRST_TOOLS = {"sk_mirror", "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy", "sk_scale"}   # keep the selection when chosen
 BOX_TOOLS = {"select"} | PICK_FIRST_TOOLS         # dragging a box on empty space selects
+
+
+LAYER_STIPPLE = {"Dashed": (2, 0x3333), "Center": (3, 0xFF24)}   # GL stipple per layer linetype (Continuous: none)
+
+
+def _rgb01(hex_color):
+    """'#rrggbb' (or '#rgb') -> (r, g, b) floats 0..1, or None for anything else."""
+    s = str(hex_color or "").strip().lstrip("#")
+    try:
+        if len(s) == 3:
+            s = "".join(c * 2 for c in s)
+        if len(s) != 6:
+            return None
+        return tuple(int(s[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    except ValueError:
+        return None
 
 
 def _hexagon_angle(d, snap_deg=4.0):
@@ -230,6 +248,8 @@ class Sketcher:
         self.hover = None
         self.show_regions = True
         self.show_constraints = True
+        self.layers = None         # callable -> the document's layer table (None on a drawing sheet: no layers there)
+        self.current_layer = "0"   # the layer new geometry is created on (synced into the sketch as its default)
         self.variables = {}          # #name -> value, from the features before this sketch
         self.variable_kinds = {}     # #name -> length / angle / number …
         # callable(name, kind, value) -> the variables after making #name before this sketch (or None): typing an
@@ -256,6 +276,83 @@ class Sketcher:
         self.infer = None
         self.infer_tan = None
         self.sk.solve()
+        self._sync_default_layer()
+
+    # ------------------------------------------------------------------ layers (Part Studio sketches only)
+    def _sync_default_layer(self):
+        """New entities take the current layer: keep the sketch's creation default in step (it is lost whenever
+        the sketch object is replaced by a copy, e.g. on undo or while a value box previews)."""
+        if getattr(self, "current_layer", None):
+            self.sk.default_layer = self.current_layer
+
+    def _layers_now(self):
+        lays = self.layers() if callable(getattr(self, "layers", None)) else getattr(self, "layers", None)
+        return list(lays) if lays else []
+
+    def _layer_entry(self, name):
+        if not name:
+            return None
+        return next((l for l in self._layers_now() if l.get("name") == name), None)
+
+    def entity_layer_name(self, eid):
+        """The validated layer name of an entity ("0" when it has none or names a missing layer)."""
+        e = self.sk.entities.get(eid) if isinstance(eid, str) else eid
+        name = e.get("layer") if isinstance(e, dict) else None
+        return name if name and self._layer_entry(name) is not None else "0"
+
+    def _entity_layer_entry(self, eid):
+        return self._layer_entry(self.entity_layer_name(eid))
+
+    def set_entity_layers(self, ids, name):
+        """Put entities on a layer (one undo step)."""
+        targets = [i for i in ids if i in self.sk.entities]
+        if not targets:
+            return
+        self.push_undo()
+        for i in targets:
+            self.sk.entities[i]["layer"] = name
+        self.changed(True)
+
+    def _layer_hidden(self, eid):
+        lay = self._entity_layer_entry(eid)
+        return lay is not None and not lay.get("visible", True)
+
+    def _layer_locked(self, eid):
+        lay = self._entity_layer_entry(eid)
+        return lay is not None and bool(lay.get("locked"))
+
+    def _point_users(self, pid):
+        return [k for k, e in self.sk.entities.items() if pid in self.sk.entity_points(k)]
+
+    def _point_hidden(self, pid):
+        if pid == ORIGIN:
+            return False
+        users = self._point_users(pid)
+        return bool(users) and all(self._layer_hidden(k) for k in users)
+
+    def _point_locked(self, pid):
+        if pid == ORIGIN:
+            return False
+        users = self._point_users(pid)
+        return bool(users) and all(self._layer_locked(k) for k in users)
+
+    def _locked_id(self, i):
+        """Is this selection id (entity / point / join badge) on a locked layer?"""
+        if isinstance(i, str) and i.startswith(JOIN):
+            return self._point_locked(i[len(JOIN):])
+        if i in self.sk.entities:
+            return self._layer_locked(i)
+        if i in self.sk.points:
+            return self._point_locked(i)
+        return False
+
+    def _hidden_exclude(self):
+        """(hidden entity ids, points only they use) — not drawn, not picked, not snapped to."""
+        ents = {k for k in self.sk.entities if self._layer_hidden(k)}
+        if not ents:
+            return set(), set()
+        pts = {p for k in ents for p in self.sk.entity_points(k)}
+        return ents, {p for p in pts if self._point_hidden(p)}
 
     # ================================================================== state
     def _reset_tool_state(self):
@@ -290,6 +387,7 @@ class Sketcher:
             if not made:
                 return                          # (it began on a point that was there: the click changed nothing)
             self.sk = Sketch.from_dict(step)
+            self._sync_default_layer()
         elif made and pid in self.sk.points and not any(pid in self.sk.entity_points(e) for e in self.sk.entities):
             self.sk.delete([pid])               # (something else has changed since: just the point and what's on it)
         else:
@@ -429,6 +527,7 @@ class Sketcher:
     def _replace(self, sk):
         self._paste = None
         self.sk = sk
+        self._sync_default_layer()
         self.selection = []
         self._reset_tool_state()
         self.sk.solve()
@@ -483,7 +582,7 @@ class Sketcher:
                 if r.contains(QPointF(x, y)) and cid not in exclude:
                     return ("constraint", cid)
         if "point" in kinds:
-            pids = [pid for pid in self.sk.points if pid not in exclude]
+            pids = [pid for pid in self.sk.points if pid not in exclude and not self._point_hidden(pid)]
             if pids:
                 S = self.scr_many(vp, [self.sk.points[pid] for pid in pids])
                 d = np.hypot(S[:, 0] - x, S[:, 1] - y)
@@ -494,7 +593,7 @@ class Sketcher:
             best = (7.0, None)
             near, runs, owners = [], [], []          # near: (distance, curve), or its place among the runs
             for eid, ent in self.sk.entities.items():
-                if eid in exclude:
+                if eid in exclude or self._layer_hidden(eid):
                     continue
                 if ent["type"] == "text":            # text: anywhere inside its box
                     box = self.scr_many(vp, self.sk.text_box(eid))
@@ -542,6 +641,9 @@ class Sketcher:
             return uv, None
         if uv is None:
             return None, None
+        h_ents, h_pts = self._hidden_exclude()    # a hidden layer's curves are not snap targets either
+        if h_ents:
+            exclude = tuple(exclude) + tuple(h_ents) + tuple(h_pts)
         h = self.hit(vp, x, y, kinds=("point",), exclude=exclude)
         if h:
             self._acquire_source(h[1], anchor_uv)
@@ -550,8 +652,11 @@ class Sketcher:
         xy = np.array([x, y], float)
         if self.snap_points and self._rectangle_snap_cache is None:
             self._rectangle_snap_cache = list(SS.rectangle_centres(self.sk))
+        rects = self._rectangle_snap_cache
+        if h_ents and rects:
+            rects = [r for r in rects if not (set(r[2]) & h_ents)]
         target = SS.direct_targets(self.sk, screen, xy, exclude, self.snap_radius,
-                                   self._rectangle_snap_cache,
+                                   rects,
                                    affine=not getattr(vp.cam, "perspective", False)) if self.snap_points else None
         if target and self.snap_relations and self.tool == "line" and anchor_uv is not None and target[1][0] == "quadrant":
             tangent = self._tangent_infer(vp, x, y, uv, np.asarray(anchor_uv, float), exclude)
@@ -1118,6 +1223,7 @@ class Sketcher:
 
     # ================================================================== mouse
     def mouse_press(self, vp, x, y, e) -> bool:
+        self._sync_default_layer()
         self._end_editor()
         if self._paste is not None:                # the pasted copy goes down here
             self._move_paste(self.uv(vp, x, y))
@@ -1151,6 +1257,9 @@ class Sketcher:
                 self._drag = None
                 self.edit_pattern_count(vp, hid)
                 return True
+            if self._locked_id(hid):                  # a locked layer's curve: visible and snappable, not selectable
+                self._drag = None
+                return True
             if hid not in self.selection:
                 self.selection.append(hid)
                 self._drag = {"id": hid, "kind": h[0], "start": self.uv(vp, x, y), "pushed": False, "toggle": False}
@@ -1179,7 +1288,15 @@ class Sketcher:
         if t == "trim":
             h = self.hit(vp, x, y, kinds=("entity",))
             if h:
+                if self._layer_locked(h[1]):
+                    self._flash(vp, tr("That curve is on a locked layer"))
+                    return True
+                lay = self.sk.entities[h[1]].get("layer")
+                before = set(self.sk.entities)
                 self._trim(h[1], self.uv(vp, x, y))
+                if lay:
+                    for nid in set(self.sk.entities) - before:
+                        self.sk.entities[nid]["layer"] = lay
             return True
         if t == "use_intersect":
             pk = vp.pick(x, y, kinds={"face"})
@@ -1188,6 +1305,9 @@ class Sketcher:
             return True
         if t == "sk_extend":
             h = self.hit(vp, x, y, kinds=("entity",))
+            if h and self._layer_locked(h[1]):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             if h:
                 self.push_undo()
                 try:
@@ -1200,6 +1320,9 @@ class Sketcher:
             return True
         if t == "sk_split":
             h = self.hit(vp, x, y, kinds=("entity",))
+            if h and self._layer_locked(h[1]):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             if h:
                 self.push_undo()
                 try:
@@ -1210,13 +1333,22 @@ class Sketcher:
                     return True
                 self.changed(True)
             return True
+        if t == "sk_erase":
+            h = self.hit(vp, x, y, kinds=("point", "entity"))
+            if h:
+                if self._locked_id(h[1]):
+                    self._flash(vp, tr("That curve is on a locked layer"))
+                    return True
+                self.selection = [h[1]]
+                self.delete_selection()
+            return True
         if t in DRAW_TOOLS:
             return self._draw_click(vp, x, y)
         if t in PICK_FIRST_TOOLS and not self._placing() and self.hit(vp, x, y, kinds=("point", "entity")) is None:
             self._box_start, self._box = (x, y), None   # a box, or (let go without dragging) a click: mouse_release
             return True
         if t in ("sk_fillet", "sk_chamfer", "offset", "slot", "sk_mirror", "sk_lpattern", "sk_cpattern",
-                 "sk_transform", "sk_copy"):
+                 "sk_transform", "sk_copy", "sk_scale"):
             return self._ops_click(vp, x, y, e)
         return False
 
@@ -1248,6 +1380,9 @@ class Sketcher:
             return
         d = self._drag
         if not d or self.tool != "select":
+            return
+        if d.get("kind") in ("point", "entity") and self._locked_id(d.get("id")):
+            self._drag = None          # (the layer was locked after the drag began)
             return
         uv = self.uv(vp, x, y)
         if uv is None:
@@ -1328,7 +1463,9 @@ class Sketcher:
         for eid, ent in sk.entities.items():
             if ent["type"] == "point":
                 continue
-            used.update(sk.entity_points(eid))
+            used.update(sk.entity_points(eid))          # (even unpickable ones hold their points out of the loose-points pass)
+            if self._layer_hidden(eid) or self._layer_locked(eid):
+                continue
             pts = sk.polyline(eid, 64)
             if len(pts) < 2:
                 continue
@@ -1336,7 +1473,7 @@ class Sketcher:
             if boxsel.polyline_selected(S, rect, crossing):
                 ids.append(eid)
         for pid, q in sk.points.items():
-            if pid in used:
+            if pid in used or self._point_hidden(pid) or self._point_locked(pid):
                 continue
             sx, sy = self.scr(vp, q)
             if rect[0] <= sx <= rect[2] and rect[1] <= sy <= rect[3]:
@@ -1384,7 +1521,7 @@ class Sketcher:
             self._draw_click(vp, x, y)
 
     PASSIVE_TOOLS = ("select", "sk_fillet", "sk_chamfer", "offset", "sk_split", "sk_extend", "sk_mirror",
-                     "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy")
+                     "sk_lpattern", "sk_cpattern", "sk_transform", "sk_copy", "sk_scale", "sk_erase")
 
     def mouse_move(self, vp, x, y, e):
         """Track the mouse. Returns False when nothing on screen changed (just moving over empty space or
@@ -1430,7 +1567,7 @@ class Sketcher:
             self._last_ang = ang
         if self.tool == "select" or self.tool in CONSTRAINT_TOOLS or self.tool in (
                 "sk_fillet", "sk_chamfer", "offset", "sk_split", "sk_extend", "sk_mirror", "sk_lpattern",
-                "sk_cpattern", "sk_transform", "sk_copy"):
+                "sk_cpattern", "sk_transform", "sk_copy", "sk_scale", "sk_erase"):
             kinds = ("point", "entity", "constraint") if self.tool == "select" else (
                 ("point",) if self.tool in ("sk_fillet", "sk_chamfer") else
                 ("entity",) if self.tool in ("offset", "sk_split", "sk_extend") else ("point", "entity"))
@@ -1591,6 +1728,7 @@ class Sketcher:
 
     # ================================================================== editing commands
     def delete_selection(self):
+        self.selection = [i for i in self.selection if not self._locked_id(i)]   # locked curves can't be deleted
         if not self.selection:
             return
         sk = self.sk
@@ -2690,6 +2828,9 @@ class Sketcher:
                 return True
             pid = h[1]
             lines = [k for k in OPS._users(sk, pid) if sk.entities[k]["type"] == "line"]
+            if any(self._layer_locked(k) for k in lines):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             short = min((np.linalg.norm(sk.P(sk.entities[k]["p1"]) - sk.P(sk.entities[k]["p2"])) for k in lines),
                         default=10.0)
             r0 = Sketcher.LAST_SIZES.get("sk_fillet") or min(self._nice(vp, 30), short * 0.3)
@@ -2706,6 +2847,9 @@ class Sketcher:
                 return True
             pid = h[1]
             lines = [k for k in OPS._users(sk, pid) if sk.entities[k]["type"] == "line"]
+            if any(self._layer_locked(k) for k in lines):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             short = min((np.linalg.norm(sk.P(sk.entities[k]["p1"]) - sk.P(sk.entities[k]["p2"])) for k in lines),
                         default=10.0)
             d0 = Sketcher.LAST_SIZES.get("sk_chamfer") or min(self._nice(vp, 30), short * 0.3)
@@ -2724,6 +2868,9 @@ class Sketcher:
             if not h or sk.entities[h[1]]["type"] == "point":
                 return True
             eid = h[1]
+            if self._layer_locked(eid):
+                self._flash(vp, tr("That curve is on a locked layer"))
+                return True
             self._prompt(vp, uv, "Offset distance (negative = other side)", self._nice(vp, 30),
                          lambda d: OPS.offset(self.sk, eid, d), allow_negative=True)
             return True
@@ -2747,7 +2894,7 @@ class Sketcher:
                          expr_target=lambda: self._last_radius_constraint(), expr_scale=0.5)
             return True
         # mirror / patterns: click geometry to (de)select it, then the line / centre
-        sel = [i for i in self.selection if i in sk.entities]
+        sel = [i for i in self.selection if i in sk.entities and not self._layer_locked(i)]
         h = self.hit(vp, x, y, kinds=("point", "entity"))
         if t in PATTERN_TOOLS:
             return self._pattern_click(vp, x, y, uv, h, sel)
@@ -2764,6 +2911,12 @@ class Sketcher:
                 self.changed(True)
                 self.set_tool("select")
                 return True
+        if t == "sk_scale" and sel and (h is None or h[0] == "point"):
+            centre = sk.P(h[1]) if h else uv
+            self._prompt(vp, centre, "Scale factor", 1.0,
+                         lambda f: OPS.transform(self.sk, sel, 0.0, 0.0, 0.0, centre, scale=float(f)),
+                         unitless=True, done=self._finish_pick_tool)
+            return True
         if t in ("sk_transform", "sk_copy") and sel and (h is None or h[0] == "point"):
             centre = sk.P(h[1]) if h else uv
             vals = {"dx": 0.0, "dy": 0.0, "ang": 0.0}
@@ -2991,7 +3144,8 @@ class Sketcher:
         vp.update()
 
     def _prompt(self, vp, uv_pos, label, initial, apply, base=None, then=None, done=None,
-                allow_negative=False, minimum=None, integer=False, expr_target=None, expr_scale=1.0):
+                allow_negative=False, minimum=None, integer=False, expr_target=None, expr_scale=1.0,
+                unitless=False):
         """Run `apply(value)` on a fresh copy of the sketch while the user types the value — the
         geometry updates live. Enter keeps it (then runs `then(base)` for a follow-up value)."""
         push = base is None
@@ -3003,12 +3157,14 @@ class Sketcher:
 
         def run(v):
             self.sk = Sketch.from_dict(base)
+            self._sync_default_layer()
             try:
                 apply(v)
                 state["ok"] = True
                 self._prompt_label = label + " — type a value and press Enter"
             except ValueError as err:
                 self.sk = Sketch.from_dict(base)
+                self._sync_default_layer()
                 self.sk.solve()
                 state["ok"] = False
                 self._prompt_label = f"⚠ {err}"
@@ -3027,7 +3183,7 @@ class Sketcher:
 
         run(initial)
         s = self.scr(vp, uv_pos)
-        is_len = not integer and "angle" not in label.lower() and "number" not in label.lower()
+        is_len = not integer and not unitless and "angle" not in label.lower() and "number" not in label.lower()
         ed = self._make_editor(vp, s[0] + 70, s[1] - 26, U.num(initial) if is_len else fmt(initial))
         if integer:                                    # a count: the mouse wheel steps it (#99)
             ed.wheel_step, ed.wheel_min = 1, (minimum if minimum is not None else 1)
@@ -3049,6 +3205,7 @@ class Sketcher:
             self._close_editor()
             if not state["ok"]:
                 self.sk = Sketch.from_dict(base)
+                self._sync_default_layer()
                 if push and self.undo_stack:
                     self.undo_stack.pop()
             elif has_vars(txt) and expr_target:
@@ -3154,8 +3311,14 @@ class Sketcher:
         self.variables = dict(new)
         return True
 
+    @staticmethod
+    def _vp_widget(vp):
+        """The widget a value box is parented to: the 3D view itself, or (on a drawing sheet) the sheet canvas
+        behind the adapter."""
+        return vp if isinstance(vp, QWidget) else vp.widget
+
     def _make_editor(self, vp, cx, cy, text):
-        ed = _ValueBox(vp)
+        ed = _ValueBox(self._vp_widget(vp))
         ed.setFixedWidth(110)
         ed.setText(text)
         ed.move(int(cx - 55), int(cy - 12))
@@ -3221,7 +3384,7 @@ class Sketcher:
                                "driving"))
             return
         self._close_editor()
-        ed = _ValueBox(vp)
+        ed = _ValueBox(self._vp_widget(vp))
         ed.setFixedWidth(110)
         unit = "deg" if c["type"] == "angle" else "mm"
         ed.setText(c.get("expr") or (fmt(c["value"]) if unit == "deg" else U.num(c["value"])))
@@ -3663,6 +3826,11 @@ class Sketcher:
             e = self.sk.entities[i]
             if e.get("construction") and e["type"] != "point":
                 return theme.SKETCH_CONSTRUCTION
+            lay = self._entity_layer_entry(i)          # layer colour (selection/hover/error above already won)
+            if lay is not None and lay["name"] != "0":
+                rgb = _rgb01(lay.get("color"))
+                if rgb is not None:
+                    return rgb
             return theme.SKETCH_FREE if self.sk.is_entity_free(i) else theme.SKETCH_DEFINED
         if i in self.sk.points:
             return theme.SKETCH_FREE if i in st.get("free", set()) else theme.SKETCH_DEFINED
@@ -3716,8 +3884,11 @@ class Sketcher:
     # the view only place it anew. The key is everything it's worked out from, so nothing has to say it changed.
     def _state(self):
         sk = self.sk
+        lays = self._layers_now()
+        lays_key = tuple((l.get("name"), l.get("color"), l.get("linetype"), l.get("width"),
+                          l.get("visible"), l.get("locked")) for l in lays) if lays else None
         return repr((sk.points, sk.entities, sk.constraints, sk.status, self.selection, self.hover, U.CURRENT,
-                     theme.ERROR))
+                     theme.ERROR, lays_key))
 
     def _kept(self, name, state, make, *extra):
         key = (state, extra)
@@ -3726,9 +3897,10 @@ class Sketcher:
             kept[name] = (key, make(*extra))
         return kept[name][1]
 
-    def _gl_shapes(self):
-        """The sketch's curves [((stipple, width, colour), points, lengths of the runs)], its virtual sharps [(u, v)]
-        and its points [((size, colour), points)]; those in a row that look the same are drawn together."""
+    def _uv_shapes(self):
+        """The sketch's curves [((stipple, width, colour), [uv polylines])], its virtual sharps [(u, v)] and its
+        points [((size, colour), [uv, ...])], in sketch coordinates; those in a row that look the same are grouped
+        together. The GL drawer maps them to the plane; the drawing sheet draws them as they are (plus its offset)."""
         sk = self.sk
         lit, bad = self._hover_refs(), self._bad_refs()  # (lit: a hovered badge's curves and points)
         curves, points = [], []
@@ -3739,26 +3911,32 @@ class Sketcher:
                 curves[-1][1].extend(polys)
             elif polys:
                 curves.append((look, polys))
-        for e in sk.entities.values():
+        for eid, e in sk.entities.items():
+            if self._layer_hidden(eid):
+                continue
             if e["type"] == "spline" and e.get("poles"):      # a control-point curve: show its control polygon
                 add(((2, 0x3333), 1.0, tuple(theme.SKETCH_CONSTRUCTION)),
                     [np.array([sk.P(q) for q in e["pts"]] + ([sk.P(e["pts"][0])] if e.get("closed") else []))])
         for eid, e in sk.entities.items():
-            if e["type"] == "point":
+            if e["type"] == "point" or self._layer_hidden(eid):
                 continue
             col = self._color(eid, lit, bad)
-            add(((3, 0x0F0F) if e.get("construction") else None,
-                 3.0 if col in (theme.SELECT, theme.HOVER) else 2.0, tuple(col)), sk.polylines(eid, 96))
+            lay = self._entity_layer_entry(eid)
+            stipple = (3, 0x0F0F) if e.get("construction") else (LAYER_STIPPLE.get(lay["linetype"]) if lay else None)
+            width = 3.0 if col in (theme.SELECT, theme.HOVER) else 2.0
+            if lay is not None and col not in (theme.SELECT, theme.HOVER) and float(lay.get("width") or 0) > 0:
+                width = -float(lay["width"])           # (mm, resolved to px in draw_gl; construction keeps its dash)
+                if e.get("construction"):
+                    stipple = (3, 0x0F0F)
+            add((stipple, width, tuple(col)), sk.polylines(eid, 96))
             if e["type"] == "text" and (eid == self.hover or eid in self.selection):
                 # the text's box, while hovered or selected
                 add(((3, 0x0F0F) if e.get("construction") else None, 1.0, tuple(col)), [np.array(sk.text_box(eid))])
-        curves = [(look, self.world_many(np.concatenate(q)).astype(np.float32), [len(x) for x in q])
-                  for look, q in curves]
         # points (endpoints, centres, sketch points); a hovered badge's show as big as a hovered point (#169)
         virtual = {e["p"] for e in sk.entities.values() if e["type"] == "point" and e.get("virtual")}
         ent_pts = {e["p"] for e in sk.entities.values() if e["type"] == "point"}
         for pid, uv in sk.points.items():
-            if pid in virtual:
+            if pid in virtual or self._point_hidden(pid):
                 continue
             look = (9 if pid == self.hover or pid in self.selection or pid in lit else (7 if pid in ent_pts else 5),
                     tuple(self._color(pid, lit, bad)))
@@ -3766,7 +3944,15 @@ class Sketcher:
                 points[-1][1].append(uv)
             else:
                 points.append((look, [uv]))
-        return (curves, [tuple(sk.points[q]) for q in virtual],
+        return curves, [tuple(sk.points[q]) for q in virtual], points
+
+    def _gl_shapes(self):
+        """_uv_shapes mapped onto the sketch plane for GL: curves [((stipple, width, colour), world points,
+        lengths of the runs)], virtual sharps [(u, v)] and points [((size, colour), world points)]."""
+        curves, virtual, points = self._uv_shapes()
+        curves = [(look, self.world_many(np.concatenate(q)).astype(np.float32), [len(x) for x in q])
+                  for look, q in curves]
+        return (curves, virtual,
                 [(look, self.world_many(q).astype(np.float32)) for look, q in points])
 
     def draw_gl(self, vp):
@@ -3785,7 +3971,7 @@ class Sketcher:
             if stipple:
                 GL.glEnable(GL.GL_LINE_STIPPLE)
                 GL.glLineStipple(*stipple)
-            GL.glLineWidth(width)
+            GL.glLineWidth(width if width >= 0 else max(1.0, -width / max(vp.cam.scale, 1e-12)))   # (a layer's width, mm)
             GL.glColor3f(*colour)
             _gl_draw_strips(pts, counts)
             GL.glDisable(GL.GL_LINE_STIPPLE)
@@ -3806,22 +3992,16 @@ class Sketcher:
         self._draw_preview_gl(vp)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
-    def _draw_preview_gl(self, vp):
-        pl = self.plane
+    def _preview_strips(self):
+        """The rubber-band preview of the tool in progress, as uv polylines [(points, closed, dashed)] — drawn by
+        the GL view in 3D and by the sheet painter for a sketch on a drawing."""
         cur = self.cursor_uv
         if cur is None:
-            return
-        GL.glColor3f(*theme.SKETCH_FREE)
-        GL.glLineWidth(1.6)
-        if self.construction:
-            GL.glEnable(GL.GL_LINE_STIPPLE)
-            GL.glLineStipple(3, 0x0F0F)
+            return []
+        out = []
 
-        def strip(pts, closed=False):
-            GL.glBegin(GL.GL_LINE_LOOP if closed else GL.GL_LINE_STRIP)
-            for u, v in pts:
-                GL.glVertex3f(*pl.to_world(u, v))
-            GL.glEnd()
+        def strip(pts, closed=False, dashed=False):
+            out.append((np.asarray(pts, float).reshape(-1, 2), closed, dashed))
         t = self.tool
         if t == "line" and self.chain_anchor is not None:
             strip([self.sk.P(self.chain_anchor), cur])
@@ -3873,10 +4053,7 @@ class Sketcher:
             pts = [q for q, _s, _c in self.temp] + [cur]
             strip(K.spline_sample(pts, False, 48, poles=t == "spline_cp") if len(pts) >= 2 else pts)
             if t == "spline_cp":
-                GL.glEnable(GL.GL_LINE_STIPPLE)
-                GL.glLineStipple(2, 0x3333)
-                strip(pts)
-                GL.glDisable(GL.GL_LINE_STIPPLE)
+                strip(pts, dashed=True)
         elif t == "arc_tan" and self.temp:
             arc = self._tangent_preview(cur)
             strip(arc if arc is not None else [self.temp[0][0], cur])
@@ -3888,10 +4065,7 @@ class Sketcher:
                 a, b, sh = pts
                 w = OPS.conic_weight(0.5)
                 strip(K.spline_sample([a, sh, b], False, 48, True, [1.0, w, 1.0]))
-                GL.glEnable(GL.GL_LINE_STIPPLE)
-                GL.glLineStipple(2, 0x3333)
-                strip([a, sh, b])
-                GL.glDisable(GL.GL_LINE_STIPPLE)
+                strip([a, sh, b], dashed=True)
         elif t == "ellipse_arc" and self.temp:
             c = np.asarray(self.temp[0][0], float)
             if len(self.temp) == 1:
@@ -3903,11 +4077,8 @@ class Sketcher:
                 r = abs(float(((self.temp[2][0] if len(self.temp) > 2 else cur) - c) @ nrm))
                 if len(self.temp) < 4:
                     a = np.linspace(0, 2 * math.pi, 97)
-                    if len(self.temp) == 3:
-                        GL.glEnable(GL.GL_LINE_STIPPLE)
-                        GL.glLineStipple(2, 0x3333)
-                    strip(c + np.outer(np.cos(a), ax) + np.outer(np.sin(a), nrm * r))
-                    GL.glDisable(GL.GL_LINE_STIPPLE)
+                    strip(c + np.outer(np.cos(a), ax) + np.outer(np.sin(a), nrm * r),
+                          dashed=len(self.temp) == 3)
                 else:
                     t1 = Sketch.ellipse_param(c, ax, r, self.temp[3][0])
                     t2 = Sketch.ellipse_param(c, ax, r, cur)
@@ -3949,7 +4120,26 @@ class Sketcher:
                 p2 = c + v / max(np.linalg.norm(v), 1e-12) * r
                 a, b = (p1, p2) if self.arc_sweep >= 0 else (p2, p1)
                 strip(_arc_pts(c, a, b))
-        GL.glDisable(GL.GL_LINE_STIPPLE)
+        return out
+
+    def _draw_preview_gl(self, vp):
+        pl = self.plane
+        cur = self.cursor_uv
+        if cur is None:
+            return
+        GL.glColor3f(*theme.SKETCH_FREE)
+        GL.glLineWidth(1.6)
+        for pts, closed, dashed in self._preview_strips():
+            stipple = dashed or self.construction
+            if stipple:
+                GL.glEnable(GL.GL_LINE_STIPPLE)
+                GL.glLineStipple(3, 0x0F0F) if self.construction else GL.glLineStipple(2, 0x3333)
+            GL.glBegin(GL.GL_LINE_LOOP if closed else GL.GL_LINE_STRIP)
+            for u, v in pts:
+                GL.glVertex3f(*pl.to_world(u, v))
+            GL.glEnd()
+            if stipple:
+                GL.glDisable(GL.GL_LINE_STIPPLE)
         # yellow dotted alignment guides (horizontal / vertical inference from a hovered point or midpoint)
         if self.infer_hits and (self.tool in DRAW_TOOLS or self.tool == "slot" or self._dragging_point()):
             GL.glColor3f(0.96, 0.78, 0.08)

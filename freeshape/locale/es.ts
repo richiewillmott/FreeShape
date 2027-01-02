@@ -208,6 +208,18 @@
         <translation>Tipo: {name}</translation>
     </message>
     <message>
+        <source>That selection doesn&apos;t fit an axis — pick two parallel faces or planes, two round faces or circular edges, or one round face or circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select another face — the middle axis needs two parallel ones.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select a round face or a circular edge.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Each hole is the size of the circle you drew</source>
         <translation>Cada agujero tiene el tamaño del círculo dibujado</translation>
     </message>
@@ -606,6 +618,10 @@
         <translation>Nuevo ensamblaje</translation>
     </message>
     <message>
+        <source>New Drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Open…</source>
         <translation>Abrir…</translation>
     </message>
@@ -798,6 +814,10 @@
         <translation>Planos</translation>
     </message>
     <message>
+        <source>Axes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Reset to default</source>
         <translation>Restablecer</translation>
     </message>
@@ -838,6 +858,10 @@
         <translation>Visualización de las piezas: {mode}.</translation>
     </message>
     <message>
+        <source>Layers are for sketches — open a Part Studio or a Drawing tab first</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>Croquis</translation>
     </message>
@@ -848,6 +872,70 @@
     <message>
         <source>{name} mate</source>
         <translation>Relación {name}</translation>
+    </message>
+    <message>
+        <source>✓  Close sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>CREATE</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polyline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>3-point arc</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Spline</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polygon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>MODIFY</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Move</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Trim</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extend</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Array (linear)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Array (circular)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>✓  Finish sketch</source>
@@ -1042,6 +1130,10 @@
         <translation>Copiar</translation>
     </message>
     <message>
+        <source>Datum axes are made in the Part Studio model. Open the Part Studio this drawing shows, then click the axis button again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Paste after this</source>
         <translation>Pegar después de esta</translation>
     </message>
@@ -1090,8 +1182,76 @@
         <translation>Sacar de la carpeta</translation>
     </message>
     <message>
+        <source>Layer Manager</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tick Current for the layer new geometry is drawn on. Edit a row (name, colour, visibility, lock, line type, width), then Apply — one Undo step. Cancel discards.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Line type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Width mm</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>Eliminar</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer colour</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer 0 can&apos;t be deleted.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Every layer needs a name.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer names have to be unique.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Layer 0 is always there.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Isolate {n} parts</source>
@@ -1186,6 +1346,10 @@
         <translation>Seleccionar todo</translation>
     </message>
     <message>
+        <source>Layer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Make driving</source>
         <translation>Hacer conductora</translation>
     </message>
@@ -1210,8 +1374,156 @@
         <translation>Seleccionar pieza</translation>
     </message>
     <message>
+        <source>Broken-out section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sketches ({n})</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sketch ({n} items)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Symmetric (±)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deviations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ISO fit</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Symmetric ±</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Upper deviation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Lower deviation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ISO class</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Class only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Deviations only</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Class and deviations</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>ISO shows</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Preview: {text}</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Auto (fit the part)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Extension beyond the element (mm)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back (Esc)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Edit broken-out section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Delete broken-out section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Edit sketch</source>
         <translation>Editar croquis</translation>
+    </message>
+    <message>
+        <source>Delete sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis: click a round edge or a hole centre on a view, or on a closed sheet sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis: click two round elements, or two parallel lines, on a view or a closed sheet sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a round edge, a hole centre or a line on a view — or on a closed sheet sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis: click a round edge or its centre.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Both picks have to be on the same view or sketch.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis: pick two round elements, or two parallel lines.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Those lines aren&apos;t parallel.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Now click the second element.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Axis added. Click the next element — Esc to stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw a closed sketch on the sheet over a view, close it, select it, then click Broken-out section.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That sketch has no closed contour to cut along — close its outline and try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Draw the sketch over a view — the section is cut in that view.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>That sketch&apos;s contour crosses itself — double-click the sketch, fix the crossing lines, close it again, then click Broken-out section.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Hide {n} sketches</source>
@@ -1555,8 +1867,16 @@
         <translation>Sacar de «{name}»</translation>
     </message>
     <message>
+        <source>Drawing sketch</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>always on the Sketch toolbar: it is how a sketch ends</source>
         <translation>siempre en la barra de croquis: así se termina un croquis</translation>
+    </message>
+    <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>shown by itself when the Part Studio has configurations</source>
@@ -1721,6 +2041,10 @@
     <message>
         <source>Language</source>
         <translation>Idioma (Language)</translation>
+    </message>
+    <message>
+        <source>Layer Manager…</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Customize the S menu…</source>
@@ -2047,16 +2371,12 @@
         <translation>Vista proyectada — elija una vista y haga clic a su lado (en diagonal para una isométrica)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>Vista de sección — trace la línea de corte sobre una vista y coloque la sección</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Vista de detalle — rodee una zona para mostrarla ampliada</translation>
     </message>
     <message>
-        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes</source>
-        <translation>Cota (D) — haga clic en una arista, un círculo o dos puntos, y luego donde debe ir</translation>
+        <source>Broken-out section — select a closed sketch drawn on the sheet over a view, then pick the depth on a linked view</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Note (N)</source>
@@ -2219,12 +2539,56 @@
         <translation>Recortar (M)</translation>
     </message>
     <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis — a centre line through a round edge or hole centre on this drawing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, for the angle between them)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Horizontal dimension — linear, side to side: click an edge, a circle (its width across), or two points, then where it should go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Vertical dimension — linear, top to bottom: click an edge, a circle (its height across), or two points, then where it should go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Angular dimension — click two edges that aren&apos;t parallel, then where the arc should go</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Surface finish — click an edge to place the symbol</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>New sketch on the sheet — draw 2D geometry right on the sheet…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Scale — select geometry, then the point to scale about; type the factor</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Split — cut a line or arc in two where you click</source>
         <translation>Dividir — cortar en dos una línea o arco donde haga clic</translation>
     </message>
     <message>
         <source>Extend (X) — lengthen a line or arc to the next curve</source>
         <translation>Alargar (X) — prolongar una línea o arco hasta la curva siguiente</translation>
+    </message>
+    <message>
+        <source>Erase — click geometry to erase it</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Delete selected (Del)</source>
@@ -2549,6 +2913,22 @@
     <message>
         <source>Make a datum plane: offset, through a point, line and angle, three points, mid plane, normal to a curve or tangent to a surface.</source>
         <translation>Crear un plano de referencia: equidistante, por un punto, línea y ángulo, tres puntos, plano medio, normal a una curva o tangente a una superficie.</translation>
+    </message>
+    <message>
+        <source>Middle axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a datum axis halfway between two parallel faces, planes, holes or circular edges.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Circle axis</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Make a datum axis through the centre of a round face or circular edge.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Copy parts across a plane.</source>
@@ -3629,6 +4009,18 @@
     <message>
         <source>Offset distance</source>
         <translation>Distancia de equidistancia</translation>
+    </message>
+    <message>
+        <source>Axis type</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Faces, planes and circular edges</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turn 90°</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>What to mirror</source>
@@ -4849,6 +5241,10 @@
     <message>
         <source>Frames</source>
         <translation>Estructuras</translation>
+    </message>
+    <message>
+        <source>That curve is on a locked layer</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>

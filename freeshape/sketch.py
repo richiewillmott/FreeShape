@@ -87,6 +87,14 @@ class Sketch:
         self.constraints: list[dict] = []
         self._n = itertools.count(1)
         self.status = {}          # results of the last solve (for colouring)
+        # the document layer new entities are created on (set by the sketcher while editing a Part Studio
+        # sketch; None = no "layer" key written, which reads as layer "0")
+        self.default_layer = None
+
+    def _layered(self, ent):
+        if getattr(self, "default_layer", None):
+            ent["layer"] = self.default_layer
+        return ent
 
     # ------------------------------------------------------------------ ids / serialisation
     def _id(self, prefix):
@@ -137,36 +145,36 @@ class Sketch:
 
     def add_line(self, a, b, construction=False) -> str:
         eid = self._id("l")
-        self.entities[eid] = {"type": "line", "p1": a, "p2": b, "construction": construction}
+        self.entities[eid] = self._layered({"type": "line", "p1": a, "p2": b, "construction": construction})
         return eid
 
     def add_circle(self, c, r, construction=False) -> str:
         eid = self._id("c")
-        self.entities[eid] = {"type": "circle", "c": c, "r": float(r), "construction": construction}
+        self.entities[eid] = self._layered({"type": "circle", "c": c, "r": float(r), "construction": construction})
         return eid
 
     def add_arc(self, c, p1, p2, construction=False) -> str:
         eid = self._id("a")
-        self.entities[eid] = {"type": "arc", "c": c, "p1": p1, "p2": p2, "construction": construction}
+        self.entities[eid] = self._layered({"type": "arc", "c": c, "p1": p1, "p2": p2, "construction": construction})
         return eid
 
     def add_spline(self, pts, closed=False, construction=False) -> str:
         eid = self._id("s")
-        self.entities[eid] = {"type": "spline", "pts": list(pts), "closed": bool(closed),
-                              "construction": construction}
+        self.entities[eid] = self._layered({"type": "spline", "pts": list(pts), "closed": bool(closed),
+                                            "construction": construction})
         return eid
 
     def add_ellipse(self, c, a, r, construction=False) -> str:
         """Ellipse centred on point c, major axis out to point a, minor radius r."""
         eid = self._id("e")
-        self.entities[eid] = {"type": "ellipse", "c": c, "a": a, "r": float(r), "construction": construction}
+        self.entities[eid] = self._layered({"type": "ellipse", "c": c, "a": a, "r": float(r), "construction": construction})
         return eid
 
     def add_ellipse_arc(self, c, a, r, p1, p2, construction=False) -> str:
         """Part of the ellipse (centre c, major axis out to a, minor radius r), anticlockwise from p1 to p2."""
         eid = self._id("e")
-        self.entities[eid] = {"type": "ellipse_arc", "c": c, "a": a, "r": float(r), "p1": p1, "p2": p2,
-                              "construction": construction}
+        self.entities[eid] = self._layered({"type": "ellipse_arc", "c": c, "a": a, "r": float(r), "p1": p1, "p2": p2,
+                                            "construction": construction})
         return eid
 
     def add_image(self, p1, p2, data: str, aspect: float) -> str:
@@ -180,16 +188,16 @@ class Sketch:
         """Text with its bottom-left at point p; size is the font size (mm), angle in degrees. expr: a text
         expression ("PN-" + #part) worked out from the variables on every rebuild; `text` is its last value."""
         eid = self._id("t")
-        self.entities[eid] = {"type": "text", "p": p, "text": str(text), "size": float(size), "font": font,
-                              "bold": bool(bold), "italic": bool(italic), "angle": float(angle),
-                              "construction": False}
+        self.entities[eid] = self._layered({"type": "text", "p": p, "text": str(text), "size": float(size), "font": font,
+                                            "bold": bool(bold), "italic": bool(italic), "angle": float(angle),
+                                            "construction": False})
         if expr:
             self.entities[eid]["expr"] = str(expr)
         return eid
 
     def add_point_entity(self, p) -> str:
         eid = self._id("pt")
-        self.entities[eid] = {"type": "point", "p": p, "construction": True}
+        self.entities[eid] = self._layered({"type": "point", "p": p, "construction": True})
         return eid
 
     def add_constraint(self, ctype, *refs, value=None) -> dict:

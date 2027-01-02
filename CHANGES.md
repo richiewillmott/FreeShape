@@ -3,6 +3,120 @@
 
 ## Unreleased
 
+- **A note's font, size, bold, italic and colour**: the *Note* dialog now has more than the text — pick a font
+  (Arial, Times New Roman, Courier New, Verdana, Georgia, Tahoma, Helvetica or Calibri), pick a height from
+  1 px to 50 px, and **B**/**I** for bold and italic, plus a colour button. Bold, italic, the font and the colour
+  are saved with the note and used when it is drawn.
+
+- **Complex (stepped and broken) sections in drawings, and straight sections at any angle**: draw an open polyline
+  on the sheet over a view, close the sketch, select it and click *Section view*, then click where the section
+  goes — the side you click from is the side you look from (perpendicular to the path's longest segment). The
+  material in front of the folded cutting surface is removed and each segment's cut face is hatched (a stepped
+  section's connecting plane, seen edge-on, is not). A sketch that is closed, branching, broken or crosses
+  itself is refused with a message. The cutting path is drawn on the parent view with thick marks at its bends
+  and the letters/arrows at its ends, can be dragged by either end or as a whole, and survives saving and
+  reopening. A straight cutting line can likewise be horizontal, vertical or inclined at any angle (it still
+  snaps level/upright when clicked nearly so).
+
+- **Dragging a section's cutting line by its ends, with hover feedback**: the ends of a section's cutting line
+  on the parent view can now be grabbed and dragged (the end moves, the rest of the line stays), as can the
+  whole line by its middle — moving the line moves the cut. Hovering the letters, arrows, ends or title of a
+  section shows the move cursor, so what can be dragged is visible before the grab. The arrow is grabbed by
+  its shaft just beyond the end, the end itself by its tip.
+
+- **Dimension side lines stay anchored when the dimension moves**: dragging a linear, angular, radius/Ø or sheet-
+  dimension now only moves the dimension line and its label; the extension lines stay anchored on the part and
+  grow/shrink to reach the new position. The change commits as a single undo step.
+
+- **Open model from a drawing view's menu**: right-click a model view in a drawing and *Open model* (the first row, above *View properties…*)
+  switches to the linked Part Studio or Assembly — the tab showing it, or its file if it isn't open. A drawing with no model behind it
+  flashes a message instead of failing.
+
+- **Datum axes and drawing centre lines**: a model can now have datum axes (started from the command palette) —
+  a *Middle axis* halfway between two parallel faces, planes, holes or circular edges (along their longer side;
+  *Turn 90°* swaps it) or a *Circle axis* through the centre of a round face or circular edge. Like a datum
+  plane, an axis is an editable, hideable feature that is saved and rebuilt with the model, drawn as a dash-dot
+  centre line, and accepted everywhere an axis is picked (revolve, circular pattern and the rest). The drawing
+  toolbar's *Middle axis* / *Circle axis* buttons instead place centre lines directly on the drawing: click a
+  round edge or hole centre on a view (or on a sketch drawn on the sheet) for its axis line, or two elements for
+  the line between them. Press-and-drag a line — or double-click it — to adjust how far it extends past its
+  element (or back to automatic). Centre lines print and export on the CENTER layer, follow their view or
+  sketch when it moves, and delete with it.
+
+- **Tolerances on drawing dimensions**: the dimension dialog gained a *Tolerance* field — symmetric ±,
+  upper/lower deviations, or an ISO fit class (the full ISO 286 range, e.g. `Ø25 H7`) with a choice of showing
+  the class, the deviations stacked beside the value, or both. ISO deviations follow the measured size when the
+  model changes; screen, PDF and DXF agree. Radius and angle dimensions take symmetric/deviation tolerances.
+
+- **Sketch layers and a Layer Manager**: sketches in a Part Studio now have layers (name, colour, visibility,
+  locking, line type and width in mm), managed from *View ▸ Layer Manager…* — tick *Current* for the layer new
+  geometry is drawn on, then *Apply* (one Undo step; *Cancel* discards). Layer `0` is always there and looks
+  exactly as sketches always have. In a sketch, right-click a curve and use *Layer ▸* to move it (or the whole
+  selection) to another layer. A hidden layer's curves are not drawn or picked but still take part in
+  constraints, regions and features; a locked layer's curves stay visible and snappable but can't be selected,
+  dragged, trimmed or deleted. Split, trim, extend, fillet, offset, mirror, patterns and copy/paste keep the
+  source curve's layer. Layers are saved in the file and old files open unchanged. Sketches drawn straight on a
+  drawing sheet have their own layer table in the drawing, managed by the same *Layer Manager* (opened from the
+  drawing tab itself), with layers assigned by right-click while the sheet sketch is being edited; the drawing's
+  own print layers are unchanged.
+
+- **Broken-out (local) sections in drawings**: draw any closed sketch on the sheet over a view, close it,
+  select it and click *Broken-out section*, then pick the depth on a linked view, where the cutting plane
+  follows the mouse (snapping to corners, edges and centres, or type the distance from the front face); the
+  area to be cut is shaded while you work. Inside the contour the material is removed down to that plane, the
+  cut faces are hatched, and the boundary is a thin line shown only where it lies on the part; no separate view
+  is created. Double-click the boundary to change it, Delete removes it, and several can live on one view.
+  They survive saving, reopening and model edits, and print/export (PDF, DXF) as shown.
+
+- **Sketches straight on the drawing sheet**: the drawing toolbar's **+** menu starts a 2D sketch right on the
+  sheet — *Line, Circle, Polyline, Rectangle, 3-point arc, Ellipse, Spline, Polygon, Point* — with *Move, Copy,
+  Rotate, Mirror, Scale, Offset, Trim, Extend, Erase, Fillet, Chamfer, Array* and *Dimension* inside it. It edits
+  with the same sketcher as Part Studio (snaps, constraints, dimensions, Undo/Redo), on an empty sheet or beside
+  views; *Close sketch* leaves it on the sheet as one object that can be selected, dragged anywhere, deleted, and
+  double-clicked to edit again. Sheet sketches print and export (PDF, DXF) at paper size; construction geometry
+  doesn't. A new *Scale* tool (in sketches everywhere) scales selected geometry about a point by a typed factor.
+  A closed sheet sketch can also be dimensioned on the sheet itself — with the *Dimension* tool, or *Dimension*
+  in its menu: the dimension prints and exports like any other, stays with the sketch when it is moved or edited,
+  and goes with it when the sketch is deleted.
+
+- **Custom sheet sizes and larger formats in drawings**: *Sheet and title block* (and New drawing) now offer a
+  **Custom** size — enter the width and height in millimetres yourself (10–5000 mm) — alongside the standard
+  sheets. The sheet takes the custom size, portrait works as usual, and the title block shows *Custom*. The
+  custom size is remembered in the drawing file and in the settings, so New drawing defaults to it. Large-format
+  sizes are also in the list — A0x2, A0x3, A1x3, A1x4, A2x3, A2x4, A2x5, A3x3 through A3x7 and A4x3 through A4x7 —
+  where the pair of numbers is the sheet's length and height in millimetres (e.g. A3x4 is 420 × 1189 mm).
+
+- **Angular dimensions, and linear dimensions from a circle's centre**: in a drawing, *Dimension* on two edges that
+  aren't parallel now makes the angle between them — click the two edges, then click where the arc should go; the
+  arc and its value in degrees are for the side you clicked on (the acute angle, or its supplement to 180°), and
+  the dimension follows the model when the part changes, like the others. And a circle picked first no longer
+  settles for a diameter or radius at once: click a second point, circle or edge instead, and you get a linear
+  dimension from the circle's centre — horizontal, vertical or aligned, as you place it. Clicking empty space
+  after a circle still gives its diameter (or radius, for an arc), as before. While placing a linear dimension,
+  **H** or **V** forces it horizontal or vertical (press the same key again to let the placement decide); on a
+  single circle those keys instead make a linear dimension of its width or height across, in place of Ø. The
+  direction can be changed later in the dimension's dialog too. That dialog (double-click a dimension) also has
+  **Ø**, **R** and **°** buttons under *After the value*, for symbols that are awkward to type: each puts its
+  symbol at the cursor in the field you were last typing in (Ø and R go to *Before the value*, ° to *After the
+  value*, until a field is touched). The *Dimension* button on the drawing toolbar is now a ▾ menu — *Dimension*,
+  *Horizontal dimension*, *Vertical dimension* and *Angular dimension* — and the button runs the kind picked
+  last, as elsewhere; in Angular mode points, circles and parallel edges are refused with a message instead.
+- **A dimension's text label can be moved on its own**: in a drawing, the text of a dimension (linear, angular,
+  Ø/R) can be grabbed and dragged separately from the dimension itself — click the label and move it; the dimension
+  line and arrows stay put. Dragging the dimension itself (its line or arrows) moves the whole thing, with the text
+  following and keeping its own offset. The label offset is saved with the drawing.
+- **Surface finish symbol on a drawing**: the drawing toolbar has a *Surface finish* tool — click an edge in a view
+  to place the symbol, which follows that edge when the model changes, or click an empty spot on the sheet to place
+  it free, not tied to any edge. Double-click the symbol (or choose *Surface finish settings…* from its menu) to
+  set the value (Ra/Rz presets or a custom value), the symbol type (no treatment specified, material removal required,
+  or material removal prohibited), mirroring, rotation angle, and the symbol height on the paper.
+- **Blank drawings — an empty sheet, with no model behind it**: in *New drawing*, under **No model**, choose
+  **Blank drawing — empty sheet**. Before, a drawing could only be made from an open Part Studio or Assembly, and
+  with none open FreeShape stopped with "Make (or open) a part or an assembly first". A blank drawing has the sheet
+  size, border and title block you pick, takes notes, and saves, reopens and exports (DXF and PDF) like any other
+  drawing. A model can also be attached later: *Insert view* on a blank drawing offers the models already open, or
+  opens one from a file (a Part Studio, an Assembly, or a STEP, BREP or STL file), links the drawing to it, and
+  carries on to place the view.
 - **Sketches with many dimensions are quicker to work in**: in a sketch with about 50 dimensions, zooming and moving
   the view is around three times as fast, and dragging a point or line two to three times as fast, with a much
   shorter hitch when a drag starts. What a sketch is drawn with is kept until it changes, not worked out again for
@@ -18,6 +132,7 @@
 - **A selection box round a detailed part no longer stalls** (#182): FreeShape worked out a reference for every face,
   edge and corner in the box, only to find that such a mix has no single measurement. Now it checks that first. What
   the corner bar shows is the same. Thanks to appositeit for the fix.
+
 
 ## 3.4.0
 

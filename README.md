@@ -1,5 +1,8 @@
 # FreeShape
 
+## A fork of [Richie Willmott](https://github.com/richiewillmott) [FreeShape](https://github.com/richiewillmott/FreeShape).
+
+---
 **Parametric CAD that works like Onshape, but free, offline and yours.** Windows, Mac and Linux, or
 [in your browser (beta)](https://freeshape.github.io/). No cloud, no account, no public-by-default designs.
 

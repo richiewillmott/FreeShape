@@ -54,7 +54,7 @@ def _saved(w, name):
 
 def test_every_toolbar_has_its_buttons_dividers_and_space_as_they_come(win):
     app, w = win
-    assert list(w.toolbar_layouts) == ["studio", "sketch", "assembly", "drawing"]
+    assert list(w.toolbar_layouts) == ["studio", "sketch", "assembly", "drawing", "dwg_sketch"]
     for name, tl in w.toolbar_layouts.items():
         assert tl.entries == tl.default and tl.is_default() and tl.keys() == _laid_out(tl)
         assert len(set(tl.keys())) == len(tl.keys())

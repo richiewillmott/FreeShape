@@ -22,6 +22,7 @@ circle's centre / radius) and re-found on the current model each time, so they s
 from __future__ import annotations
 
 import base64
+import bisect
 import copy
 import json
 import math
@@ -37,7 +38,14 @@ FILE_FORMAT = "freeshape-drawing"
 FILE_VERSION = 1
 
 SHEETS = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0), "A1": (841.0, 594.0),
-          "A0": (1189.0, 841.0)}
+          "A0": (1189.0, 841.0),
+          "A0x2": (1189.0, 1682.0), "A0x3": (1189.0, 2523.0),
+          "A1x3": (841.0, 1783.0), "A1x4": (841.0, 2378.0),
+          "A2x3": (594.0, 1261.0), "A2x4": (594.0, 1682.0), "A2x5": (594.0, 2102.0),
+          "A3x3": (420.0, 891.0), "A3x4": (420.0, 1189.0), "A3x5": (420.0, 1486.0),
+          "A3x6": (420.0, 1783.0), "A3x7": (420.0, 2080.0),
+          "A4x3": (297.0, 630.0), "A4x4": (297.0, 841.0), "A4x5": (297.0, 1051.0),
+          "A4x6": (297.0, 1261.0), "A4x7": (297.0, 1471.0)}
 SCALES = [10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1, 0.05, 0.02, 0.01]
 DIRECTIONS = {
     # name: (direction from the part towards the viewer, up)
@@ -171,6 +179,10 @@ class DrawingDoc:
                       "company": "", "material": "", "tolerance": "ISO 2768-m", "sheet": "1/1"}
         self.views: list[dict] = []
         self.annots: list[dict] = []
+        self.sketches: list[dict] = []     # 2D sketches drawn on the sheet: {"id", "pos": [x, y] (paper mm), "sketch"}
+        from .document import Document as _Doc
+        self.layers: list[dict] = [_Doc._layer0()]   # sheet-sketch layers (the views' own print layers are LAYER_STYLE)
+        self.current_layer: str = "0"                # layer new sheet geometry goes to
         self.shape = None
         self.error = None
         self._fallback = None                # the shape saved in the file (used if the source can't be found)
@@ -191,7 +203,8 @@ class DrawingDoc:
     # ------------------------------------------------------------------ ids, undo
     def new_id(self, prefix):
         self._counter += 1
-        used = {v["id"] for v in self.views} | {a["id"] for a in self.annots}
+        used = ({v["id"] for v in self.views} | {a["id"] for a in self.annots}
+                | {s["id"] for s in getattr(self, "sketches", [])})
         while f"{prefix}{self._counter}" in used:
             self._counter += 1
         return f"{prefix}{self._counter}"
@@ -202,16 +215,88 @@ class DrawingDoc:
     def annot(self, aid):
         return next((a for a in self.annots if a["id"] == aid), None)
 
+    def sketch(self, sid):
+        return next((s for s in getattr(self, "sketches", []) if s["id"] == sid), None)
+
+    # ------------------------------------------------------------------ sheet-sketch layers (same table shape as a Part Studio's)
+    def layer(self, name):
+        return next((l for l in getattr(self, "layers", []) if l["name"] == name), None)
+
+    def entity_layer_name(self, ent):
+        name = ent.get("layer") if isinstance(ent, dict) else None
+        return name if name and self.layer(name) is not None else "0"
+
+    def add_layer(self, name=None, color="", linetype="Continuous", width=0.0, visible=True, locked=False):
+        from .document import Document as _Doc
+        if linetype not in _Doc.LAYERTYPES:
+            raise ValueError(f"Unknown line type {linetype!r}")
+        if name is None:
+            n = 1
+            while self.layer(f"Layer {n}") is not None:
+                n += 1
+            name = f"Layer {n}"
+        name = str(name).strip()
+        if not name:
+            raise ValueError("A layer needs a name")
+        if self.layer(name) is not None:
+            raise ValueError(f"A layer named {name!r} already exists")
+        entry = {"name": name, "color": str(color or ""), "visible": bool(visible), "locked": bool(locked),
+                 "linetype": linetype, "width": float(width or 0.0)}
+        self.layers.append(entry)
+        return entry
+
+    def _sketch_dicts(self):
+        for s in getattr(self, "sketches", []):
+            if isinstance(s.get("sketch"), dict):
+                yield s["sketch"]
+
+    def rename_layer(self, old, new):
+        if old == "0":
+            raise ValueError("Layer 0 can't be renamed")
+        lay = self.layer(old)
+        if lay is None:
+            raise ValueError(f"There's no layer {old!r}")
+        new = str(new).strip()
+        if not new or self.layer(new) is not None:
+            raise ValueError(f"A layer named {new!r} already exists" if new else "A layer needs a name")
+        lay["name"] = new
+        if self.current_layer == old:
+            self.current_layer = new
+        for skd in self._sketch_dicts():
+            for e in skd.get("entities", {}).values():
+                if isinstance(e, dict) and e.get("layer") == old:
+                    e["layer"] = new
+
+    def delete_layer(self, name):
+        if name == "0":
+            raise ValueError("Layer 0 can't be deleted")
+        lay = self.layer(name)
+        if lay is None:
+            raise ValueError(f"There's no layer {name!r}")
+        self.layers.remove(lay)
+        if self.current_layer == name:
+            self.current_layer = "0"
+        for skd in self._sketch_dicts():
+            for e in skd.get("entities", {}).values():
+                if isinstance(e, dict) and e.get("layer") == name:
+                    e.pop("layer", None)
+
     def is_empty(self):
-        return not self.views and not self.annots
+        return not self.views and not self.annots and not getattr(self, "sketches", [])
 
     def _snapshot(self):
         return json.dumps({"sheet": self.sheet, "title": self.title, "views": self.views, "annots": self.annots,
-                           "source": self.source})
+                           "sketches": getattr(self, "sketches", []), "source": self.source,
+                           "layers": getattr(self, "layers", []),
+                           "current_layer": getattr(self, "current_layer", "0")})
 
     def _restore(self, snap):
         d = json.loads(snap)
         self.sheet, self.title, self.views, self.annots = d["sheet"], d["title"], d["views"], d["annots"]
+        self.sketches = d.get("sketches", [])     # (a snapshot from before sheet sketches has none)
+        from .document import Document as _Doc
+        self.layers = _Doc._normalize_layers(d.get("layers"))
+        self.current_layer = d.get("current_layer") if self.layer(d.get("current_layer")) else "0"
         if d.get("source") != self.source:
             self.source = d.get("source")
             self.refresh(notify=False)
@@ -501,11 +586,15 @@ class DrawingDoc:
             if s.get("flat"):
                 what += " (flat pattern)"
             return f"{s.get('studio_name', 'Part Studio')} · {what}"
-        return "—"
+        return "Blank drawing (no model)"
 
     # ------------------------------------------------------------------ sheet geometry
     def sheet_size(self):
-        w, h = SHEETS.get(self.sheet.get("size", "A3"), SHEETS["A3"])
+        if self.sheet.get("size") == "custom":
+            w = float(self.sheet.get("custom_w", 297.0))
+            h = float(self.sheet.get("custom_h", 210.0))
+        else:
+            w, h = SHEETS.get(self.sheet.get("size", "A3"), SHEETS["A3"])
         return (h, w) if self.sheet.get("portrait") else (w, h)
 
     def view_scale(self, v):
@@ -538,23 +627,36 @@ class DrawingDoc:
 
     def view_shape(self, v):
         """What a view shows: the model, or for a section view the model with the part in front of the cut
-        removed (cached until the model or the cut changes). A detail view shows what its parent shows."""
+        removed, and in any view with the material inside its broken-out sections removed down to their depth
+        planes (all cached until the model, the cut or a breakout changes). A detail view shows what its
+        parent shows. A breakout that can't be built on the model as it now is is skipped (the whole view)."""
         if self.shape is None:
             return None
         if v.get("type") == "detail":
             p = self.view(v.get("parent"))
             return self.view_shape(p) if p is not None else self.shape
-        if v.get("type") != "section" or not v.get("cut"):
+        bo = v.get("breakouts") or []
+        sec = v.get("type") == "section" and v.get("cut")
+        if not sec and not bo:
             return self.shape
-        key = (id(self.shape), tuple(v["cut"]["p0"]), tuple(v["d"]))
+        key = (id(self.shape), json.dumps(v["cut"], sort_keys=True) if sec else None,
+               tuple(v["d"]) if sec else None, json.dumps(bo, sort_keys=True))
         cache = self.__dict__.setdefault("_cut_cache", {})
         hit = cache.get(v["id"])
         if hit is not None and hit[0] == key and hit[2] is self.shape:
             return hit[1]
         try:
-            shp = K.section_cut(self.shape, v["cut"]["p0"], v["d"])
+            if sec and (v["cut"].get("path") or []):
+                shp = K.section_cut_path(self.shape, v["cut"]["path"], v["cut"]["pd"], v["d"])
+            else:
+                shp = K.section_cut(self.shape, v["cut"]["p0"], v["d"]) if sec else self.shape
         except Exception:
             shp = self.shape
+        for b in bo:
+            try:
+                shp = self._apply_breakout(shp, v, b)
+            except Exception as ex:
+                self.__dict__.setdefault("_bo_errors", {})[f"{v['id']}:{b['id']}"] = str(ex)
         cache[v["id"]] = (key, shp, self.shape)
         return shp
 
@@ -567,14 +669,72 @@ class DrawingDoc:
             return empty
         try:
             ex = K.hlr_cached(shp, v["d"], v["up"])
-            if ex is not None:
-                return ex
-            if self.hlr_async is not None and not K.hlr_is_quick(shp):
-                self.hlr_async(self, v)
-                return K.hlr_project(shp, v["d"], v["up"], fast=True)
-            return K.hlr_project(shp, v["d"], v["up"])
+            if ex is None:
+                if self.hlr_async is not None and not K.hlr_is_quick(shp):
+                    self.hlr_async(self, v)
+                    ex = K.hlr_project(shp, v["d"], v["up"], fast=True)
+                else:
+                    ex = K.hlr_project(shp, v["d"], v["up"])
         except Exception:
             return empty
+        return self._breakout_filter(v, ex)
+
+    def _breakout_filter(self, v, res):
+        """Drop HLR pieces that lie on a breakout contour: those are the walls of the removed material (and the
+        cut face's outline), replaced by the thin wavy boundary. Cached on the unfiltered curves' identity."""
+        ev = self.view(v.get("parent")) if v.get("type") == "detail" else v
+        bo = (ev or {}).get("breakouts") or []
+        if not bo or ev is None:
+            return res
+        key = (id(res), json.dumps(bo, sort_keys=True))
+        cache = self.__dict__.setdefault("_bo_curve_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is res:
+            return hit[1]
+        polys = [np.asarray(self.breakout_uv_points(b), float) for b in bo]
+        tol = 0.05
+
+        def on_contour(q):
+            q = np.asarray(q, float)
+            for P in polys:
+                if not len(P):
+                    continue
+                A, B = P, np.roll(P, -1, axis=0)
+                AB = B - A
+                t = np.clip(((q - A) * AB).sum(axis=1) / np.maximum((AB * AB).sum(axis=1), 1e-18), 0, 1)
+                if float(np.min(np.linalg.norm(A + AB * t[:, None] - q, axis=1))) <= tol:
+                    return True
+            return False
+
+        out = {}
+        for layer, lst in res.items():
+            kept = []
+            for c in lst:
+                if c[0] == "line":
+                    mid = (np.asarray(c[1], float) + np.asarray(c[2], float)) / 2
+                    if on_contour(c[1]) and on_contour(c[2]) and on_contour(mid):
+                        continue
+                    kept.append(c)
+                elif c[0] == "poly":
+                    pts = list(c[1])
+                    for p, q in zip(pts, pts[1:]):
+                        m = (np.asarray(p, float) + np.asarray(q, float)) / 2
+                        if on_contour(p) and on_contour(q) and on_contour(m):
+                            continue
+                        kept.append(("line", p, q))
+                elif c[0] == "circle":
+                    cen = np.asarray(c[1], float)
+                    a0, a1 = float(c[3]), float(c[4])
+                    sam = [cen + float(c[2]) * np.array([math.cos(t), math.sin(t)])
+                           for t in np.linspace(a0, a1, 17)]
+                    if all(on_contour(q) for q in sam):
+                        continue
+                    kept.append(c)
+                else:
+                    kept.append(c)
+            out[layer] = kept
+        cache[key] = (res, out)
+        return out
 
     def exact_ready(self):
         return self.shape is None or all(K.hlr_cached(self.view_shape(v), v["d"], v["up"]) is not None
@@ -677,21 +837,21 @@ class DrawingDoc:
                 return ch
         return "Z"
 
-    def add_section(self, parent, a, b, place, checkpoint=True):
-        """A section view cut along the line a-b (paper points) drawn on `parent`, placed at `place` (paper).
-        You look at the cut from the side the view is placed on; the cut faces are hatched."""
+    def _add_section(self, parent, uv_pts, cut, place, checkpoint=True):
+        """Create a section view for a cutting path given as uv points on `parent` (2+ points) and its stored
+        cut dict. The view direction is perpendicular to the path's longest segment (in the parent plane),
+        towards the side `place` is on; you look at the cut from that side and the cut faces are hatched."""
         r, u, pd = self.axes(parent)
-        ua, ub = self.from_paper(parent, a), self.from_paper(parent, b)
-        line = r * (ub[0] - ua[0]) + u * (ub[1] - ua[1])
-        if np.linalg.norm(line) < 1e-9:
+        pts3 = [r * float(q[0]) + u * float(q[1]) for q in uv_pts]
+        segs = [b - a for a, b in zip(pts3, pts3[1:])]
+        i = int(np.argmax([float(np.linalg.norm(s)) for s in segs])) if segs else 0
+        if not segs or np.linalg.norm(segs[i]) < 1e-9:
             raise ValueError("Draw the cutting line by clicking two different points")
-        line = _unit(line)
-        n = _unit(np.cross(line, pd))
-        mid = (np.asarray(a, float) + np.asarray(b, float)) / 2
+        n = _unit(np.cross(_unit(segs[i]), pd))
+        mid = (self.to_paper(parent, uv_pts[i]) + self.to_paper(parent, uv_pts[i + 1])) / 2
         w = np.asarray(place, float) - mid
         if float(np.asarray([n @ r, n @ u]) @ w) < 0:
             n = -n                                       # the viewer is on the side the view is placed on
-        p0 = r * ua[0] + u * ua[1]
         up = np.asarray(parent["up"], float)
         up = up - (up @ n) * n
         if np.linalg.norm(up) < 1e-6:
@@ -699,14 +859,75 @@ class DrawingDoc:
         if checkpoint:
             self.checkpoint()
         v = self.add_view(n, _unit(up), place, kind="section", parent=parent["id"], checkpoint=False)
-        v["cut"] = {"p0": [float(x) for x in p0]}
+        v["cut"] = cut
         v["letter"] = self.next_letter()
+        v["cut_line"] = {"a": [float(c) for c in uv_pts[0]], "b": [float(c) for c in uv_pts[-1]],
+                          "letter": v["letter"], "letter_h": TEXT_H * 1.4}
+        if len(uv_pts) > 2:
+            v["cut_line"]["pts"] = [[float(c) for c in q] for q in uv_pts]
+        v["title_off"] = [0.0, 0.0]
+        v["title_h"] = TEXT_H
+        v["arrow_off"] = {"a": [0.0, 0.0], "b": [0.0, 0.0]}
+        v["letter_off"] = {"a": [0.0, 0.0], "b": [0.0, 0.0]}
         v["hidden"] = False
         v["scale"] = parent.get("scale")
         v["o"] = (np.asarray(place, float) - self.view_scale(v) * np.mean(self.model_extent(v["d"], v["up"]),
                                                                             axis=0)).tolist()
         self.changed()
         return v
+
+    def add_section(self, parent, a, b, place, checkpoint=True):
+        """A section view cut along the line a-b (paper points, any angle) drawn on `parent`, placed at
+        `place` (paper). You look at the cut from the side the view is placed on; the cut faces are hatched."""
+        r, u, _pd = self.axes(parent)
+        ua, ub = self.from_paper(parent, a), self.from_paper(parent, b)
+        if np.linalg.norm(r * (ub[0] - ua[0]) + u * (ub[1] - ua[1])) < 1e-9:
+            raise ValueError("Draw the cutting line by clicking two different points")
+        p0 = r * ua[0] + u * ua[1]
+        return self._add_section(parent, [ua, ub], {"p0": [float(x) for x in p0]}, place, checkpoint)
+
+    def add_section_path(self, parent, pts, place, checkpoint=True):
+        """A complex (stepped / broken) section: a polyline of paper points drawn over `parent` (any mix of
+        horizontal, vertical and inclined segments), or taken from an open sheet-sketch polyline. Placed at
+        `place`: you look from that side, perpendicular to the path's longest segment. Two points make an
+        ordinary straight section."""
+        paper = []
+        for q in pts:
+            q = np.asarray(q, float)
+            if not paper or np.linalg.norm(q - paper[-1]) > 1e-9:
+                paper.append(q)
+        if len(paper) < 2:
+            raise ValueError("Draw the cutting line by clicking two different points")
+        if len(paper) == 2:
+            return self.add_section(parent, paper[0], paper[1], place, checkpoint)
+        r, u, pd = self.axes(parent)
+        uv_pts = [self.from_paper(parent, q) for q in paper]
+        pts3 = [r * float(q[0]) + u * float(q[1]) for q in uv_pts]
+        if any(np.linalg.norm(b - a) < 1e-9 for a, b in zip(pts3, pts3[1:])):
+            raise ValueError("Draw the cutting line by clicking two different points")
+
+        def _cross(a, b, c):
+            return float((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+
+        def _touch(a, b, p):                       # p on segment a-b (collinear and between)?
+            return abs(_cross(a, b, p)) < 1e-9 and min(a[0], b[0]) - 1e-9 <= p[0] <= max(a[0], b[0]) + 1e-9 \
+                and min(a[1], b[1]) - 1e-9 <= p[1] <= max(a[1], b[1]) + 1e-9
+
+        for a, b, c in zip(uv_pts, uv_pts[1:], uv_pts[2:]):
+            u, v = b - a, c - b
+            if abs(_cross(a, b, c)) < 1e-9 and float(u @ v) < 0:
+                raise ValueError("The section path folds back on itself — draw it as one open polyline")
+        for i in range(len(uv_pts) - 1):           # the path must be a simple open chain, never crossing itself
+            for j in range(i + 2, len(uv_pts) - 1):
+                a, b, c, d = uv_pts[i], uv_pts[i + 1], uv_pts[j], uv_pts[j + 1]
+                o1, o2, o3, o4 = _cross(a, b, c), _cross(a, b, d), _cross(c, d, a), _cross(c, d, b)
+                if (o1 * o2 < -1e-18 and o3 * o4 < -1e-18) or _touch(a, b, c) or _touch(a, b, d) \
+                        or _touch(c, d, a) or _touch(c, d, b):
+                    raise ValueError("The section path crosses itself — draw it as one open polyline")
+        cut = {"p0": [float(x) for x in pts3[0]],
+               "path": [[float(x) for x in p] for p in pts3],
+               "pd": [float(x) for x in pd]}
+        return self._add_section(parent, uv_pts, cut, place, checkpoint)
 
     def add_detail(self, parent, c, radius, place, factor=2.0, checkpoint=True):
         """An enlarged view of the circle (centre c, radius in paper mm) on `parent`, placed at `place`."""
@@ -725,9 +946,252 @@ class DrawingDoc:
         self.changed()
         return v
 
+    # ------------------------------------------------------------------ broken-out sections (local cuts on a view)
+    @staticmethod
+    def breakout_uv_points(bo):
+        """A breakout contour as densified closed points in the view's model coordinates (uv)."""
+        c = bo.get("contour") or {}
+        if c.get("kind") == "circle":
+            cen = np.asarray(c["c"], float)
+            a = np.linspace(0, 2 * math.pi, 65)[:-1]
+            return [tuple(q) for q in cen + float(c["r"]) * np.c_[np.cos(a), np.sin(a)]]
+        pts = [tuple(float(x) for x in q) for q in c.get("pts", [])]
+        if c.get("kind") == "spline" and len(pts) >= 3:
+            return [tuple(q) for q in K.spline_sample(pts, True, 96)]
+        return pts
+
+    @staticmethod
+    def _validate_contour(contour):
+        """Raise ValueError unless `contour` is a usable closed breakout contour (in view model coordinates)."""
+        c = contour or {}
+        kind = c.get("kind")
+        if kind == "circle":
+            cen, r = c.get("c"), c.get("r")
+            if cen is None or len(cen) != 2 or not all(math.isfinite(float(x)) for x in cen) \
+                    or r is None or not math.isfinite(float(r)) or float(r) <= 0:
+                raise ValueError("Draw a circle for the broken-out section")
+            return {"kind": "circle", "c": [float(cen[0]), float(cen[1])], "r": float(r)}
+        if kind not in ("spline", "rect"):
+            raise ValueError("Draw a closed contour for the broken-out section")
+        pts = []
+        for q in c.get("pts", []):
+            if len(q) != 2 or not all(math.isfinite(float(x)) for x in q):
+                raise ValueError("The contour must be closed — click to close it, then OK")
+            pts.append((float(q[0]), float(q[1])))
+        # drop a repeated closing point and consecutive duplicates
+        clean = []
+        for q in pts:
+            if not clean or np.linalg.norm(np.asarray(q) - np.asarray(clean[-1])) > 1e-9:
+                clean.append(q)
+        if len(clean) > 1 and np.linalg.norm(np.asarray(clean[0]) - np.asarray(clean[-1])) <= 1e-9:
+            clean.pop()
+        if len(clean) < 3:
+            raise ValueError("The contour must be closed — click to close it, then OK")
+        P = np.asarray(clean, float)
+        area2 = abs(float(np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])))
+        if area2 < 1e-9:
+            raise ValueError("The contour is too small — draw a closed area first")
+        n = len(P)
+
+        def seg_cross(a, b, c, d):
+            def ori(p, q, r):
+                return float((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+            o1, o2, o3, o4 = ori(a, b, c), ori(a, b, d), ori(c, d, a), ori(c, d, b)
+            return (o1 * o2 < -1e-12) and (o3 * o4 < -1e-12)
+
+        for i in range(n):
+            for j in range(i + 2, n):
+                if i == 0 and j == n - 1:
+                    continue                       # (adjacent through the closing point)
+                if seg_cross(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n]):
+                    raise ValueError("The contour crosses itself — fix the loop, then OK")
+        return {"kind": kind, "pts": [[float(x), float(y)] for x, y in clean]}
+
+    def _depth_range(self, v):
+        """(lo, hi) of the model along the view's direction: the depth plane's position s = P·d̂ lies between."""
+        if self.shape is None:
+            return None
+        _r, _u, d = self.axes(v)
+        lo, hi = self._bbox()
+        corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        ss = corners @ d
+        return float(ss.min()), float(ss.max())
+
+    def add_breakout(self, v, contour, s_depth, checkpoint=True):
+        """Add a broken-out section to view `v`: material inside `contour` (view model coordinates) is removed
+        down to the plane `P·d = s_depth`. Raises ValueError on a bad contour or a depth outside the part."""
+        contour = self._validate_contour(contour)
+        s_depth = float(s_depth)
+        rng = self._depth_range(v)
+        if rng is not None and not (rng[0] + 1e-9 < s_depth < rng[1] - 1e-9):
+            raise ValueError("That depth is outside the part — pick a plane inside it")
+        bo = {"id": self.new_id("B"), "contour": contour, "depth_ref": {"s": s_depth}}
+        # prove it builds on the model as it is now, before anything is stored
+        if self.shape is not None:
+            try:
+                self._apply_breakout(self.shape, v, bo)
+            except Exception as ex:
+                raise ValueError(f"That broken-out section can't be built: {ex}")
+        if checkpoint:
+            self.checkpoint()
+        v.setdefault("breakouts", []).append(bo)
+        self.__dict__.get("_cut_cache", {}).pop(v["id"], None)
+        self.changed()
+        return bo
+
+    def update_breakout(self, v, bid, contour, s_depth, checkpoint=True):
+        """Replace a breakout's contour and depth (one undo step)."""
+        bo = next((b for b in v.get("breakouts", []) if b["id"] == bid), None)
+        if bo is None:
+            raise ValueError("That broken-out section is gone")
+        contour = self._validate_contour(contour)
+        s_depth = float(s_depth)
+        rng = self._depth_range(v)
+        if rng is not None and not (rng[0] + 1e-9 < s_depth < rng[1] - 1e-9):
+            raise ValueError("That depth is outside the part — pick a plane inside it")
+        trial = {"id": bid, "contour": contour, "depth_ref": {"s": s_depth}}
+        if self.shape is not None:
+            try:
+                self._apply_breakout(self.shape, v, trial)
+            except Exception as ex:
+                raise ValueError(f"That broken-out section can't be built: {ex}")
+        if checkpoint:
+            self.checkpoint()
+        bo["contour"] = contour
+        bo["depth_ref"] = {"s": s_depth}
+        self.__dict__.get("_cut_cache", {}).pop(v["id"], None)
+        self.changed()
+        return bo
+
+    def _apply_breakout(self, shape, v, bo):
+        r, u, d = self.axes(v)
+        return K.breakout_cut(shape, r, u, d, self.breakout_uv_points(bo), float(bo["depth_ref"]["s"]))
+
+    def breakout(self, v, bid):
+        return next((b for b in (v or {}).get("breakouts", []) if b["id"] == bid), None)
+
+    def section_letter_h(self, v):
+        """The height of the section's letters on paper (mm)."""
+        cl = v.get("cut_line") or {}
+        h = cl.get("letter_h")
+        return float(h) if h else TEXT_H * 1.4
+
+    def _cut_line_uv(self, v):
+        """The stored cutting line's ends in the parent view's model coordinates ((a, b) as uv points), or None."""
+        pts = self._cut_line_uv_pts(v)
+        return (pts[0], pts[-1]) if pts else None
+
+    def _cut_line_uv_pts(self, v):
+        """All stored cutting-path points in the parent view's model coordinates (uv): the `pts` of a complex
+        section, else [a, b] of a straight one; None if no line is stored."""
+        cl = v.get("cut_line")
+        if cl is None:
+            return None
+        pts = cl.get("pts")
+        if pts and len(pts) >= 2:
+            return [np.asarray(q, float) for q in pts]
+        a, b = cl.get("a"), cl.get("b")
+        if a is None or b is None:
+            return None
+        return [np.asarray(a, float), np.asarray(b, float)]
+
+    def cut_line_paper_pts(self, v):
+        """All cutting-path points as paper points (plus letter and its height), or None if no line is stored."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv_pts(v)
+        if parent is None or uv is None:
+            return None
+        cl = v.get("cut_line") or {}
+        return [self.to_paper(parent, q) for q in uv], \
+            (cl.get("letter") or v.get("letter") or "A"), float(cl.get("letter_h") or TEXT_H * 1.4)
+
+    def cut_line_paper(self, v):
+        """The cutting line as paper points, the letter and its paper height; None if no line is stored."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv(v)
+        if parent is None or uv is None:
+            return None
+        a, b = uv
+        cl = v.get("cut_line") or {}
+        return self.to_paper(parent, a), self.to_paper(parent, b), \
+            (cl.get("letter") or v.get("letter") or "A"), float(cl.get("letter_h") or TEXT_H * 1.4)
+
+    def cut_line_tail(self, v):
+        """Per-end arrow/letter tail geometry for a stored cut line: (letter, letter_h, nd, arrow_off, letter_off,
+        tail, thick_start, thick_end, arrow_tip, letter_pos) for 'a' and 'b', or None.
+        tail/letter_pos are paper points the arrow segment and the letter are drawn around."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv(v)
+        if parent is None or uv is None:
+            return None
+        A, B, letter, letter_h = self.cut_line_paper(v)
+        if A is None:
+            return None
+        pd_uv = self.project(parent, np.asarray(v["d"], float))
+        if np.linalg.norm(pd_uv) < 1e-9:
+            return None
+        nd = _unit(pd_uv)
+        arrow_off = v.get("arrow_off") or {}
+        letter_off = v.get("letter_off") or {}
+        out = {}
+        for key, E in (("a", A), ("b", B)):
+            ao = np.asarray(arrow_off.get(key) or [0.0, 0.0], float)
+            lo = np.asarray(letter_off.get(key) or [0.0, 0.0], float)
+            tail = E + nd * 8.0 + ao
+            thick_end = E + nd * ARROW_L + ao
+            arrow_tip = E + ao
+            letter_pos = E + nd * (8.0 + 1.5) + lo
+            out[key] = {"tail": tail, "thick_end": thick_end, "arrow_tip": arrow_tip,
+                        "letter_pos": letter_pos, "nd": nd, "letter": letter,
+                        "letter_h": letter_h}
+        return out
+
+    def _section_center_paper(self, v):
+        x0, y0, x1, y1 = self.view_box(v)
+        return np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+
+    def section_title_pos(self, v):
+        """Paper position and size of the section's title text (center-bottom-top anchored at the view's top)."""
+        x0, y0, x1, _y1 = self.view_box(v)
+        off = v.get("title_off") or [0.0, 0.0]
+        h = float(v.get("title_h") or TEXT_H)
+        text = self.section_title_text(v)
+        return (x0 + x1) / 2 + float(off[0]), y0 - 6 + float(off[1]), h, text
+
+    def sync_cut_line(self, v):
+        """Recompute the 3D cut from the stored line so moving the line moves the cut plane (for a complex
+        section, the whole path). The view direction `d` is left as is."""
+        parent = self.view(v.get("parent"))
+        uv = self._cut_line_uv_pts(v)
+        if parent is None or uv is None:
+            return
+        r, u, pd = self.axes(parent)
+        pts3 = [r * float(q[0]) + u * float(q[1]) for q in uv]
+        cl = v.get("cut_line") or {}
+        cl["a"], cl["b"] = [float(c) for c in uv[0]], [float(c) for c in uv[-1]]
+        if len(uv) > 2 or cl.get("pts"):
+            v["cut"] = {"p0": [float(x) for x in pts3[0]],
+                        "path": [[float(x) for x in p] for p in pts3],
+                        "pd": [float(x) for x in pd]}
+        else:
+            v["cut"] = {"p0": [float(x) for x in pts3[0]]}
+
+    def section_title_text(self, v):
+        """The SECTION title, either the stored override or derived from the letter."""
+        cl = v.get("cut_line") or {}
+        letter = (cl.get("letter") or v.get("letter"))
+        text = v.get("title_text")
+        if text:
+            return str(text)
+        if v.get("type") == "section" and letter:
+            return f"SECTION {letter}-{letter}"
+        if v.get("type") == "detail" and letter:
+            return f"DETAIL {letter} ({scale_label(self.view_scale(v))})"
+        return v.get("label", "")
+
     def view_title(self, v):
-        if v.get("type") == "section" and v.get("letter"):
-            return f"SECTION {v['letter']}-{v['letter']}"
+        if v.get("type") == "section":
+            return self.section_title_text(v)
         if v.get("type") == "detail" and v.get("letter"):
             return f"DETAIL {v['letter']} ({scale_label(self.view_scale(v))})"
         return v.get("label", "")
@@ -763,6 +1227,14 @@ class DrawingDoc:
 
     def delete(self, ids):
         ids = set(ids)
+        # a broken-out section is deleted by its "<view id>:<breakout id>" pseudo-id (its boundary's selection)
+        bo_remove = []
+        for oid in ids:
+            if isinstance(oid, str) and ":" in oid:
+                vid, bid = oid.split(":", 1)
+                vv = self.view(vid)
+                if vv is not None and self.breakout(vv, bid) is not None:
+                    bo_remove.append((vid, bid))
         # deleting a view takes its projected views and its dimensions with it
         grow = True
         while grow:
@@ -773,7 +1245,14 @@ class DrawingDoc:
                     grow = True
         self.checkpoint()
         self.views = [v for v in self.views if v["id"] not in ids]
-        self.annots = [a for a in self.annots if a["id"] not in ids and a.get("view") not in ids]
+        for vid, bid in bo_remove:
+            vv = self.view(vid)
+            if vv is not None:
+                vv["breakouts"] = [b for b in vv.get("breakouts", []) if b["id"] != bid]
+                self.__dict__.get("_cut_cache", {}).pop(vid, None)
+        self.annots = [a for a in self.annots if a["id"] not in ids and a.get("view") not in ids
+                       and a.get("sketch") not in ids]
+        self.sketches = [s for s in getattr(self, "sketches", []) if s["id"] not in ids]
         self.changed()
 
     def auto_layout(self, which=("Front", "Top", "Right", "Isometric")):
@@ -1033,9 +1512,13 @@ class DrawingDoc:
     def _reattach(self):
         """After the model changed: move each dimension end onto its feature in the new model."""
         for a in self.annots:
-            for k in ("a", "b", "b2"):
+            for k in ("a", "a2", "b", "b2"):
                 end = a.get(k)
                 if not isinstance(end, dict):
+                    continue
+                if "p" not in end and end.get("kind") != "uv":
+                    # sheet-sketch axis/dimension ends (an element of a sketch drawn on the sheet) —
+                    # not model features, leave them alone
                     continue
                 if end.get("kind") == "uv":
                     v = self.view(a.get("view"))
@@ -1073,8 +1556,52 @@ class DrawingDoc:
             return np.asarray(end["uv"], float)
         return self.project(v, end["p"])
 
+    def _skdim_geometry(self, a):
+        """Paper geometry and value of a dimension on a sheet sketch (type "skdim"), in the same shape as
+        dim_geometry's answers so the usual dimension drawing applies. Points are the sketch's own, by id (so
+        moving or editing the sketch carries the dimension; the snapshot taken when it was placed is the fallback
+        if what it measured was erased)."""
+        entry = self.sketch(a.get("sketch"))
+        if entry is None:
+            return None
+        from .sketch import Sketch
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+
+        def pt(ref):
+            if not isinstance(ref, dict):
+                return None
+            q = sk.points.get(ref.get("pid")) if ref.get("pid") else None
+            if q is None:
+                q = ref.get("snap")
+            return None if q is None else np.asarray(q, float) + off
+
+        kind = a.get("kind")
+        if kind in ("dia", "rad"):
+            C = pt(a.get("a"))
+            if C is None:
+                return None
+            e = sk.entities.get(a.get("eid"))
+            R = float(e["r"]) if e is not None and "r" in e else float(a.get("r", 0.0))
+            return (kind, (C, R), 2 * R if kind == "dia" else R)
+        if kind == "pl":
+            A, L1, L2 = pt(a.get("a")), pt(a.get("b")), pt(a.get("b2"))
+            if A is None or L1 is None or L2 is None:
+                return None
+            d = _unit(L2 - L1)
+            F = L1 + d * float((A - L1) @ d)
+            return ("lin", (A, F, "perp"), abs(float((A - L1) @ np.array([-d[1], d[0]]))))
+        A, B = pt(a.get("a")), pt(a.get("b"))
+        if A is None or B is None:
+            return None
+        o = a.get("orient", "a")
+        val = abs(B[0] - A[0]) if o == "h" else abs(B[1] - A[1]) if o == "v" else float(np.linalg.norm(B - A))
+        return ("lin", (A, B, o), val)
+
     def dim_geometry(self, a):
         """Paper-space anchor points and the measured value of a dimension: (kind, data, value) or None."""
+        if a.get("type") == "skdim":
+            return self._skdim_geometry(a)
         v = self.view(a.get("view"))
         if v is None:
             return None
@@ -1103,13 +1630,171 @@ class DrawingDoc:
             C = P(a["a"])
             r = float(a["a"].get("r", 1.0))
             return (t, (C, r * self.view_scale(v)), (2 * r if t == "dia" else r))
+        if t == "clin":
+            # a linear dimension of one circle: between its two tangent points, horizontal or vertical —
+            # drawn (and exported) exactly like a linear dimension between those points, value = the size across
+            C = P(a["a"])
+            R = float(a["a"].get("r", 1.0)) * self.view_scale(v)
+            o = "v" if a.get("orient") == "v" else "h"
+            d = np.array([0.0, 1.0]) if o == "v" else np.array([1.0, 0.0])
+            return ("lin", (C - d * R, C + d * R, o), 2 * float(a["a"].get("r", 1.0)))
+        if t == "ang":
+            A1, A2 = P(a["a"]), P(a["a2"])
+            B1, B2 = P(a["b"]), P(a["b2"])
+            d1, d2 = _unit(A2 - A1), _unit(B2 - B1)
+            det = float(d1[0] * d2[1] - d1[1] * d2[0])
+            if abs(det) < 1e-9:
+                return None
+            # where the two edges meet, on paper; the arc goes in the region the placement point is in, so the
+            # angle shown is the one between the two rays on that side (the acute one, or its supplement)
+            tt = float((B1 - A1)[0] * d2[1] - (B1 - A1)[1] * d2[0]) / det
+            X = A1 + d1 * tt
+            pos = np.asarray(a.get("pos", [0.0, 0.0]), float)
+            R = max(float(np.linalg.norm(pos - X)), 2.0)
+            rays = sorted({float(np.mod(math.atan2(d[1], d[0]), 2 * math.pi)) for d in (d1, -d1, d2, -d2)})
+            pa = float(np.mod(math.atan2((pos - X)[1], (pos - X)[0]), 2 * math.pi)) if np.linalg.norm(pos - X) > 1e-9 else rays[0]
+            i = bisect.bisect_right(rays, pa) - 1
+            lo_r = rays[i]
+            hi_r = rays[i + 1] if i + 1 < len(rays) else rays[0] + 2 * math.pi
+            return ("ang", (X, R, lo_r, hi_r), math.degrees(hi_r - lo_r))
         return None
 
-    def dim_text(self, a, value):
+    def _tol_pieces(self, a, value):
+        """Tolerance display pieces for a dimension: [(text, "upper" | "lower" | "side")] — deviations stacked
+        (upper above lower), a symmetric ± or an ISO class beside the value. Empty for no tolerance (or an ISO
+        class the tables don't cover at this size)."""
+        mode = a.get("tol_mode")
+        if not mode or mode == "none":
+            return []
+        dp = a.get("dp")
+
+        def fv(v):                                     # (deviations are small: up to 4 places, zeros trimmed)
+            if dp is not None:
+                return fmt_value(v, dp)
+            return f"{abs(v):.4f}".rstrip("0").rstrip(".") or "0"
+
+        def dev(v):
+            return "0" if abs(v) < 1e-12 else ("+" if v > 0 else "-") + fv(abs(v))
+
+        if mode == "sym":
+            v = a.get("tol_sym")
+            return [(f"±{fv(abs(v))}", "side")] if v is not None else []
+        if mode == "dev":
+            if "tol_up" not in a or "tol_lo" not in a:
+                return []
+            return [(dev(a["tol_up"]), "upper"), (dev(a["tol_lo"]), "lower")]
+        if mode == "iso":
+            cls = str(a.get("tol_class") or "").strip()
+            if not cls:
+                return []
+            from . import iso286
+            lim = iso286.limits(value, cls)          # nominal = the measured value, recalculated live
+            if lim is None:
+                return []
+            show = a.get("tol_show", "both")
+            out = []
+            if show in ("class", "both"):
+                out.append((cls, "side"))
+            if show in ("dev", "both"):
+                out += [(dev(lim[0]), "upper"), (dev(lim[1]), "lower")]
+            return out
+        return []
+
+    def _tol_suffix(self, a, value):
+        """The tolerance as one-line text after the value (panel labels, DXF dimension text)."""
+        pieces = self._tol_pieces(a, value)
+        if not pieces:
+            return ""
+        s = ""
+        side = [t for t, k in pieces if k == "side"]
+        if side:
+            s += " " + side[0]
+        up = next((t for t, k in pieces if k == "upper"), None)
+        if up is not None:
+            lo = next(t for t, k in pieces if k == "lower")
+            s += f" {up} / {lo}"
+        return s
+
+    def _tol_items(self, out, layer, own, at, ang, main_text, pieces):
+        """Stacked tolerance texts next to a dimension's value on the sheet: upper above lower (smaller),
+        a class or ± beside the value. `at`/`ang` are the main text's anchor and reading angle."""
+        if not pieces:
+            return
+        at = np.asarray(at, float)
+        rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+        up = np.array([-rd[1], rd[0]])
+        h = TEXT_H * 0.72
+        cur = at + rd * (len(main_text) * TEXT_H * 0.62 / 2 + 1.2)
+        for t, k in pieces:
+            if k != "side":
+                continue
+            out.append(("text", layer, own, tuple(cur), t, h, ang, "left", "bottom"))
+            cur = cur + rd * (len(t) * h * 0.62 + 1.2)
+        up_t = next((t for t, k in pieces if k == "upper"), None)
+        if up_t is not None:
+            lo_t = next(t for t, k in pieces if k == "lower")
+            out.append(("text", layer, own, tuple(cur + up * (TEXT_H * 0.55)), up_t, h, ang, "left", "bottom"))
+            out.append(("text", layer, own, tuple(cur - up * (TEXT_H * 0.15)), lo_t, h, ang, "left", "top"))
+
+    def dim_text(self, a, value, tol=True):
         if a.get("text"):
-            return a["text"]
-        pre = {"dia": "Ø", "rad": "R"}.get(a["type"], "")
-        return f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{a.get('suffix', '')}"
+            base = a["text"]                       # (a tolerance still goes after an overriding text)
+        else:
+            pre = {"dia": "Ø", "rad": "R"}.get(a.get("kind") if a["type"] == "skdim" else a["type"], "")
+            suf = "°" if a["type"] == "ang" else ""
+            base = f"{a.get('prefix', '')}{pre}{fmt_value(value, a.get('dp'))}{suf}{a.get('suffix', '')}"
+        return base + self._tol_suffix(a, value) if tol else base
+
+    def dim_text_anchor(self, a):
+        """Paper position, angle and text of a dimension's text label (as drawn)."""
+        g = self.dim_geometry(a)
+        if g is None:
+            return None
+        kind, data, value = g
+        text = self.dim_text(a, value)
+        pos = np.asarray(a.get("pos", [0.0, 0.0]), float)
+        off = np.asarray(a.get("text_off", [0.0, 0.0]), float)
+        if kind == "lin":
+            A, B, o = data
+            A, B = np.asarray(A, float), np.asarray(B, float)
+            u = np.array([1.0, 0.0]) if o == "h" else np.array([0.0, 1.0]) if o == "v" else _unit(B - A)
+            if np.linalg.norm(B - A) < 1e-9 and o not in ("h", "v"):
+                u = np.array([1.0, 0.0])
+            n = np.array([-u[1], u[0]])
+            A2 = A + n * float((pos - A) @ n)
+            B2 = B + n * float((pos - B) @ n)
+            span = B2 - A2
+            Ls = float(np.linalg.norm(span))
+            sd = span / Ls if Ls > 1e-9 else u
+            ang = self._reading_angle(sd)
+            rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+            up = np.array([-rd[1], rd[0]])
+            t = float((pos - A2) @ sd)
+            at = (A2 + B2) / 2 if 0 <= t <= Ls else A2 + sd * t
+            at = at + up * 0.8
+            return at + off, ang, text
+        if kind == "ang":
+            X, R, lo_r, hi_r = data
+            X = np.asarray(X, float)
+            mid = (lo_r + hi_r) / 2
+            tang = np.array([-math.sin(mid), math.cos(mid)])
+            at = X + R * np.array([math.cos(mid), math.sin(mid)]) \
+                + np.array([math.cos(mid), math.sin(mid)]) * 0.8
+            return at + off, self._reading_angle(tang), text
+        C, R = data
+        C = np.asarray(C, float)
+        dv = pos - C
+        dist = float(np.linalg.norm(dv))
+        u = dv / dist if dist > 1e-9 else np.array([0.7071, 0.7071])
+        tw = len(text) * TEXT_H * 0.62
+        if dist > R + 0.5:
+            right = 1.0 if u[0] >= 0 else -1.0
+            at = np.array([pos[0] + right * (tw / 2 + 1), pos[1] + 0.8])
+            return at + off, 0.0, text
+        ang = self._reading_angle(u)
+        rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
+        up = np.array([-rd[1], rd[0]])
+        return pos + up * 0.8 + off, ang, text
 
     # ------------------------------------------------------------------ building the picture
     def items(self):
@@ -1149,29 +1834,66 @@ class DrawingDoc:
             try:
                 if a["type"] == "note":
                     self._note_items(lst, a)
+                elif a["type"] == "surf":
+                    self._surf_items(lst, a)
                 elif a["type"] == "bom":
                     if self.bom:
                         self._bom_items(lst, a)
                 elif a["type"] == "balloon":
                     self._balloon_items(lst, a)
+                elif a["type"] == "axis":
+                    self._axis_items(lst, a)
                 else:
                     self._dim_items(lst, a)
             except Exception:
                 lst = []
             by[a["id"]] = lst
+        for s in getattr(self, "sketches", []):
+            lst = []
+            try:
+                self._sketch_items(lst, s)
+            except Exception:
+                lst = []
+            by[s["id"]] = lst
         self._owner_cache = new_cache
         self._by_owner = by
         return by
 
+    def _sketch_items(self, out, entry):
+        """A sheet sketch's printable geometry: its non-construction curves as polylines, shifted by the sketch's
+        paper position. Construction geometry, helpers and sketch points never reach the sheet (or the exports)."""
+        from .sketch import Sketch
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        pos = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+        own = entry["id"]
+        skip = sk.helper_ids()
+        for eid, e in sk.entities.items():
+            if eid in skip or e.get("construction") or e["type"] in ("point", "image"):
+                continue
+            lname = self.entity_layer_name(e)
+            lay = self.layer(lname)
+            if lay is not None and not lay.get("visible", True):
+                continue                                   # a hidden layer's curves are not on the sheet either
+            layer = "SKETCH" if lname == "0" else f"SK:{lname}"   # (resolved to the layer's style when drawn/exported)
+            for pts in sk.polylines(eid, 96):
+                pts = np.asarray(pts, float)
+                if len(pts) < 2:
+                    continue
+                out.append(("poly", layer, own, [tuple(q) for q in pts + pos]))
+
     def _view_key(self, v):
         cv = self.curves(v)
         bends = (self.source or {}).get("bends") if (self.source or {}).get("flat") else None
-        kids = [(c["type"], c.get("letter"), c.get("cut"), c["d"], c.get("detail"))
+        kids = [(c["type"], c.get("letter"), c.get("cut"), c["d"], c.get("detail"),
+                 c.get("cut_line"), c.get("title_off"), c.get("title_h"), c.get("title_text"),
+                 c.get("arrow_off"), c.get("letter_off"))
                 for c in self.views if c.get("parent") == v["id"] and c.get("type") in ("section", "detail")]
         return (id(self.view_shape(v)), id(cv), tuple(v["d"]), tuple(v["up"]), tuple(v["o"]), self.view_scale(v),
                 bool(v.get("hidden")), bool(v.get("tangent")), bool(v.get("centre_marks", True)), self.view_title(v),
                 json.dumps(bends) if bends else "", json.dumps(kids), json.dumps(v.get("detail")),
-                json.dumps(v.get("cut")))
+                json.dumps(v.get("cut")), json.dumps(v.get("breakouts") or []),
+                json.dumps(v.get("cut_line")), json.dumps(v.get("title_off")), v.get("title_h"), v.get("title_text"),
+                json.dumps(v.get("arrow_off")), json.dumps(v.get("letter_off")))
 
     # items: (kind, layer, owner, ...) — kinds: line (p0, p1) · arc (c, r, a0deg, a1deg) · circle (c, r) ·
     #        poly (pts) · tri (p0, p1, p2) filled · text (pos, text, height, angle_deg, halign, valign)
@@ -1223,6 +1945,8 @@ class DrawingDoc:
         if key == "scale":
             return scale_label(float(self.sheet.get("scale", 1.0)))
         if key == "size":
+            if self.sheet.get("size") == "custom":
+                return "Custom"
             return self.sheet.get("size", "A3")
         if key == "title" and not self.title.get("title"):
             return self.name
@@ -1320,7 +2044,14 @@ class DrawingDoc:
                     mid = (np.asarray(A) + np.asarray(B)) / 2 + np.array([-rd[1], rd[0]]) * 0.8
                     out.append(("text", "BEND", v["id"], tuple(mid), lab, 2.5, ang, "center", "bottom"))
         if v.get("type") == "section" and v.get("cut"):
-            self._hatch_items(out, v, T)
+            if (v["cut"].get("path") or []):
+                self._section_path_hatch_items(out, v, T)
+            else:
+                self._hatch_items(out, v, T)
+        for bo in v.get("breakouts") or []:
+            self._breakout_hatch_items(out, v, T, bo)
+            for run in self.breakout_boundary_runs(v, bo):
+                out.append(("poly", "BREAKOUT", v["id"], run))
         for ch in self.views:
             if ch.get("parent") != v["id"]:
                 continue
@@ -1334,8 +2065,12 @@ class DrawingDoc:
                 out.append(("text", "NOTE", v["id"], q, ch["letter"], TEXT_H * 1.4, 0.0, "left", "bottom"))
         title = self.view_title(v)
         if title:
-            x0, y0, x1, _y1 = self.view_box(v)
-            out.append(("text", "NOTE", v["id"], ((x0 + x1) / 2, y0 - 6), title, TEXT_H, 0.0, "center", "top"))
+            if v.get("type") == "section":
+                tx, ty, th, _t = self.section_title_pos(v)
+                out.append(("text", "NOTE", v["id"], (tx, ty), title, th, 0.0, "center", "top"))
+            else:
+                x0, y0, x1, _y1 = self.view_box(v)
+                out.append(("text", "NOTE", v["id"], ((x0 + x1) / 2, y0 - 6), title, TEXT_H, 0.0, "center", "top"))
 
     def _hatch_items(self, out, v, T):
         """Hatch the cut faces of a section view: 45° lines, alternating direction from one part to the next."""
@@ -1354,28 +2089,224 @@ class DrawingDoc:
                 for P, Q in K.hatch_segments(f, np.asarray(p0) + across * off, along, across, spacing):
                     out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
 
+    def _section_path_hatch_items(self, out, v, T):
+        """Hatch a complex section's cut faces (one per path segment plane): 45° lines in the section view,
+        lifted onto each face's plane so an inclined segment's hatch still lands at 45° on the paper."""
+        r, u, d = self.axes(v)
+        spacing = 2.5 / self.view_scale(v)                   # 2.5 mm apart on the paper, whatever the scale
+        path, pd = v["cut"]["path"], np.asarray(v["cut"]["pd"], float)
+        try:
+            groups = K.section_faces_path(self.view_shape(v), path, pd, d)
+        except Exception:
+            return
+        for i, fs in enumerate(groups):
+            along2 = _unit(r + u) if i % 2 == 0 else _unit(r - u)      # 45° in the section view
+            across2 = _unit(np.cross(d, along2))
+            off = spacing * (0.5 if i % 3 == 2 else 0.0)
+            for f in fs:
+                pl = K.planar_face_plane(f)
+                if pl is None:
+                    continue
+                m, denom = _unit(np.asarray(pl.normal, float)), float(np.asarray(pl.normal, float) @ d)
+                if abs(denom) < 1e-6:
+                    continue                                           # edge-on connecting plane: no area
+
+                def lift(w, m=m, denom=denom):
+                    return w - d * (float(w @ m) / denom)              # in the face plane, projecting to w
+
+                along, across = lift(along2), lift(across2)
+                origin = np.asarray(pl.origin, float) + across * off
+                for P, Q in K.hatch_segments(f, origin, along, across, spacing * float(np.linalg.norm(across))):
+                    out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
+
+    def _silhouette_tris(self, v):
+        """The view's silhouette as projected triangles (uv): the model's mesh seen from this view, cached per
+        cut shape. None if it can't be had (callers then draw everything)."""
+        shp = self.view_shape(v)
+        if shp is None:
+            return None
+        key = (id(shp), tuple(np.round(v["d"], 9)), tuple(np.round(v["up"], 9)))
+        cache = self.__dict__.setdefault("_sil_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is shp:
+            return hit[1]
+        T = None
+        try:
+            m = K.tessellate(shp)
+            verts = np.asarray(m.verts, float)
+            tris = np.asarray(m.tris)
+            if len(verts) and len(tris):
+                T = self.project(v, verts)[tris]
+        except Exception:
+            T = None
+        cache[key] = (shp, T)
+        return T
+
+    @staticmethod
+    def _in_silhouette(T, pts):
+        """Which of the uv points lie inside the projected triangles `T` (the part's outline in this view)."""
+        pts = np.asarray(pts, float).reshape(-1, 2)
+        if T is None or not len(T):
+            return np.ones(len(pts), bool)
+        A, B, C = T[:, 0], T[:, 1], T[:, 2]
+        lo, hi = T.min(axis=1), T.max(axis=1)
+        v0, v1 = B - A, C - A
+        den = v0[:, 0] * v1[:, 1] - v0[:, 1] * v1[:, 0]
+        ok = np.abs(den) > 1e-12
+        out = np.zeros(len(pts), bool)
+        for i, q in enumerate(pts):
+            cand = ok & (q[0] >= lo[:, 0] - 1e-9) & (q[0] <= hi[:, 0] + 1e-9) \
+                & (q[1] >= lo[:, 1] - 1e-9) & (q[1] <= hi[:, 1] + 1e-9)
+            if not cand.any():
+                continue
+            w = q - A[cand]
+            dd = den[cand]
+            al = (w[:, 0] * v1[cand, 1] - w[:, 1] * v1[cand, 0]) / dd
+            be = (v0[cand, 0] * w[:, 1] - v0[cand, 1] * w[:, 0]) / dd
+            out[i] = bool(np.any((al >= -1e-9) & (be >= -1e-9) & (al + be <= 1 + 1e-9)))
+        return out
+
+    def breakout_boundary_runs(self, v, bo):
+        """The broken-out boundary on paper: the (rectangular/circular) contour as a thin straight line, but
+        only where it lies on the part — runs of paper points (each run a polyline) that stay inside the view's
+        silhouette. Cached per cut shape, breakout, view placement and scale."""
+        shp = self.view_shape(v)
+        key = (id(shp), v["id"], json.dumps(bo, sort_keys=True), tuple(v["o"]), self.view_scale(v))
+        cache = self.__dict__.setdefault("_bo_bnd_cache", {})
+        hit = cache.get(key)
+        if hit is not None and hit[0] is shp:
+            return hit[1]
+        raw = [np.asarray(q, float) for q in self.breakout_uv_points(bo)]
+        if len(raw) < 3:
+            runs = [[tuple(self.to_paper(v, q)) for q in raw]] if raw else []
+            cache[key] = (shp, runs)
+            return runs
+        closed = raw + [raw[0]]
+        seg = np.array([float(np.linalg.norm(b - a)) for a, b in zip(closed, closed[1:])])
+        total = float(seg.sum())
+        if total < 1e-9:
+            cache[key] = (shp, [])
+            return []
+        step = 1.5 / self.view_scale(v)                      # ~1.5 mm on paper
+        n = max(24, int(total / step))
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        edges = np.array(closed, float)
+        samples = []
+        for i in range(n):
+            s = total * i / n
+            k = min(int(np.searchsorted(cum, s, side="right") - 1), len(seg) - 1)
+            a, b = edges[k], edges[k + 1]
+            samples.append(a + (b - a) * ((s - cum[k]) / (seg[k] or 1.0)))
+        S = np.array(samples)
+        mids = (S + np.roll(S, -1, axis=0)) / 2
+        inside = self._in_silhouette(self._silhouette_tris(v), mids)
+        runs = []
+        if inside.all():
+            loop = [tuple(self.to_paper(v, q)) for q in S]
+            loop.append(loop[0])
+            runs = [loop]
+        elif inside.any():
+            start = int(np.argmax(~inside))                  # begin just after a gap, so runs don't wrap
+            idx = [(start + 1 + i) % n for i in range(n)]
+            cur = []
+            for i in idx:
+                if inside[i]:
+                    if not cur:
+                        cur = [tuple(self.to_paper(v, S[i]))]
+                    cur.append(tuple(self.to_paper(v, S[(i + 1) % n])))
+                elif len(cur) >= 2:
+                    runs.append(cur)
+                    cur = []
+            if len(cur) >= 2:
+                runs.append(cur)
+            runs = [r for r in runs if len(r) >= 2]
+        cache[key] = (shp, runs)
+        return runs
+
+    def _bo_contains(self, bo, uv):
+        """Is view point `uv` (model units) inside a breakout contour?"""
+        c = bo.get("contour") or {}
+        q = np.asarray(uv, float)
+        if c.get("kind") == "circle":
+            return float(np.linalg.norm(q - np.asarray(c["c"], float))) <= float(c["r"]) + 1e-9
+        P = np.asarray(self.breakout_uv_points(bo), float)
+        if not len(P):
+            return False
+        x, y = q
+        inside = False
+        for (x1, y1), (x2, y2) in zip(P, np.roll(P, -1, axis=0)):
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-300) + x1:
+                inside = not inside
+        return inside
+
+    def _breakout_hatch_items(self, out, v, T, bo):
+        """Hatch a broken-out section's cut faces: the faces created by the cut in its depth plane, inside the
+        contour only (a model face that happens to lie in that plane outside the contour stays unhatched)."""
+        r, u, d = self.axes(v)
+        spacing = 2.5 / self.view_scale(v)
+        s = float(bo["depth_ref"]["s"])
+        p0 = d * s
+        try:
+            groups = K.section_faces(self.view_shape(v), p0, d)
+        except Exception:
+            return
+        for i, fs in enumerate(groups):
+            along = _unit(r + u) if i % 2 == 0 else _unit(r - u)
+            across = _unit(np.cross(d, along))
+            off = spacing * (0.5 if i % 3 == 2 else 0.0)
+            for f in fs:
+                try:
+                    cen = K.interior_point(f)
+                except Exception:
+                    continue
+                if not self._bo_contains(bo, self.project(v, cen)):
+                    continue
+                for P, Q in K.hatch_segments(f, p0 + across * off, along, across, spacing):
+                    out.append(("line", "HATCH", v["id"], T(self.project(v, P)), T(self.project(v, Q))))
+
     def _cut_line_items(self, out, parent, sec):
         """The cutting line on the parent view: chain line with thick ends, arrows showing which way you look,
-        and the section's letter at each end."""
+        and the section's letter at each end. The line is editable: its ends are stored in the section view."""
         pd_uv = self.project(parent, np.asarray(sec["d"], float))          # towards the section's viewer
         if np.linalg.norm(pd_uv) < 1e-9:
             return
         nd = _unit(pd_uv)
         ld = np.array([-nd[1], nd[0]])
-        P0 = self.to_paper(parent, self.project(parent, sec["cut"]["p0"]))
-        x0, y0, x1, y1 = self.view_box(parent)
-        corners = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) - P0
-        ts = corners @ ld
-        t0, t1 = float(ts.min()) - 5.0, float(ts.max()) + 5.0
-        A, B = P0 + ld * t0, P0 + ld * t1
+        cl = sec.get("cut_line")
+        P0 = None
+        if cl is not None:
+            PTS = [self.to_paper(parent, q) for q in self._cut_line_uv_pts(sec)]
+            P0 = PTS[0]
+        else:
+            P0 = self.to_paper(parent, self.project(parent, sec["cut"]["p0"]))
+            x0, y0, x1, y1 = self.view_box(parent)
+            corners = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) - P0
+            ts = corners @ ld
+            t0, t1 = float(ts.min()) - 5.0, float(ts.max()) + 5.0
+            PTS = [P0 + ld * t0, P0 + ld * t1]
+        A, B = PTS[0], PTS[-1]
         owner = parent["id"]
-        out.append(("line", "CUT", owner, tuple(A), tuple(B)))
-        for E, inward in ((A, ld), (B, -ld)):
+        for P, Q in zip(PTS, PTS[1:]):
+            out.append(("line", "CUT", owner, tuple(P), tuple(Q)))
+        for i, P in enumerate(PTS):                      # thick marks at the bends of a complex section
+            if 0 < i < len(PTS) - 1:
+                for Q in (PTS[i - 1], PTS[i + 1]):
+                    d = _unit(np.asarray(Q, float) - P)
+                    out.append(("line", "CUT_THICK", owner, tuple(P), tuple(P + d * 6.0)))
+        letter = (cl.get("letter") if cl else None) or sec.get("letter") or "A"
+        letter_h = float(cl.get("letter_h") if cl else 0.0) or TEXT_H * 1.4
+        arrow_off = sec.get("arrow_off") or {}
+        letter_off = sec.get("letter_off") or {}
+        ends = (("a", A, _unit(PTS[1] - PTS[0])), ("b", B, _unit(PTS[-2] - PTS[-1]))) if len(PTS) > 1 else \
+            (("a", A, ld), ("b", B, -ld))
+        for key, E, inward in ends:
+            ao = np.asarray(arrow_off.get(key) or [0.0, 0.0], float)
+            lo = np.asarray(letter_off.get(key) or [0.0, 0.0], float)
             out.append(("line", "CUT_THICK", owner, tuple(E), tuple(E + inward * 6.0)))
-            tail = E + nd * 8.0                         # arrow from the viewer's side onto the line
-            out.append(("line", "CUT_THICK", owner, tuple(tail), tuple(E + nd * ARROW_L)))
-            self._arrow(out, owner, tuple(E), -nd)
-            out.append(("text", "NOTE", owner, tuple(tail + nd * 1.5), sec["letter"], TEXT_H * 1.4, 0.0,
+            tail = E + nd * 8.0 + ao                       # arrow from the viewer's side onto the line
+            out.append(("line", "CUT_THICK", owner, tuple(tail), tuple(E + nd * ARROW_L + ao)))
+            self._arrow(out, owner, tuple(E + ao), -nd)
+            out.append(("text", "NOTE", owner, tuple(E + nd * (8.0 + 1.5) + lo), letter, letter_h, 0.0,
                         "center", "bottom" if nd[1] >= 0 else "top"))
 
     def _detail_items(self, out, v):
@@ -1427,12 +2358,81 @@ class DrawingDoc:
         cache[parent["id"]] = (key, pic)
         return pic
 
+    def _surf_items(self, out, a):
+        """A surface-finish symbol on an edge: its point sits on the edge at `t` along it (so it follows the edge
+        when the model changes), the arm runs to the right (mirrored to the left if `mirror`), and the value
+        (e.g. "Ra 1.6") is written under the arm, beside the long leg. `flip` puts it under the edge instead of
+        over it; `angle` rotates the whole symbol around its point (degrees).
+
+        The symbol itself follows GOST 2.309 / ISO 1302: two legs of unequal length, each at 60 degrees to the
+        surface (30 degrees from the perpendicular through the point), the long leg twice the height of the short
+        one (ISO heights H2 = 2*H1; `height` here is the long leg's height, as the whole symbol's height before).
+        For "remove" a horizontal bar joins the short leg's top to the long leg at the same height, closing a
+        triangle there while the long leg runs on past it to the arm. For "nop" a circle sits inside the V,
+        tangent to both legs, and that is all: no arm and no value is written for it (the stored value is kept, so
+        switching the type back brings the text back). Mirroring swaps the legs and the arm's side."""
+        own = a["id"]
+        pos = a.get("pos")
+        if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+            V0 = np.asarray(pos, float)                  # free symbol: no edge it follows
+            layer = "NOTE"
+        else:
+            v = self.view(a.get("view"))
+            if v is None or not isinstance(a.get("a"), dict) or not isinstance(a.get("b"), dict):
+                return
+            lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b"))
+            layer = "DIM_LOST" if lost else "NOTE"
+            A = self.to_paper(v, self.end_uv(v, a["a"]))
+            B = self.to_paper(v, self.end_uv(v, a["b"]))
+            t = float(min(1.0, max(0.0, a.get("t", 0.5))))
+            V0 = A + (B - A) * t                       # the symbol's point, on the edge
+        h = float(a.get("height", 8.0) or 8.0)
+        sx = -1.0 if a.get("mirror") else 1.0      # arm to the left when mirrored to the other side
+        sy = -1.0 if a.get("flip") else 1.0        # arms downward when the symbol sits under the edge
+        ang = math.radians(float(a.get("angle", 0.0) or 0.0))
+        ca, sa = math.cos(ang), math.sin(ang)
+
+        def R(x, y):  # local offset -> paper point, rotated by angle around the symbol point
+            return V0 + np.array([ca * x - sa * y, sa * x + ca * y])
+
+        tan30 = 0.5773502691896258               # legs at 60 degrees to the surface: horizontal offset per unit height
+        hs = 0.5 * h                             # short leg's height (the long leg's is h, so H2 = 2*H1)
+        short_top = R(-sx * tan30 * hs, sy * hs)
+        long_top = R(sx * tan30 * h, sy * h)
+        L = lambda p, q: out.append(("line", layer, own, tuple(p), tuple(q)))       # noqa: E731
+        L(short_top, V0)
+        L(V0, long_top)
+        if a.get("symbol", "basic") == "nop":      # removal prohibited: the circle in the V, and nothing else (no arm, no value)
+            r = 0.4 * hs                           # centre on the V's axis at 2r from the point, so it touches both legs
+            out.append(("circle", layer, own, tuple(R(0.0, sy * 2 * r)), r))
+            return
+        value = str(a.get("value", "Ra 1.6"))
+        text_h = max(2.0, h * 0.45)
+        # the arm (the shelf over the value) runs from the top of the long leg, past the whole value written under it
+        shelf = max(1.4 * h, 0.25 * h + len(value) * text_h * 0.62 + 0.25 * h)
+        arm_end = R(sx * tan30 * h + sx * shelf, sy * h)
+        L(long_top, arm_end)
+        if a.get("symbol", "basic") == "remove":   # removal required: a bar closing the triangle at the short leg's height
+            L(short_top, R(sx * tan30 * hs, sy * hs))
+        text_ang = float(a.get("angle", 0.0) or 0.0)
+        va = "top" if sy > 0 else "bottom"         # the value hangs under the arm, towards the point
+        if sx > 0:
+            tpos, ha = R(tan30 * h + 0.25 * h, sy * h - sy * 0.12 * h), "left"
+        else:
+            tpos, ha = R(-tan30 * h - 0.25 * h, sy * h - sy * 0.12 * h), "right"
+        out.append(("text", layer, own, tuple(tpos), value, text_h, text_ang, ha, va))
+
     def _note_items(self, out, a):
         lines = str(a.get("text", "")).split("\n")
         h = float(a.get("height", TEXT_H))
         x, y = a["pos"]
+        font = a.get("font")
+        bold = bool(a.get("bold"))
+        italic = bool(a.get("italic"))
+        hexcol = a.get("color")
         for i, ln in enumerate(lines):
-            out.append(("text", "NOTE", a["id"], (x, y - i * h * 1.6), ln, h, 0.0, "left", "top"))
+            out.append(("text", "NOTE", a["id"], (x, y - i * h * 1.6), ln, h, 0.0, "left", "top",
+                        font, bold, italic, hexcol))
 
     def _arrow(self, out, owner, tip, direction):
         """Filled arrowhead with its tip at `tip`, pointing along `direction`."""
@@ -1451,16 +2451,126 @@ class DrawingDoc:
             ang += 180
         return ang
 
+    def _axis_items(self, out, a):
+        """Centre lines of an "axis" annotation: a line through a round element's centre along its axis (a
+        crosshair where the axis points at the viewer), or the line joining/midway between two elements.
+        Layer CENTER, so they print and export like other centre lines. Endpoints follow the view/sketch."""
+        own = a["id"]
+        kind = a.get("kind")
+        ext = float(a["ext"]) if a.get("ext") is not None else 3.0   # extension past the element (mm; auto = 3)
+        ea = float(a["ext_a"]) if a.get("ext_a") is not None else ext   # per-end extensions (dragged ends)
+        eb = float(a["ext_b"]) if a.get("ext_b") is not None else ext
+
+        def line(p, q):
+            if np.linalg.norm(np.asarray(p, float) - np.asarray(q, float)) > 1e-9:
+                out.append(("line", "CENTER", own, tuple(p), tuple(q)))
+
+        def seg_through(c1, c2, ext1, ext2):
+            c1, c2 = np.asarray(c1, float), np.asarray(c2, float)
+            u = _unit(c2 - c1)
+            if np.linalg.norm(u) < 1e-9:
+                return
+            line(c1 - u * ext1, c2 + u * ext2)
+
+        def midline(A1, B1, A2, B2, ext_a, ext_b):
+            """The line midway between two parallel lines, running parallel to them past both their ends."""
+            A1, B1, A2, B2 = (np.asarray(q, float) for q in (A1, B1, A2, B2))
+            d = _unit(B1 - A1)
+            if np.linalg.norm(d) < 1e-9:
+                return
+            M = ((A1 + B1) / 2 + (A2 + B2) / 2) / 2
+            ss = [float(q @ d) for q in (A1, B1, A2, B2)]
+            sM = float(M @ d)
+            line(M + d * (min(ss) - sM - ext_a), M + d * (max(ss) - sM + ext_b))
+
+        if kind in ("circle", "middle", "middle_lines"):
+            v = self.view(a.get("view"))
+            if v is None or self.shape is None:
+                return
+            s = self.view_scale(v)
+            if kind == "circle":
+                end = a["a"]
+                uv = self.end_uv(v, end)
+                C = self.to_paper(v, uv)
+                C3 = np.asarray(end.get("p") or (0, 0, 0), float)
+                d3 = np.asarray(a.get("dir") or (0, 0, 1), float)
+                u2 = self.project(v, C3 + d3) - self.project(v, C3)
+                Rp = float(end.get("r") or 0) * s
+                if np.linalg.norm(u2) < 0.05:              # axis at the viewer: a centre cross
+                    line((C[0] - Rp - ea * s, C[1]), (C[0] + Rp + eb * s, C[1]))
+                    line((C[0], C[1] - Rp - ea * s), (C[0], C[1] + Rp + eb * s))
+                else:
+                    lo, hi = self._bbox()
+                    corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                                        for z in (lo[2], hi[2])])
+                    ss = corners @ _unit(d3)
+                    sc = float(C3 @ _unit(d3))
+                    P1 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.min()) - ea - sc)))
+                    P2 = self.to_paper(v, self.project(v, C3 + _unit(d3) * (float(ss.max()) + eb - sc)))
+                    line(P1, P2)
+                return
+            if kind == "middle":
+                C1 = self.to_paper(v, self.end_uv(v, a["a"]))
+                C2 = self.to_paper(v, self.end_uv(v, a["b"]))
+                seg_through(C1, C2, (float(a["a"].get("r") or 0) + ea) * s, (float(a["b"].get("r") or 0) + eb) * s)
+                return
+            A1 = self.to_paper(v, self.end_uv(v, a["a"]))
+            B1 = self.to_paper(v, self.end_uv(v, a["b"]))
+            A2 = self.to_paper(v, self.end_uv(v, a["c"]))
+            B2 = self.to_paper(v, self.end_uv(v, a["d"]))
+            midline(A1, B1, A2, B2, ea * s, eb * s)
+            return
+        # sheet-sketch axes: elements of a sketch drawn on the sheet, in paper mm
+        entry = self.sketch(a.get("sketch"))
+        if entry is None:
+            return
+        from .sketch import Sketch
+        sk = Sketch.from_dict(entry.get("sketch") or {})
+        off = np.asarray(entry.get("pos") or [0.0, 0.0], float)
+
+        def pt(ref):
+            if not isinstance(ref, dict):
+                return None
+            q = sk.points.get(ref.get("pid")) if ref.get("pid") else None
+            if q is None:
+                q = ref.get("snap")
+            return None if q is None else np.asarray(q, float) + off
+
+        def radius(ref, eid, stored):
+            e = sk.entities.get(eid) if eid else None
+            return float(e["r"]) if e is not None and "r" in e else float(stored or 0.0)
+
+        if kind == "sk_circle":
+            C = pt(a.get("a"))
+            if C is None:
+                return
+            R = radius(a.get("a"), a.get("eid"), a.get("r"))
+            line((C[0] - R - ea, C[1]), (C[0] + R + eb, C[1]))
+            line((C[0], C[1] - R - ea), (C[0], C[1] + R + eb))
+        elif kind == "sk_middle":
+            C1, C2 = pt(a.get("a")), pt(a.get("b"))
+            if C1 is None or C2 is None:
+                return
+            seg_through(C1, C2, radius(a.get("a"), a.get("eid1"), a.get("r1")) + ea,
+                        radius(a.get("b"), a.get("eid2"), a.get("r2")) + eb)
+        elif kind == "sk_middle_lines":
+            A1, B1, A2, B2 = pt(a.get("a")), pt(a.get("b")), pt(a.get("c")), pt(a.get("d"))
+            if None in (A1, B1, A2, B2):
+                return
+            midline(A1, B1, A2, B2, ea, eb)
+
     def _dim_items(self, out, a):
         g = self.dim_geometry(a)
         if g is None:
             return
         kind, data, value = g
-        lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b", "b2"))
+        lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "a2", "b", "b2"))
         layer = "DIM_LOST" if lost else "DIM"
         own = a["id"]
-        text = self.dim_text(a, value)
+        text = self.dim_text(a, value, tol=False)
+        tol_pieces = self._tol_pieces(a, value)
         pos = np.asarray(a.get("pos", [0, 0]), float)
+        off = np.asarray(a.get("text_off", [0.0, 0.0]), float)
         if kind == "lin":
             A, B, o = data
             A, B = np.asarray(A, float), np.asarray(B, float)
@@ -1502,8 +2612,29 @@ class DrawingDoc:
                 at = (A2 + B2) / 2
             else:
                 at = A2 + sd * t
-            at = at + up * 0.8
+            at = at + up * 0.8 + off
             out.append(("text", layer, own, tuple(at), text, TEXT_H, ang, "center", "bottom"))
+            self._tol_items(out, layer, own, at, ang, text, tol_pieces)
+            return
+        if kind == "ang":
+            X, R, lo_r, hi_r = data
+            X = np.asarray(X, float)
+            for ray_a in (lo_r, hi_r):            # extension lines from the corner out to the arc, past it a little
+                d = np.array([math.cos(ray_a), math.sin(ray_a)])
+                out.append(("line", layer, own, tuple(X + d * GAP), tuple(X + d * (R + OVERSHOOT))))
+            nseg = max(8, int(math.degrees(hi_r - lo_r) / 3))
+            pts = [tuple(X + R * np.array([math.cos(t), math.sin(t)])) for t in np.linspace(lo_r, hi_r, nseg + 1)]
+            out.append(("poly", layer, own, pts))
+            for ray_a, sgn in ((lo_r, -1.0), (hi_r, 1.0)):     # arrowheads on the arc, pointing along it
+                tang = np.array([-math.sin(ray_a), math.cos(ray_a)]) * sgn
+                self._arrow(out, own, X + R * np.array([math.cos(ray_a), math.sin(ray_a)]), tang)
+            mid = (lo_r + hi_r) / 2
+            tang = np.array([-math.sin(mid), math.cos(mid)])
+            at = X + R * np.array([math.cos(mid), math.sin(mid)]) \
+                + np.array([math.cos(mid), math.sin(mid)]) * 0.8 + off
+            ang = self._reading_angle(tang)
+            out.append(("text", layer, own, tuple(at), text, TEXT_H, ang, "center", "bottom"))
+            self._tol_items(out, layer, own, at, ang, text, tol_pieces)
             return
         C, R = data
         C = np.asarray(C, float)
@@ -1525,8 +2656,9 @@ class DrawingDoc:
             right = 1.0 if u[0] >= 0 else -1.0
             sh_end = pos + np.array([right * (tw + 2), 0.0])
             out.append(("line", layer, own, tuple(pos), tuple(sh_end)))
-            out.append(("text", layer, own, (pos[0] + right * (tw / 2 + 1), pos[1] + 0.8), text, TEXT_H, 0.0,
-                        "center", "bottom"))
+            at_d = np.array([pos[0] + right * (tw / 2 + 1), pos[1] + 0.8]) + off
+            out.append(("text", layer, own, tuple(at_d), text, TEXT_H, 0.0, "center", "bottom"))
+            self._tol_items(out, layer, own, at_d, 0.0, text, tol_pieces)
         else:
             if kind == "dia":
                 E2 = C - u * R
@@ -1539,13 +2671,17 @@ class DrawingDoc:
             ang = self._reading_angle(u)
             rd = np.array([math.cos(math.radians(ang)), math.sin(math.radians(ang))])
             up = np.array([-rd[1], rd[0]])
-            out.append(("text", layer, own, tuple(pos + up * 0.8), text, TEXT_H, ang, "center", "bottom"))
+            at_d = pos + up * 0.8 + off
+            out.append(("text", layer, own, tuple(at_d), text, TEXT_H, ang, "center", "bottom"))
+            self._tol_items(out, layer, own, at_d, ang, text, tol_pieces)
 
     # ------------------------------------------------------------------ files
     def to_json(self, embed=True):
         d = {"format": FILE_FORMAT, "version": FILE_VERSION, "name": self.name, "uid": self.uid,
              "source": copy.deepcopy(self.source), "sheet": self.sheet, "title": self.title,
-             "views": self.views, "annots": self.annots, "bom": self.bom}
+             "views": self.views, "annots": self.annots, "bom": self.bom,
+             "sketches": getattr(self, "sketches", []),
+             "layers": getattr(self, "layers", []), "current_layer": getattr(self, "current_layer", "0")}
         if embed and self.shape is not None:
             try:
                 raw = K.shape_to_brep(self.shape)
@@ -1597,6 +2733,10 @@ class DrawingDoc:
         g.title.update(d.get("title", {}))
         g.views = d.get("views", [])
         g.annots = d.get("annots", [])
+        g.sketches = d.get("sketches", []) or []     # (drawings saved before sheet sketches have none)
+        from .document import Document as _Doc
+        g.layers = _Doc._normalize_layers(d.get("layers"))
+        g.current_layer = d.get("current_layer") if g.layer(d.get("current_layer")) else "0"
         g.bom = d.get("bom", [])
         g.path = path
         src = g.source or {}
@@ -1609,7 +2749,9 @@ class DrawingDoc:
                 g._fallback = K.shape_from_brep(base64.b64decode(d["_brep"]))
             except Exception:
                 g._fallback = None
-        nums = [int("".join(c for c in x["id"] if c.isdigit()) or 0) for x in g.views + g.annots]
+        nums = [int("".join(c for c in x["id"] if c.isdigit()) or 0) for x in g.views + g.annots + g.sketches]
+        nums += [int("".join(c for c in b["id"] if c.isdigit()) or 0)
+                 for v in g.views for b in v.get("breakouts", [])]
         g._counter = max(nums + [0])
         g._saved_views = d.get("_views")
         g.resolver = resolver
@@ -1659,7 +2801,42 @@ LAYER_STYLE = {
     "BOM": (0.25, None, 7, "CONTINUOUS"),
     "BOM_THICK": (0.5, None, 7, "CONTINUOUS"),
     "BALLOON": (0.25, None, 7, "CONTINUOUS"),
+    "SKETCH": (0.35, None, 7, "CONTINUOUS"),
+    "BREAKOUT": (0.18, None, 8, "CONTINUOUS"),
 }
+
+
+def sketch_layer_style(doc, name):
+    """(width mm, dash pattern in mm or None, hex colour) for a sheet sketch layer's items ("SK:<name>"), or
+    None if the drawing has no such layer. The style a closed sheet sketch keeps on the sheet and in exports."""
+    lay = doc.layer(name) if doc is not None and getattr(doc, "layer", None) else None
+    if lay is None:
+        return None
+    dash = {"Dashed": (3.0, 1.5), "Center": (8.0, 1.5, 1.5, 1.5)}.get(lay.get("linetype"))
+    return (float(lay.get("width") or 0.0) or LAYER_STYLE["SKETCH"][0], dash, lay.get("color") or "")
+
+
+_ACI = {1: (255, 0, 0), 2: (255, 255, 0), 3: (0, 255, 0), 4: (0, 255, 255), 5: (0, 0, 255),
+        6: (255, 0, 255), 7: (255, 255, 255), 8: (128, 128, 128), 9: (192, 192, 192)}
+
+
+def _sk_dxf_name(layer):
+    """A sheet-sketch item layer's DXF name: "SK:<name>" -> "SK_<name>" (':' is not allowed in a DXF layer name)."""
+    return "".join(c if c.isalnum() or c in "_-" else "_" for c in layer)
+
+
+def _aci_color(hex_color):
+    """Nearest AutoCAD colour index for a '#rrggbb' layer colour (7 = white/black when unset or unparsable)."""
+    s = str(hex_color or "").strip().lstrip("#")
+    try:
+        if len(s) == 3:
+            s = "".join(c * 2 for c in s)
+        rgb = tuple(int(s[i:i + 2], 16) for i in (0, 2, 4)) if len(s) == 6 else None
+    except ValueError:
+        rgb = None
+    if rgb is None:
+        return 7
+    return min(_ACI, key=lambda k: sum((a - b) ** 2 for a, b in zip(rgb, _ACI[k])))
 
 
 def export_dxf(doc: DrawingDoc, path, full_size=False):
@@ -1724,8 +2901,14 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
         if name == "TRIM":
             continue
         out.layers.add(name, color=col, linetype=lt if lt in out.linetypes else "Continuous")
+    for name in {it[1] for it in doc.items() if it[1].startswith("SK:")}:   # sheet-sketch layers
+        lay = doc.layer(name[3:])
+        if lay is not None:
+            lt = str(lay.get("linetype", "Continuous")).upper()
+            out.layers.add(_sk_dxf_name(name), color=_aci_color(lay.get("color")),
+                           linetype=lt if lt in out.linetypes else "Continuous")
     msp = out.modelspace()
-    dim_ids = {a["id"] for a in doc.annots if a["type"] != "note"}
+    dim_ids = {a["id"] for a in doc.annots if a["type"] not in ("note", "surf", "axis")}
     align = {("left", "baseline"): TextEntityAlignment.LEFT, ("left", "bottom"): TextEntityAlignment.BOTTOM_LEFT,
              ("left", "middle"): TextEntityAlignment.MIDDLE_LEFT, ("left", "top"): TextEntityAlignment.TOP_LEFT,
              ("center", "baseline"): TextEntityAlignment.CENTER,
@@ -1739,7 +2922,7 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
         if layer == "TRIM" or owner in dim_ids:
             continue
         S, f, _vs = mapping(owner)
-        at = {"layer": layer}
+        at = {"layer": _sk_dxf_name(layer)}
         if kind == "line":
             msp.add_line(S(it[3]), S(it[4]), dxfattribs=at)
         elif kind == "circle":
@@ -1751,12 +2934,12 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
         elif kind == "tri":
             msp.add_solid([S(it[3]), S(it[4]), S(it[5])], dxfattribs=at)
         elif kind == "text":
-            _k, _l, _o, pos, txt, h, ang, ha, va = it
+            _k, _l, _o, pos, txt, h, ang, ha, va = it[:9]
             t = msp.add_text(txt, height=h * k, rotation=ang, dxfattribs={**at, "style": "Standard"})
             t.set_placement(S(pos), align=align.get((ha, va), TextEntityAlignment.LEFT))
     # real AutoCAD dimensions: they measure the paper, so DIMLFAC turns that back into model sizes
     for a in doc.annots:
-        if a["type"] == "note":
+        if a["type"] in ("note", "surf"):
             continue
         S, f, vs = mapping(a["id"])
         try:
@@ -1769,6 +2952,8 @@ def _export_dxf_ezdxf(doc: DrawingDoc, path, full_size=False):
                 at = {"layer": it[1]}
                 if it[0] == "line":
                     msp.add_line(S(it[3]), S(it[4]), dxfattribs=at)
+                elif it[0] == "poly":            # an angular dimension's arc
+                    msp.add_lwpolyline([S(q) for q in it[3]], dxfattribs=at)
                 elif it[0] == "tri":
                     msp.add_solid([S(it[3]), S(it[4]), S(it[5])], dxfattribs=at)
                 elif it[0] == "text":
@@ -1786,7 +2971,7 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
     if g is None:
         return
     kind, data, value = g
-    lost = any(isinstance(a.get(x), dict) and a[x].get("lost") for x in ("a", "b", "b2"))
+    lost = any(isinstance(a.get(x), dict) and a[x].get("lost") for x in ("a", "a2", "b", "b2"))
     ov = {"dimlfac": 1.0 if full_size else 1.0 / vs, "dimtxt": TEXT_H * k, "dimasz": ARROW_L * k,
           "dimexo": GAP * k, "dimexe": OVERSHOOT * k, "dimgap": 0.8 * k, "dimtad": 1, "dimtih": 0, "dimtoh": 0,
           "dimtxsty": "Standard", "dimclrd": 0, "dimclre": 0, "dimclrt": 0, "dimdsep": ord("."),
@@ -1795,10 +2980,11 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
         ov.update(dimdec=3, dimzin=8)            # up to 3 places, no trailing zeros (like on screen)
     else:
         ov.update(dimdec=int(a["dp"]), dimzin=0)
+    tol_suf = doc._tol_suffix(a, value)            # (a real DXF dimension shows it inline, after the value)
     if a.get("text"):
-        text = a["text"]
+        text = a["text"] + tol_suf
     else:
-        text = f"{a.get('prefix', '')}<>{a.get('suffix', '')}"
+        text = f"{a.get('prefix', '')}<>{a.get('suffix', '')}{tol_suf}"
     at = {"layer": "DIM_LOST" if lost else "DIM"}
     pos = np.asarray(a.get("pos", [0, 0]), float)
     if kind == "lin":
@@ -1824,7 +3010,7 @@ def _ezdxf_dim(doc, msp, a, k, S, f, vs, full_size):
                                      dimstyle="Standard", override=ov, dxfattribs=at)
         else:
             if not a.get("text"):
-                text = f"{a.get('prefix', '')}R<>{a.get('suffix', '')}"
+                text = f"{a.get('prefix', '')}R<>{a.get('suffix', '')}{tol_suf}"
             d = msp.add_radius_dim(center=S(C), radius=R * f, angle=ang, location=S(pos), text=text,
                                    dimstyle="Standard", override=ov, dxfattribs=at)
     d.render()
@@ -1839,10 +3025,16 @@ def _export_dxf_r12(doc: DrawingDoc, path, full_size=False):
         if name == "TRIM":
             continue
         w.layer(name, col, lt)
+    for name in {it[1] for it in doc.items() if it[1].startswith("SK:")}:
+        lay = doc.layer(name[3:])
+        if lay is not None:
+            w.layer(_sk_dxf_name(name), _aci_color(lay.get("color")),
+                    str(lay.get("linetype", "Continuous")).upper())
     for it in doc.items():
         kind, layer = it[0], it[1]
         if layer == "TRIM":
             continue
+        layer = _sk_dxf_name(layer)
         S, f, _vs = mapping(it[2])
         if kind == "line":
             w.line(layer, S(it[3]), S(it[4]))
@@ -1855,7 +3047,7 @@ def _export_dxf_r12(doc: DrawingDoc, path, full_size=False):
         elif kind == "tri":
             w.solid(layer, S(it[3]), S(it[4]), S(it[5]))
         elif kind == "text":
-            _k, _l, _o, pos, txt, h, ang, ha, va = it
+            _k, _l, _o, pos, txt, h, ang, ha, va = it[:9]
             w.text(layer, S(pos), txt, h * k, ang, ha, va)
     W, H = doc.sheet_size()
     w.save(path, (0, 0), (W * k, H * k), ltscale=k)

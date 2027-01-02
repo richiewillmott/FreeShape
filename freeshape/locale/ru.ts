@@ -208,6 +208,18 @@
         <translation>Тип: {name}</translation>
     </message>
     <message>
+        <source>That selection doesn&apos;t fit an axis — pick two parallel faces or planes, two round faces or circular edges, or one round face or circular edge.</source>
+        <translation>Такой выбор не подходит для оси — выберите две параллельные грани или плоскости, две круглые грани или круглых ребра либо одну круглую грань или круглое ребро.</translation>
+    </message>
+    <message>
+        <source>Select another face — the middle axis needs two parallel ones.</source>
+        <translation>Выберите ещё одну грань — средней оси нужны две параллельные.</translation>
+    </message>
+    <message>
+        <source>Select a round face or a circular edge.</source>
+        <translation>Выберите круглую грань или круглое ребро.</translation>
+    </message>
+    <message>
         <source>Each hole is the size of the circle you drew</source>
         <translation>Размер каждого отверстия равен нарисованной окружности</translation>
     </message>
@@ -606,6 +618,10 @@
         <translation>Новая сборка</translation>
     </message>
     <message>
+        <source>New Drawing</source>
+        <translation>Новый чертёж</translation>
+    </message>
+    <message>
         <source>Open…</source>
         <translation>Открыть…</translation>
     </message>
@@ -798,6 +814,10 @@
         <translation>Плоскости</translation>
     </message>
     <message>
+        <source>Axes</source>
+        <translation>Оси</translation>
+    </message>
+    <message>
         <source>Reset to default</source>
         <translation>Сбросить по умолчанию</translation>
     </message>
@@ -838,6 +858,10 @@
         <translation>Отображение деталей: {mode}.</translation>
     </message>
     <message>
+        <source>Layers are for sketches — open a Part Studio or a Drawing tab first</source>
+        <translation>Слои предназначены для эскизов — откройте сначала вкладку Part Studio или чертёж</translation>
+    </message>
+    <message>
         <source>Sketch</source>
         <translation>Эскиз</translation>
     </message>
@@ -848,6 +872,70 @@
     <message>
         <source>{name} mate</source>
         <translation>{name} сопряжение</translation>
+    </message>
+    <message>
+        <source>✓  Close sketch</source>
+        <translation>✓  Закрыть эскиз</translation>
+    </message>
+    <message>
+        <source>CREATE</source>
+        <translation>СОЗДАТЬ</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>Линия</translation>
+    </message>
+    <message>
+        <source>Polyline</source>
+        <translation>Полилиния</translation>
+    </message>
+    <message>
+        <source>3-point arc</source>
+        <translation>Дуга по трём точкам</translation>
+    </message>
+    <message>
+        <source>Spline</source>
+        <translation>Сплайн</translation>
+    </message>
+    <message>
+        <source>Polygon</source>
+        <translation>Многоугольник</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Точка</translation>
+    </message>
+    <message>
+        <source>MODIFY</source>
+        <translation>ИЗМЕНИТЬ</translation>
+    </message>
+    <message>
+        <source>Move</source>
+        <translation>Переместить</translation>
+    </message>
+    <message>
+        <source>Trim</source>
+        <translation>Обрезать</translation>
+    </message>
+    <message>
+        <source>Extend</source>
+        <translation>Удлинить</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Стереть</translation>
+    </message>
+    <message>
+        <source>Array (linear)</source>
+        <translation>Массив (линейный)</translation>
+    </message>
+    <message>
+        <source>Array (circular)</source>
+        <translation>Массив (круговой)</translation>
+    </message>
+    <message>
+        <source>Dimension</source>
+        <translation>Размер</translation>
     </message>
     <message>
         <source>✓  Finish sketch</source>
@@ -947,7 +1035,7 @@
     </message>
     <message>
         <source>Show seam edges</source>
-        <translation type="unfinished"></translation>
+        <translation>Показывать шовные рёбра</translation>
     </message>
     <message>
         <source>Perspective view</source>
@@ -1042,6 +1130,10 @@
         <translation>Копировать</translation>
     </message>
     <message>
+        <source>Datum axes are made in the Part Studio model. Open the Part Studio this drawing shows, then click the axis button again.</source>
+        <translation>Базисные оси создаются в модели Part Studio. Откройте Part Studio, который показывает этот чертёж, и нажмите кнопку оси ещё раз.</translation>
+    </message>
+    <message>
         <source>Paste after this</source>
         <translation>Вставить после этого</translation>
     </message>
@@ -1090,8 +1182,76 @@
         <translation>Убрать из папки</translation>
     </message>
     <message>
+        <source>Layer Manager</source>
+        <translation>Менеджер слоёв</translation>
+    </message>
+    <message>
+        <source>Tick Current for the layer new geometry is drawn on. Edit a row (name, colour, visibility, lock, line type, width), then Apply — one Undo step. Cancel discards.</source>
+        <translation>Отметьте текущий слой для новой геометрии. Измените строку (название, цвет, видимость, блокировка, тип линии, ширина) и нажмите «Применить» — это один шаг отмены. «Отмена» отбрасывает изменения.</translation>
+    </message>
+    <message>
+        <source>Current</source>
+        <translation>Текущий</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Название</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>Цвет</translation>
+    </message>
+    <message>
+        <source>Visible</source>
+        <translation>Видимость</translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation>Блокировка</translation>
+    </message>
+    <message>
+        <source>Line type</source>
+        <translation>Тип линии</translation>
+    </message>
+    <message>
+        <source>Width mm</source>
+        <translation>Ширина, мм</translation>
+    </message>
+    <message>
+        <source>New layer</source>
+        <translation>Новый слой</translation>
+    </message>
+    <message>
         <source>Delete</source>
         <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Применить</translation>
+    </message>
+    <message>
+        <source>Layer colour</source>
+        <translation>Цвет слоя</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <source>Layer 0 can&apos;t be deleted.</source>
+        <translation>Слой 0 нельзя удалить.</translation>
+    </message>
+    <message>
+        <source>Every layer needs a name.</source>
+        <translation>У каждого слоя должно быть название.</translation>
+    </message>
+    <message>
+        <source>Layer names have to be unique.</source>
+        <translation>Названия слоёв должны быть уникальными.</translation>
+    </message>
+    <message>
+        <source>Layer 0 is always there.</source>
+        <translation>Слой 0 всегда есть.</translation>
     </message>
     <message>
         <source>Isolate {n} parts</source>
@@ -1186,6 +1346,10 @@
         <translation>Выбрать все</translation>
     </message>
     <message>
+        <source>Layer</source>
+        <translation>Слой</translation>
+    </message>
+    <message>
         <source>Make driving</source>
         <translation>Сделать управляющим</translation>
     </message>
@@ -1210,8 +1374,156 @@
         <translation>Выбрать деталь</translation>
     </message>
     <message>
+        <source>Broken-out section</source>
+        <translation>Местный разрез</translation>
+    </message>
+    <message>
+        <source>Sketches ({n})</source>
+        <translation>Эскизы ({n})</translation>
+    </message>
+    <message>
+        <source>Sketch ({n} items)</source>
+        <translation>Эскиз ({n} объектов)</translation>
+    </message>
+    <message>
+        <source>Symmetric (±)</source>
+        <translation>Симметричный (±)</translation>
+    </message>
+    <message>
+        <source>Deviations</source>
+        <translation>Отклонения</translation>
+    </message>
+    <message>
+        <source>ISO fit</source>
+        <translation>Посадка ISO</translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation>Допуск</translation>
+    </message>
+    <message>
+        <source>Symmetric ±</source>
+        <translation>Симметричный ±</translation>
+    </message>
+    <message>
+        <source>Upper deviation</source>
+        <translation>Верхнее отклонение</translation>
+    </message>
+    <message>
+        <source>Lower deviation</source>
+        <translation>Нижнее отклонение</translation>
+    </message>
+    <message>
+        <source>ISO class</source>
+        <translation>Класс ISO</translation>
+    </message>
+    <message>
+        <source>Class only</source>
+        <translation>Только класс</translation>
+    </message>
+    <message>
+        <source>Deviations only</source>
+        <translation>Только отклонения</translation>
+    </message>
+    <message>
+        <source>Class and deviations</source>
+        <translation>Класс и отклонения</translation>
+    </message>
+    <message>
+        <source>ISO shows</source>
+        <translation>Показывать</translation>
+    </message>
+    <message>
+        <source>Preview: {text}</source>
+        <translation>Предпросмотр: {text}</translation>
+    </message>
+    <message>
+        <source>Auto (fit the part)</source>
+        <translation>Авто (по детали)</translation>
+    </message>
+    <message>
+        <source>Extension beyond the element (mm)</source>
+        <translation>Выступ за элемент (мм)</translation>
+    </message>
+    <message>
+        <source>Back (Esc)</source>
+        <translation>Назад (Esc)</translation>
+    </message>
+    <message>
+        <source>Edit broken-out section</source>
+        <translation>Изменить местный разрез</translation>
+    </message>
+    <message>
+        <source>Delete broken-out section</source>
+        <translation>Удалить местный разрез</translation>
+    </message>
+    <message>
         <source>Edit sketch</source>
         <translation>Редактировать эскиз</translation>
+    </message>
+    <message>
+        <source>Delete sketch</source>
+        <translation>Удалить эскиз</translation>
+    </message>
+    <message>
+        <source>Axis: click a round edge or a hole centre on a view, or on a closed sheet sketch.</source>
+        <translation>Ось: щёлкните круглое ребро или центр отверстия на виде либо на закрытом эскизе листа.</translation>
+    </message>
+    <message>
+        <source>Middle axis: click two round elements, or two parallel lines, on a view or a closed sheet sketch.</source>
+        <translation>Средняя ось: щёлкните два круглых элемента или две параллельные линии на виде либо на закрытом эскизе листа.</translation>
+    </message>
+    <message>
+        <source>Click a round edge, a hole centre or a line on a view — or on a closed sheet sketch.</source>
+        <translation>Щёлкните круглое ребро, центр отверстия или линию на виде — либо на закрытом эскизе листа.</translation>
+    </message>
+    <message>
+        <source>Circle axis: click a round edge or its centre.</source>
+        <translation>Ось круга: щёлкните круглое ребро или его центр.</translation>
+    </message>
+    <message>
+        <source>Both picks have to be on the same view or sketch.</source>
+        <translation>Оба выбора должны быть на одном виде или эскизе.</translation>
+    </message>
+    <message>
+        <source>Middle axis: pick two round elements, or two parallel lines.</source>
+        <translation>Средняя ось: выберите два круглых элемента или две параллельные линии.</translation>
+    </message>
+    <message>
+        <source>Those lines aren&apos;t parallel.</source>
+        <translation>Эти линии не параллельны.</translation>
+    </message>
+    <message>
+        <source>Now click the second element.</source>
+        <translation>Теперь щёлкните второй элемент.</translation>
+    </message>
+    <message>
+        <source>Axis added. Click the next element — Esc to stop.</source>
+        <translation>Ось добавлена. Щёлкните следующий элемент — Esc для выхода.</translation>
+    </message>
+    <message>
+        <source>Draw a closed sketch on the sheet over a view, close it, select it, then click Broken-out section.</source>
+        <translation>Нарисуйте замкнутый эскиз на листе поверх вида, закройте его, выберите и нажмите «Местный разрез».</translation>
+    </message>
+    <message>
+        <source>That sketch has no closed contour to cut along — close its outline and try again.</source>
+        <translation>В этом эскизе нет замкнутого контура для разреза — замкните его контур и попробуйте снова.</translation>
+    </message>
+    <message>
+        <source>Draw the sketch over a view — the section is cut in that view.</source>
+        <translation>Нарисуйте эскиз поверх вида — разрез делается в этом виде.</translation>
+    </message>
+    <message>
+        <source>That sketch&apos;s contour crosses itself — double-click the sketch, fix the crossing lines, close it again, then click Broken-out section.</source>
+        <translation>Контур этого эскиза пересекается сам с собой — откройте эскиз двойным кликом, исправьте пересекающиеся линии, закройте его снова и нажмите «Местный разрез».</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
     </message>
     <message>
         <source>Hide {n} sketches</source>
@@ -1555,8 +1867,16 @@
         <translation>Убрать из «{name}»</translation>
     </message>
     <message>
+        <source>Drawing sketch</source>
+        <translation>Эскиз чертежа</translation>
+    </message>
+    <message>
         <source>always on the Sketch toolbar: it is how a sketch ends</source>
         <translation>всегда на панели эскиза: ею завершается эскиз</translation>
+    </message>
+    <message>
+        <source>shown only while a sketch on the drawing sheet is being edited</source>
+        <translation>показывается только пока редактируется эскиз на чертеже</translation>
     </message>
     <message>
         <source>shown by itself when the Part Studio has configurations</source>
@@ -1721,6 +2041,10 @@
     <message>
         <source>Language</source>
         <translation>Язык (Language)</translation>
+    </message>
+    <message>
+        <source>Layer Manager…</source>
+        <translation>Менеджер слоёв…</translation>
     </message>
     <message>
         <source>Customize the S menu…</source>
@@ -2047,16 +2371,12 @@
         <translation>Проекционный вид — выберите вид, затем щёлкните рядом (по диагонали — изометрия)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>Разрез — проведите линию разреза через вид, затем разместите разрез</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
     </message>
     <message>
-        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes</source>
-        <translation>Размер (D) — щёлкните ребро, окружность или две точки, затем место размера</translation>
+        <source>Broken-out section — select a closed sketch drawn on the sheet over a view, then pick the depth on a linked view</source>
+        <translation>Местный разрез — выберите закрытый эскиз на листе поверх вида, затем укажите глубину на связанном виде</translation>
     </message>
     <message>
         <source>Note (N)</source>
@@ -2219,12 +2539,56 @@
         <translation>Подрезать (M)</translation>
     </message>
     <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>
+        <translation>Средняя ось — осевая линия между двумя круглыми элементами или параллельными линиями на этом чертеже</translation>
+    </message>
+    <message>
+        <source>Circle axis — a centre line through a round edge or hole centre on this drawing</source>
+        <translation>Ось круга — осевая линия через круглое ребро или центр отверстия на этом чертеже</translation>
+    </message>
+    <message>
+        <source>Dimension (D) — click an edge, a circle, or two points, then where it goes (or two edges, for the angle between them)</source>
+        <translation>Размер (D) — щёлкните ребро, круг или две точки, затем место для размера (или два ребра — для угла между ними)</translation>
+    </message>
+    <message>
+        <source>Horizontal dimension — linear, side to side: click an edge, a circle (its width across), or two points, then where it should go</source>
+        <translation>Горизонтальный размер — линейный, по горизонтали: щёлкните ребро, круг (его ширина) или две точки, затем место для размера</translation>
+    </message>
+    <message>
+        <source>Vertical dimension — linear, top to bottom: click an edge, a circle (its height across), or two points, then where it should go</source>
+        <translation>Вертикальный размер — линейный, по вертикали: щёлкните ребро, круг (его высота) или две точки, затем место для размера</translation>
+    </message>
+    <message>
+        <source>Angular dimension — click two edges that aren&apos;t parallel, then where the arc should go</source>
+        <translation>Угловой размер — щёлкните два ребра, которые не параллельны, затем место для дуги</translation>
+    </message>
+    <message>
+        <source>Surface finish — click an edge to place the symbol</source>
+        <translation>Обработка поверхности — щёлкните ребро, чтобы поставить знак</translation>
+    </message>
+    <message>
+        <source>New sketch on the sheet — draw 2D geometry right on the sheet…</source>
+        <translation>Новый эскиз на листе — чертите 2D-геометрию прямо на листе…</translation>
+    </message>
+    <message>
+        <source>Scale — select geometry, then the point to scale about; type the factor</source>
+        <translation>Масштаб — выберите геометрию, затем точку масштабирования; введите коэффициент</translation>
+    </message>
+    <message>
         <source>Split — cut a line or arc in two where you click</source>
         <translation>Разделить — разрезать отрезок или дугу в указанном месте</translation>
     </message>
     <message>
         <source>Extend (X) — lengthen a line or arc to the next curve</source>
         <translation>Удлинить (X) — продлить отрезок или дугу до следующей кривой</translation>
+    </message>
+    <message>
+        <source>Erase — click geometry to erase it</source>
+        <translation>Стереть — щёлкните геометрию, чтобы стереть её</translation>
     </message>
     <message>
         <source>Delete selected (Del)</source>
@@ -2549,6 +2913,22 @@
     <message>
         <source>Make a datum plane: offset, through a point, line and angle, three points, mid plane, normal to a curve or tangent to a surface.</source>
         <translation>Создать базовую плоскость: смещение, через точку, линия и угол, три точки, средняя плоскость, по нормали к кривой или по касательной к поверхности.</translation>
+    </message>
+    <message>
+        <source>Middle axis</source>
+        <translation>Средняя ось</translation>
+    </message>
+    <message>
+        <source>Make a datum axis halfway between two parallel faces, planes, holes or circular edges.</source>
+        <translation>Создать базисную ось посередине между двумя параллельными гранями, плоскостями, отверстиями или круглыми рёбрами.</translation>
+    </message>
+    <message>
+        <source>Circle axis</source>
+        <translation>Ось круга</translation>
+    </message>
+    <message>
+        <source>Make a datum axis through the centre of a round face or circular edge.</source>
+        <translation>Создать базисную ось через центр круглой грани или круглого ребра.</translation>
     </message>
     <message>
         <source>Copy parts across a plane.</source>
@@ -3629,6 +4009,18 @@
     <message>
         <source>Offset distance</source>
         <translation>Расстояние смещения</translation>
+    </message>
+    <message>
+        <source>Axis type</source>
+        <translation>Тип оси</translation>
+    </message>
+    <message>
+        <source>Faces, planes and circular edges</source>
+        <translation>Грани, плоскости и круглые рёбра</translation>
+    </message>
+    <message>
+        <source>Turn 90°</source>
+        <translation>Повернуть на 90°</translation>
     </message>
     <message>
         <source>What to mirror</source>
@@ -4849,6 +5241,10 @@
     <message>
         <source>Frames</source>
         <translation>Каркасы</translation>
+    </message>
+    <message>
+        <source>That curve is on a locked layer</source>
+        <translation>Эта кривая на заблокированном слое</translation>
     </message>
     <message>
         <source>A curve&apos;s end can&apos;t be deleted on its own — to remove a constraint, select its badge (hover the point to see them); to delete the curve, select the curve</source>
