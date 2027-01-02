@@ -1289,6 +1289,7 @@ class NoteDialog(QDialog):
         self.preview.setObjectName("note_preview")
         self.preview.setStyleSheet("font-size: 14px;")
         self._refresh()
+        lay.addLayout(row2)
         lay.addWidget(self.preview)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
