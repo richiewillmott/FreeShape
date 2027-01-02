@@ -1268,10 +1268,12 @@ class NoteDialog(QDialog):
         self.italic = QPushButton("I")
         self.italic.setCheckable(True)
         self.italic.setChecked(bool(a.get("italic", False)))
-        self.bold.setFixedWidth(34)
-        self.italic.setFixedWidth(34)
-        self.bold.setStyleSheet("font-weight: bold; font-family: serif;")
-        self.italic.setStyleSheet("font-style: italic; font-family: serif;")
+        bold_style = "font-weight: bold; font-family: serif; font-size: 13px; padding: 6px 0;"
+        italic_style = "font-style: italic; font-family: serif; font-size: 13px; padding: 6px 0;"
+        self.bold.setFixedSize(52, 34)
+        self.italic.setFixedSize(52, 34)
+        self.bold.setStyleSheet(bold_style)
+        self.italic.setStyleSheet(italic_style)
         self.bold.toggled.connect(lambda: self._refresh())
         self.italic.toggled.connect(lambda: self._refresh())
         row2.addWidget(self.bold)

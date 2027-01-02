@@ -3,6 +3,11 @@
 
 ## Unreleased
 
+- **A note's font, size, bold, italic and colour**: the *Note* dialog now has more than the text — pick a font
+  (Arial, Times New Roman, Courier New, Verdana, Georgia, Tahoma, Helvetica or Calibri), pick a height from
+  1 px to 50 px, and **B**/**I** for bold and italic, plus a colour button. Bold, italic, the font and the colour
+  are saved with the note and used when it is drawn.
+
 - **Complex (stepped and broken) sections in drawings, and straight sections at any angle**: draw an open polyline
   on the sheet over a view, close the sketch, select it and click *Section view*, then click where the section
   goes — the side you click from is the side you look from (perpendicular to the path's longest segment). The
@@ -127,6 +132,7 @@
 - **A selection box round a detailed part no longer stalls** (#182): FreeShape worked out a reference for every face,
   edge and corner in the box, only to find that such a mix has no single measurement. Now it checks that first. What
   the corner bar shows is the same. Thanks to appositeit for the fix.
+
 
 ## 3.4.0
 
