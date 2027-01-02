@@ -2371,10 +2371,6 @@
         <translation>Vue projetée — choisissez une vue, puis cliquez à côté (en diagonale pour une isométrique)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>Vue en coupe — tracez la ligne de coupe sur une vue, puis placez la coupe</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Vue de détail — entourez une zone pour l’agrandir</translation>
     </message>
@@ -2541,6 +2537,10 @@
     <message>
         <source>Trim (M)</source>
         <translation>Ajuster (M)</translation>
+    </message>
+    <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>

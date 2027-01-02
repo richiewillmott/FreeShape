@@ -2371,10 +2371,6 @@
         <translation>Vista proiettata — scegliere una vista, poi fare clic accanto (in diagonale per un’isometrica)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>Vista in sezione — tracciare la linea di taglio su una vista, poi posizionare la sezione</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Vista di dettaglio — cerchiare un’area per mostrarla ingrandita</translation>
     </message>
@@ -2541,6 +2537,10 @@
     <message>
         <source>Trim (M)</source>
         <translation>Taglia (M)</translation>
+    </message>
+    <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>

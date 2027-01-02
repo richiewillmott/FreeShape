@@ -2371,10 +2371,6 @@
         <translation>Projizierte Ansicht — eine Ansicht wählen, dann daneben klicken (schräg für isometrisch)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>Schnittansicht — Schnittlinie über eine Ansicht ziehen, dann den Schnitt platzieren</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Detailansicht — einen Bereich einkreisen und größer zeigen</translation>
     </message>
@@ -2541,6 +2537,10 @@
     <message>
         <source>Trim (M)</source>
         <translation>Trimmen (M)</translation>
+    </message>
+    <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>

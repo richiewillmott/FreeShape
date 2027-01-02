@@ -2371,10 +2371,6 @@
         <translation>Проекционный вид — выберите вид, затем щёлкните рядом (по диагонали — изометрия)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>Разрез — проведите линию разреза через вид, затем разместите разрез</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>Выносной элемент — обведите область, чтобы показать её крупнее</translation>
     </message>
@@ -2541,6 +2537,10 @@
     <message>
         <source>Trim (M)</source>
         <translation>Подрезать (M)</translation>
+    </message>
+    <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>

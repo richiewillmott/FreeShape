@@ -2371,10 +2371,6 @@
         <translation>投影视图 — 选择一个视图，然后在其旁边单击（斜角方向为等轴测）</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>剖视图 — 在视图上画剖切线，然后放置剖面</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>局部放大图 — 圈出一个区域并放大显示</translation>
     </message>
@@ -2541,6 +2537,10 @@
     <message>
         <source>Trim (M)</source>
         <translation>修剪 (M)</translation>
+    </message>
+    <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>

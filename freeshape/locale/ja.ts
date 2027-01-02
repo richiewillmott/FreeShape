@@ -440,10 +440,6 @@
         <translation>投影図 — ビューを選び、その横をクリックします (斜め方向は等角投影)</translation>
     </message>
     <message>
-        <source>Section view — draw the cutting line across a view, then place the section</source>
-        <translation>断面図 — ビューに切断線を引き、断面を配置します</translation>
-    </message>
-    <message>
         <source>Detail view — circle an area to show it larger</source>
         <translation>詳細図 — 円で囲んだ範囲を拡大して表示します</translation>
     </message>
@@ -610,6 +606,10 @@
     <message>
         <source>Trim (M)</source>
         <translation>トリム (M)</translation>
+    </message>
+    <message>
+        <source>Section view — draw the cutting line across a view (any angle), or select an open polyline sketch drawn on the sheet over a view for a complex section, then place the section</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Middle axis — a centre line between two round elements or parallel lines on this drawing</source>
