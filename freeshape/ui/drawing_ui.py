@@ -1739,7 +1739,7 @@ class DrawingController:
             self.hint = f"{side.capitalize()} dimension: click an edge, a circle, or two points — then click " \
                         f"where it should go. Esc to stop."
         elif tool == "surf":
-            self.hint = "Surface finish: click an edge to place the symbol. Double-click it to change its settings. Esc to stop."
+            self.hint = "Surface finish: click a straight edge, or an empty spot on the sheet, to place the symbol. Double-click it to change its settings. Esc to stop."
         if tool == "projected" and self.selection and self.doc and self.doc.view(self.selection[0]):
             self._place = {"kind": "projected", "parent": self.selection[0]}
             self.hint = "Move to the side of the view and click to place the projected view (off a corner gives " \
@@ -2525,7 +2525,7 @@ class DrawingController:
             doc.changed(notify=False)
             self.canvas.update()
             return
-        if a is not None and a.get("type") == "surf":
+        if a is not None and a.get("type") == "surf" and "pos" not in a:
             av = doc.view(a.get("view"))
             if av is not None and isinstance(a.get("a"), dict) and isinstance(a.get("b"), dict):
                 A = doc.to_paper(av, doc.end_uv(av, a["a"]))
@@ -2555,7 +2555,7 @@ class DrawingController:
             return set(), (0.0, 0.0)
         # surface-finish symbols and dimension text are moved live (no delta offset)
         ann = doc.annot(d["id"])
-        if ann is not None and ann.get("type") == "surf":
+        if ann is not None and ann.get("type") == "surf" and "pos" not in ann:
             return set(), (0.0, 0.0)
         if d.get("text") or d.get("live"):
             return set(), (0.0, 0.0)
@@ -2607,7 +2607,7 @@ class DrawingController:
                 doc._redo.clear()
                 doc.dirty = True
                 doc.notify()
-            elif a is not None and a.get("type") == "surf":
+            elif a is not None and a.get("type") == "surf" and "pos" not in a:
                 # position was updated live during drag (constrained to the edge); commit the snapshot
                 doc._undo.append(d["snap"])
                 doc._redo.clear()
@@ -3488,12 +3488,16 @@ class DrawingController:
 
     def _surf_click(self, x, y, P):
         doc = self.doc
+        P = np.asarray(P, float)
         s = self._find_snap(x, y)
-        if s is None:
-            self.flash("Surface finish: click an edge on a view.")
-            return
-        if s["type"] != "line":
-            self.flash("Surface finish: click a straight edge line (not a point or a circle).")
+        if s is None or s.get("type") != "line":
+            # no straight edge under the mouse: place the symbol free on the sheet (no edge it follows)
+            a = {"type": "surf", "pos": [float(P[0]), float(P[1])],
+                 "value": "Ra 1.6", "symbol": "basic", "height": 8.0}
+            doc.add_annot(a)
+            self.selection = [a["id"]]
+            self.hint = "Surface finish placed. Double-click it to change its settings. Esc to stop."
+            self.canvas.update()
             return
         A, B = np.asarray(s["a"], float), np.asarray(s["b"], float)
         AB = B - A

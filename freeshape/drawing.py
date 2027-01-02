@@ -2371,16 +2371,21 @@ class DrawingDoc:
         triangle there while the long leg runs on past it to the arm. For "nop" a circle sits inside the V,
         tangent to both legs, and that is all: no arm and no value is written for it (the stored value is kept, so
         switching the type back brings the text back). Mirroring swaps the legs and the arm's side."""
-        v = self.view(a.get("view"))
-        if v is None or not isinstance(a.get("a"), dict) or not isinstance(a.get("b"), dict):
-            return
         own = a["id"]
-        lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b"))
-        layer = "DIM_LOST" if lost else "NOTE"
-        A = self.to_paper(v, self.end_uv(v, a["a"]))
-        B = self.to_paper(v, self.end_uv(v, a["b"]))
-        t = float(min(1.0, max(0.0, a.get("t", 0.5))))
-        V0 = A + (B - A) * t                       # the symbol's point, on the edge
+        pos = a.get("pos")
+        if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+            V0 = np.asarray(pos, float)                  # free symbol: no edge it follows
+            layer = "NOTE"
+        else:
+            v = self.view(a.get("view"))
+            if v is None or not isinstance(a.get("a"), dict) or not isinstance(a.get("b"), dict):
+                return
+            lost = any(isinstance(a.get(k), dict) and a[k].get("lost") for k in ("a", "b"))
+            layer = "DIM_LOST" if lost else "NOTE"
+            A = self.to_paper(v, self.end_uv(v, a["a"]))
+            B = self.to_paper(v, self.end_uv(v, a["b"]))
+            t = float(min(1.0, max(0.0, a.get("t", 0.5))))
+            V0 = A + (B - A) * t                       # the symbol's point, on the edge
         h = float(a.get("height", 8.0) or 8.0)
         sx = -1.0 if a.get("mirror") else 1.0      # arm to the left when mirrored to the other side
         sy = -1.0 if a.get("flip") else 1.0        # arms downward when the symbol sits under the edge
