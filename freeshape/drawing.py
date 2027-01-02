@@ -1516,6 +1516,10 @@ class DrawingDoc:
                 end = a.get(k)
                 if not isinstance(end, dict):
                     continue
+                if "p" not in end and end.get("kind") != "uv":
+                    # sheet-sketch axis/dimension ends (an element of a sketch drawn on the sheet) —
+                    # not model features, leave them alone
+                    continue
                 if end.get("kind") == "uv":
                     v = self.view(a.get("view"))
                     ends = self.line_ends(v) if v is not None else np.zeros((0, 2))
